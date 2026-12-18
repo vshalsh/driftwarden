@@ -205,6 +205,8 @@ Known limits (recall gaps, documented rather than guessed at):
   judged repo-wide). A next sentence drops a claim only when it explicitly retracts
   ("reversed", "overturned", "superseded", "no longer", "now use", "but now", "since then")
   and refers to the claim (one of its terms or "this / that / it / the decision").
+* Disabled (Codex round 7): "We use / run X only / exclusively as a <role>" restricts X's
+  role, not which technology fills the role; it yields no claim.
 * Remaining inverted / descriptive phrasings: "Services do not communicate via REST",
   "Every service is deployed on Kubernetes", "All HTTP traffic goes through the gateway"
   (no modal; a 'go through' boundary is UNKNOWN for the offline judge anyway).
@@ -1405,9 +1407,9 @@ RULES: tuple[RulePattern, ...] = (
             rf"(?:for|as\s+(?!{_AS_RATIONALE}))\s*{_term('cat')}{_STOP}",
             rf"(?<!not\s)\bonly\s+{_term('x')}\s+(?:may|can|shall|must|should|will)\s+be\s+"
             rf"used\s+(?!{_PURPOSE_FOR})(?:for|as\s+(?!{_AS_RATIONALE}))\s*{_term('cat')}{_STOP}",
-            # L-031 V2: "We run X exclusively as our broker", "Solely X may serve as the cache"
-            rf"\bwe\s+(?:run|use|operate)\s+{_term('x')}\s+(?:exclusively|solely|only)\s+as\s+"
-            rf"(?:our|the|a|an)\s+{_term('cat')}{_STOP}",
+            # L-031 V2: "Solely X may serve as the cache". DISABLED (Codex round 7, termination
+            # rule): "We use / run X only / exclusively as a <role>" restricts X's role, not the
+            # technology choice for the role -- no claim (documented limit)
             rf"(?<!not\s)\b(?:only|solely|exclusively)\s+{_term('x')}\s+(?:(?:may|can|shall|will|is\s+to|"
             rf"are\s+to)\s+)?(?:serve|serves|act|acts|function|functions|be\s+used|is\s+used|are\s+used)"
             rf"\s+as\s+(?:the|our|a|an)\s+{_term('cat')}{_STOP}",
@@ -1416,7 +1418,6 @@ RULES: tuple[RulePattern, ...] = (
         examples=(
             "We use only Redis for caching.",
             "Only structlog may be used for logging.",
-            "We run Kafka exclusively as our message broker.",
             "Solely Redis may serve as the cache.",
         ),
         non_examples=(

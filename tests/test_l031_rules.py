@@ -546,8 +546,11 @@ SWEEP = [
     # ---- only
     ("only-category-inverted", "The only cloud SDK is boto3.", "only", "cloud sdk",
      {"only": ["boto3"], "category": "cloud SDK"}, _tech_in("adapters")),
-    ("only-use-for", "We run boto3 exclusively as our cloud SDK.", "only", "cloud sdk",
+    ("only-use-for", "Only boto3 may be used as the cloud SDK.", "only", "cloud sdk",
      {"only": ["boto3"], "category": "cloud SDK"}, _tech_in("adapters")),
+    # DISABLED (Codex round 7): a role restriction on X, not exclusivity of X for the role
+    (None, "We run boto3 exclusively as our cloud SDK.", None, None, None, None),
+    (None, "We use Redis only as a cache.", None, None, None, None),
     # ---- forbid: named actor (explicit, scoped) vs generic subject (kept, no actor)
     ("forbid-must-not", "Handlers must not import boto3.", "forbid", "handlers",
      {"forbid": ["boto3"], "action": "import", "actor": ["Handlers"]},
@@ -749,3 +752,22 @@ def _para_claims(body: str):
 )
 def test_r6_next_sentence_retraction_needs_a_retraction_and_a_reference(body, kept):
     assert bool(_para_claims(body)) is kept, body
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="documented limit (Codex round 7, termination rule): 'We use / run X only / "
+    "exclusively as a <role>' is disabled -- it restricts X's role, which an only-claim "
+    "(no other technology for the role) misreads",
+)
+@pytest.mark.parametrize(
+    "text", ["We use Redis only as a cache.", "We run Kafka exclusively as our message broker."]
+)
+def test_r7_role_restriction_documented_limit(text):
+    assert match_sentence(text)
+
+
+def test_r7_role_restriction_is_no_claim_and_exclusivity_still_is():
+    assert match_sentence("We use Redis only as a cache.") == []
+    (m,) = match_sentence("We use only Redis as the cache.")
+    assert m.rule == {"only": ["Redis"], "category": "cache"}
