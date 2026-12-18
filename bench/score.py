@@ -153,22 +153,25 @@ def _fmt(x: Any) -> str:
 # --------------------------------------------------------------------------- ledger
 
 
-# A ledger row verifies a model-produced citation when it is a G2/G3 row whose subject is
-#   <claim id>/citation-<n>   judge.llm_verdict, a citation rejected before the verifiers
-#   <claim id>/e<n>           judge.gate on cited evidence (claim ids contain a dot: ADR-1.c1)
-#   draft:UD-.../<id>         undocumented.draft citations
-# G1 (decision source, claim quotes), G5 and G6 (agreement votes) rows are not citations.
-# Known limit: the ledger has no origin field, so the judge's rule-verdict gate rows
-# (same subject shape, deterministic evidence) cannot be told apart from LLM ones.
+# S4 counts raw LLM citations (L-033). A ledger row is one when it is a G2/G3 row with
+# ``origin == "model"``: the judge's model citations (``<claim id>/e<n>`` after the gate,
+# ``<claim id>/citation-<n>`` when rejected before the verifiers). Rule-produced rows
+# (``origin == "rule"``: the rule-verdict gate, undocumented evidence, draft citations,
+# which come from the deterministic template) and G1/G4/G5/G6 rows are not counted.
+# Legacy rows written before L-033 have no ``origin``: for those the old subject heuristic
+# below is used (it cannot tell the rule gate from the model, the pre-L-033 known limit)
+# and they are counted in ``citation.legacy_rows`` so a reader can see it happened.
 _CITATION_SUBJECT = re.compile(
     r"^(?:draft:UD-[^/]+/[^/]+|(?!UD-)[^/:\s]+\.[^/\s]+/(?:e|citation-)\d+)$"
 )
 
 
 def is_citation_row(row: dict[str, Any]) -> bool:
-    return row.get("check_id") in ("G2", "G3") and bool(
-        _CITATION_SUBJECT.match(str(row.get("subject") or ""))
-    )
+    if row.get("check_id") not in ("G2", "G3"):
+        return False
+    if "origin" in row:
+        return row["origin"] == "model"
+    return bool(_CITATION_SUBJECT.match(str(row.get("subject") or "")))
 
 
 def read_ledger(ledger_dir: str | Path | None) -> dict[str, Any] | None:
@@ -194,13 +197,17 @@ def read_ledger(ledger_dir: str | Path | None) -> dict[str, Any] | None:
     ok = sum(1 for r in rows if r["status"] == "VERIFIED")
     cit_rows = [r for r in rows if is_citation_row(r)]
     cit_ok = sum(1 for r in cit_rows if r["status"] == "VERIFIED")
+    legacy = sum(1 for r in cit_rows if "origin" not in r)
+    citation: dict[str, Any] = {
+        "rows": len(cit_rows),
+        "verified": cit_ok,
+        "mismatch": len(cit_rows) - cit_ok,
+        "pass_rate": _ratio(cit_ok, len(cit_rows)),
+    }
+    if legacy:
+        citation["legacy_rows"] = legacy  # pre-L-033 rows: subject heuristic, no origin
     return {
-        "citation": {
-            "rows": len(cit_rows),
-            "verified": cit_ok,
-            "mismatch": len(cit_rows) - cit_ok,
-            "pass_rate": _ratio(cit_ok, len(cit_rows)),
-        },
+        "citation": citation,
         "rows": len(rows),
         "verified": ok,
         "mismatch": len(rows) - ok,
@@ -498,10 +505,10 @@ def score(
                     and lc["rows"] >= THRESHOLDS["min_ledger_rows"]
                 )
             ),
-            "note": "S4 counts G2/G3 rows that verify a citation (judge, draft); G1/G5/G6 rows "
-            "are in the overall grounding rate only. Meaningful only for a ledger written by "
-            "an LLM-mode run, before the verifier filters; an offline ledger measures the "
-            "rule library.",
+            "note": "S4 counts only model-produced citations: G2/G3 rows with origin "
+            "'model' (L-033), before the verifier filters. Rule rows (rule-verdict gate, "
+            "undocumented evidence, drafts) and G1/G4/G5/G6 rows are in the overall "
+            "grounding rate only, so an offline ledger has no S4 rows (not measured).",
         },
         "G7_corpus": {
             "repos": len(truths),

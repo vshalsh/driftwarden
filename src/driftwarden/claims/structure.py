@@ -413,7 +413,10 @@ def structure_decision(
                 commit=decision.source.commit,
                 quote=p["quote"],
             )
-            res = _g1(root, decision, prov, decision_only=True)
+            # L-033: the quote is the model's citation of the ADR, so S4 may count it.
+            res = _g1(root, decision, prov, decision_only=True).model_copy(
+                update={"origin": "model"}
+            )
             errors = rule_errors(p["kind"], p["rule"])
             if res.status != "VERIFIED":
                 reject("llm", p["kind"], p["subject"], p["rule"], prov, res.reason, res)
