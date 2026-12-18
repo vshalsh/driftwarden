@@ -350,6 +350,8 @@ def _run_action(
             "DW_FAIL_ON": inp["fail-on"],
             "DW_UPLOAD_SARIF": inp["upload-sarif"],
             "DW_COMMENT": inp["comment"],
+            "DW_ARTIFACT_NAME": inp.get("artifact-name", ""),
+            "DW_PR_USER": "",
             **event,
         },
     )
@@ -473,11 +475,24 @@ def test_action_rejects_bad_inputs(tmp_path, inputs, message):
 
 def test_action_scan_usage_error_fails_the_step(tmp_path):
     repo = _repo(tmp_path)
-    r, procs = _run_action(tmp_path, repo, event=_pr_event("0" * 40), inputs={"fail-on": "none"})
+    r, procs = _run_action(
+        tmp_path,
+        repo,
+        event=_pr_event(_git(repo, "rev-parse", "HEAD").strip()),
+        inputs={"fail-on": "none", "config": "missing.toml"},
+    )
     assert procs["resolve"].returncode == 0
     assert procs["scan"].returncode == 1
     assert r.steps["scan"]["exit-code"] == "2"
     assert "scan failed" in procs["scan"].stdout
+
+
+def test_action_unknown_base_ref_fails_at_resolve(tmp_path):
+    repo = _repo(tmp_path)
+    r, procs = _run_action(tmp_path, repo, event=_pr_event("0" * 40), inputs={"fail-on": "none"})
+    assert procs["resolve"].returncode == 1
+    assert "base-ref is not a commit" in procs["resolve"].stdout
+    assert "scan" not in procs
 
 
 # =========================================================================== scan --base
@@ -896,3 +911,77 @@ def test_every_action_bash_step_is_errexit_safe():
             if re.search(r"(?<![|]{2} )\b\w+=\$\?", ln):
                 assert "|| " in ln, (step["name"], ln)
         assert not re.match(r"^\[.*\] && ", lines[-1]), (step["name"], lines[-1])
+
+
+# ------------------------------------------------- Sonnet system-test fixes (D1-D3 + hardening)
+
+
+@pytest.mark.parametrize("key", ["base-ref", "path", "artifact-name", "format"])
+def test_resolve_rejects_control_characters_before_any_output(tmp_path, key):
+    repo = _repo(tmp_path)
+    base = _pr_change(repo)
+    val = {"base-ref": base, "path": ".", "artifact-name": "x", "format": "json"}[key]
+    r, procs = _run_action(
+        tmp_path, repo, event=_pr_event(base), inputs={key: val + "\ncan-write=true"}
+    )
+    assert procs["resolve"].returncode == 1
+    assert "control character" in procs["resolve"].stdout
+    assert r.steps["resolve"] == {}  # nothing was written to GITHUB_OUTPUT
+
+
+def test_dependabot_pr_rerun_by_a_maintainer_is_read_only(tmp_path):
+    repo = _repo(tmp_path)
+    base = _pr_change(repo)
+    ev = {**_pr_event(base), "DW_ACTOR": "maintainer", "DW_PR_USER": "dependabot[bot]"}
+    r, procs = _run_action(tmp_path, repo, event=ev, inputs={"fail-on": "none"})
+    assert r.steps["resolve"]["can-write"] == "false"
+
+
+def test_artifact_name_default_is_unique_and_validated(tmp_path):
+    repo = _repo(tmp_path)
+    base = _pr_change(repo)
+    names, dirs = set(), set()
+    for i in range(2):  # two uses of the action in one job
+        sub = tmp_path / f"use{i}"
+        sub.mkdir()
+        r, _ = _run_action(sub, repo, event=_pr_event(base), inputs={"fail-on": "none"})
+        names.add(r.steps["resolve"]["artifact-name"])
+        dirs.add(r.steps["resolve"]["out-dir"])
+    assert len(names) == 2 and len(dirs) == 2
+    assert all(re.fullmatch(r"driftwarden-report-[\w.-]+", n) for n in names)
+    r, procs = _run_action(tmp_path, repo, event=_pr_event(base), inputs={"artifact-name": "a/b:c"})
+    assert procs["resolve"].returncode == 1
+    r, procs = _run_action(
+        tmp_path, repo, event=_pr_event(base), inputs={"artifact-name": "my.r-1"}
+    )
+    assert r.steps["resolve"]["artifact-name"] == "my.r-1"
+
+
+def test_sarif_and_comment_failures_are_non_fatal():
+    steps = {s["name"]: s for s in _steps(_load(ACTION))}
+    assert steps["Upload SARIF to code scanning"]["continue-on-error"] is True
+    assert steps["Note a failed SARIF upload"]["if"] == "steps.sarif.outcome == 'failure'"
+    script = steps["Post or update the sticky PR comment"]["with"]["script"]
+    assert "e.status === 403" in script and "core.warning" in script
+    assert "lastIndexOf('\\n')" in script  # re-truncation never splits a line
+
+
+def test_long_artifact_url_is_omitted_and_the_cap_holds():
+    from driftwarden.report.markdown import MAX_ARTIFACT_URL
+
+    ok = "https://github.com/o/r/actions/runs/1/artifacts/" + "1" * 100
+    long = "https://example.com/" + "a" * MAX_ARTIFACT_URL
+    assert f"]({ok})" in render_pr_comment(load_fixture(), artifact_url=ok)
+    body = render_pr_comment(_huge("y" * 300), artifact_url=long)
+    assert "artifact link omitted" in body and long not in body
+    assert size(body) <= COMPACT_BUDGET
+
+
+def test_ledger_summary_on_disk_has_no_absolute_path(tmp_path):
+    repo = _repo(tmp_path)
+    out = tmp_path / "out"
+    runner.invoke(app, ["scan", str(repo), "--mode", "offline", "--out", str(out)])
+    (summ,) = (out / "logs" / "grounding").glob("*.summary.json")
+    data = json.loads(summ.read_text("utf-8"))
+    assert data["ledger"] == summ.name.replace(".summary.json", ".jsonl")
+    assert (summ.parent / data["ledger"]).is_file()

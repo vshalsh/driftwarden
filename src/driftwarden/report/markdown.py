@@ -50,6 +50,7 @@ from driftwarden.report.view import (
 PR_COMMENT_MARKER = "<!-- driftwarden-report -->"
 GITHUB_COMMENT_LIMIT = 65_536
 COMPACT_BUDGET = 60_000  # headroom under the limit for the Action's own lines
+MAX_ARTIFACT_URL = 2_000  # UTF-16 units; a longer artifact URL is not linked (L-014 D3)
 ZWJ = "\u200d"
 
 # --------------------------------------------------------------------------- escaping
@@ -702,15 +703,23 @@ def render_pr_comment(
     ``link_base`` is an ``https://`` blob URL (``github_blob_base(report)`` in Actions);
     otherwise they are plain text. ``artifact_url`` (the uploaded report artifact, from
     ``actions/upload-artifact``) adds a link to the full report, which is also what every
-    "… and N more" and a truncated comment point to. The result is at most
+    "… and N more" and a truncated comment point to; a URL longer than
+    ``MAX_ARTIFACT_URL`` UTF-16 units is not linked ("artifact link omitted"). The result is at most
     ``COMPACT_BUDGET`` UTF-16 units (GitHub's limit is ``GITHUB_COMMENT_LIMIT``)."""
     if not (link_base and _HTTPS_BASE.match(link_base)):
         link_base = NO_LINKS
     url = artifact_link(artifact_url)
     if url is None:
         return _fit(_comment, build_view(report), link_base, COMPACT_BUDGET)
-    tail = f"Full report (JSON, SARIF, Markdown, HTML): [DriftWarden report artifact]({url})\n"
-    more = f"see the [full report]({url})"
+    if size(url) > MAX_ARTIFACT_URL:
+        tail = (
+            "Full report: in this workflow run's artifacts (artifact link omitted: the URL is "
+            "too long).\n"
+        )
+        more = "see the report artifact"
+    else:
+        tail = f"Full report (JSON, SARIF, Markdown, HTML): [DriftWarden report artifact]({url})\n"
+        more = f"see the [full report]({url})"
     body = _fit(_comment, build_view(report), link_base, COMPACT_BUDGET - size(tail) - 1, more)
     return body + "\n" + tail
 
@@ -718,6 +727,7 @@ def render_pr_comment(
 __all__ = [
     "COMPACT_BUDGET",
     "GITHUB_COMMENT_LIMIT",
+    "MAX_ARTIFACT_URL",
     "PR_COMMENT_MARKER",
     "adr_link",
     "artifact_link",

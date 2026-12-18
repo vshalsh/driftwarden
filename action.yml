@@ -69,9 +69,12 @@ inputs:
     required: false
     default: "true"
   artifact-name:
-    description: Name of the uploaded report artifact.
+    description: >-
+      Name of the uploaded report artifact (letters, digits, '.', '_', '-'). Default:
+      driftwarden-report-<job>-<run attempt>-<random>, unique for every use of the action,
+      so two uses in one job or a matrix never collide (see the artifact-name output).
     required: false
-    default: driftwarden-report
+    default: ""
   driftwarden-version:
     description: >-
       Install this exact driftwarden version from PyPI (e.g. 0.1.0). Default: install
@@ -105,6 +108,9 @@ outputs:
   sarif-file:
     description: Path of the SARIF file.
     value: ${{ steps.resolve.outputs.sarif-file }}
+  artifact-name:
+    description: Name of the uploaded report artifact.
+    value: ${{ steps.resolve.outputs.artifact-name }}
   artifact-url:
     description: URL of the uploaded report artifact.
     value: ${{ steps.artifact.outputs.artifact-url }}
@@ -160,15 +166,29 @@ runs:
         DW_FAIL_ON: ${{ inputs.fail-on }}
         DW_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
         DW_COMMENT: ${{ inputs.comment }}
+        DW_ARTIFACT_NAME: ${{ inputs.artifact-name }}
         DW_EVENT: ${{ github.event_name }}
         DW_ACTOR: ${{ github.actor }}
         DW_REPO: ${{ github.repository }}
         DW_PR_NUMBER: ${{ github.event.pull_request.number }}
         DW_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         DW_PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        DW_PR_USER: ${{ github.event.pull_request.user.login }}
       run: |
         set -euo pipefail
         fail() { echo "::error title=DriftWarden::$1"; exit 1; }
+        # Nothing with a control character (newline, CR, ESC...) gets any further: every
+        # value below may end up in $GITHUB_OUTPUT, where a newline would forge outputs.
+        for name in DW_PATH DW_MODE DW_BASE_REF DW_FORMAT DW_ANALYSIS DW_FAIL_ON DW_UPLOAD_SARIF \
+            DW_COMMENT DW_ARTIFACT_NAME DW_EVENT DW_ACTOR DW_REPO DW_PR_NUMBER DW_PR_BASE_SHA \
+            DW_PR_HEAD_REPO DW_PR_USER RUNNER_TEMP; do
+          if [[ "${!name:-}" =~ [[:cntrl:]] ]]; then fail "$name contains a control character"; fi
+        done
+        # The only writer of $GITHUB_OUTPUT below: refuses a value with a control character.
+        put() {
+          if [[ "$2" =~ [[:cntrl:]] ]]; then fail "output $1 contains a control character"; fi
+          printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+        }
         case "$DW_MODE" in auto|full|pr) ;; *) fail "mode must be full, pr or auto" ;; esac
         case "$DW_ANALYSIS" in offline|auto|llm) ;; *) fail "analysis must be offline, auto or llm" ;; esac
         case "$DW_FAIL_ON" in verified-violation|none) ;; *) fail "fail-on must be verified-violation or none" ;; esac
@@ -177,6 +197,11 @@ runs:
         [[ "$DW_FORMAT" =~ ^[a-z,[:space:]]*$ ]] || fail "format must be a comma list of json,sarif,md,html"
         [[ "$DW_PATH" != -* ]] || fail "path must not start with '-'"
         [ -e "$DW_PATH" ] || fail "path does not exist"
+
+        [[ "$DW_PR_NUMBER" =~ ^[0-9]*$ ]] || fail "pull request number is not a number"
+        if [ -n "${DW_ARTIFACT_NAME:-}" ] && ! [[ "$DW_ARTIFACT_NAME" =~ ^[A-Za-z0-9._-]{1,100}$ ]]; then
+          fail "artifact-name may hold only letters, digits, '.', '_' and '-'"
+        fi
 
         is_pr=false
         case "$DW_EVENT" in
@@ -201,7 +226,11 @@ runs:
         # PRs get a read-only token, so comment and SARIF upload are skipped there.
         can_write=true
         if [ "$is_pr" = true ] && [ "$DW_PR_HEAD_REPO" != "$DW_REPO" ]; then can_write=false; fi
-        if [ "$DW_ACTOR" = "dependabot[bot]" ]; then can_write=false; fi
+        # Dependabot PRs: the token is read-only even when a maintainer re-runs the job
+        # (then github.actor is the maintainer), so the PR author is checked as well.
+        if [ "$DW_ACTOR" = "dependabot[bot]" ] || [ "${DW_PR_USER:-}" = "dependabot[bot]" ]; then
+          can_write=false
+        fi
         if [ "$can_write" = false ]; then
           echo "::notice title=DriftWarden::read-only token (fork or Dependabot PR): skipping the PR comment and SARIF upload; the report is in the job summary and the artifact."
         fi
@@ -213,7 +242,11 @@ runs:
             git -C "$root" fetch --no-tags --quiet --unshallow origin || true
           fi
           if ! git -C "$root" rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+            # Best effort (a SHA the clone lacks); the check below decides.
             git -C "$root" fetch --no-tags --quiet origin "$base" || true
+          fi
+          if ! git -C "$root" rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+            fail "base-ref is not a commit in this repository (use a SHA or a fetched ref such as origin/main)"
           fi
         fi
 
@@ -223,20 +256,23 @@ runs:
         done
         if [ "$DW_UPLOAD_SARIF" = true ] && [[ ",$formats," != *",sarif,"* ]]; then formats="$formats,sarif"; fi
 
-        out="$RUNNER_TEMP/driftwarden-report"
-        rm -rf -- "$out"
-        mkdir -p -- "$out"
-        {
-          echo "mode=$mode"
-          echo "base=$base"
-          echo "is-pr=$is_pr"
-          echo "can-write=$can_write"
-          echo "root=$root"
-          echo "formats=$formats"
-          echo "out-dir=$out"
-          echo "report-json=$out/driftwarden.json"
-          echo "sarif-file=$out/driftwarden.sarif"
-        } >> "$GITHUB_OUTPUT"
+        # A fresh directory per use of the action: two uses in one job never share files.
+        out="$(mktemp -d "$RUNNER_TEMP/driftwarden-report-XXXXXX")"
+        artifact="${DW_ARTIFACT_NAME:-}"
+        if [ -z "$artifact" ]; then
+          job="$(printf '%s' "${GITHUB_JOB:-job}" | tr -c 'A-Za-z0-9._-' '_')"
+          artifact="driftwarden-report-${job}-${GITHUB_RUN_ATTEMPT:-1}-${out##*-}"
+        fi
+        put mode "$mode"
+        put base "$base"
+        put is-pr "$is_pr"
+        put can-write "$can_write"
+        put root "$root"
+        put formats "$formats"
+        put out-dir "$out"
+        put report-json "$out/driftwarden.json"
+        put sarif-file "$out/driftwarden.sarif"
+        put artifact-name "$artifact"
 
     - name: Scan
       id: scan
@@ -291,19 +327,30 @@ runs:
       id: artifact
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
-        name: ${{ inputs.artifact-name }}
+        name: ${{ steps.resolve.outputs.artifact-name }}
         path: ${{ steps.resolve.outputs.out-dir }}
         if-no-files-found: error
         retention-days: 30
 
     - name: Upload SARIF to code scanning
+      id: sarif
       if: inputs.upload-sarif == 'true' && steps.resolve.outputs.can-write == 'true'
+      # Non-fatal: a 403 (code scanning not enabled, or a token that turned out read-only)
+      # must not fail the job; the next step says so. The Check step alone decides.
+      continue-on-error: true
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         sarif_file: ${{ steps.resolve.outputs.sarif-file }}
         category: ${{ inputs.sarif-category }}
         checkout_path: ${{ steps.resolve.outputs.root }}
         token: ${{ inputs.github-token }}
+
+    - name: Note a failed SARIF upload
+      if: steps.sarif.outcome == 'failure'
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "::warning title=DriftWarden::SARIF upload failed (code scanning not enabled for this repository, or the token lacks security-events: write); the SARIF is in the report artifact."
 
     - name: Render PR comment
       if: inputs.comment == 'true' && steps.resolve.outputs.is-pr == 'true' && steps.resolve.outputs.can-write == 'true'
@@ -336,7 +383,9 @@ runs:
             return;
           }
           if (body.length > LIMIT) {  // the renderer stays under 60,000; belt and braces
-            body = body.slice(0, LIMIT - 120) + '\n\n_Comment truncated; see the report artifact._\n';
+            // Cut at a line boundary, so no Markdown link or code span is split in half.
+            const cut = body.slice(0, LIMIT - 120);
+            body = cut.slice(0, cut.lastIndexOf('\n') + 1) + '\n_Comment truncated; see the report artifact._\n';
           }
           const issue_number = Number(process.env.DW_PR_NUMBER);
           if (!Number.isInteger(issue_number) || issue_number <= 0) {
@@ -344,9 +393,17 @@ runs:
             return;
           }
           const { owner, repo } = context.repo;
-          const comments = await github.paginate(github.rest.issues.listComments, {
-            owner, repo, issue_number, per_page: 100,
-          });
+          const readOnly = (e) => e && (e.status === 403 || e.status === 404);
+          let comments;
+          try {
+            comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+          } catch (e) {
+            if (!readOnly(e)) throw e;
+            core.warning(`DriftWarden: cannot read PR comments (${e.status}); comment skipped. The report is in the job summary and the artifact.`);
+            return;
+          }
           // Only a bot's comment that STARTS with the marker is ours. Report text cannot
           // forge the marker (the renderer breaks every "<!--" in it), and a person's
           // comment is never edited.
@@ -354,12 +411,18 @@ runs:
             (c) => c.user && c.user.type === 'Bot' && typeof c.body === 'string' && c.body.startsWith(MARKER),
           );
           let url;
-          if (ours) {
-            const { data } = await github.rest.issues.updateComment({ owner, repo, comment_id: ours.id, body });
-            url = data.html_url;
-          } else {
-            const { data } = await github.rest.issues.createComment({ owner, repo, issue_number, body });
-            url = data.html_url;
+          try {
+            if (ours) {
+              const { data } = await github.rest.issues.updateComment({ owner, repo, comment_id: ours.id, body });
+              url = data.html_url;
+            } else {
+              const { data } = await github.rest.issues.createComment({ owner, repo, issue_number, body });
+              url = data.html_url;
+            }
+          } catch (e) {
+            if (!readOnly(e)) throw e;
+            core.warning(`DriftWarden: no permission to comment (${e.status}; needs pull-requests: write); comment skipped. The report is in the job summary and the artifact.`);
+            return;
           }
           core.setOutput('comment-url', url);
           core.info(`DriftWarden comment: ${url}`);

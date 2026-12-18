@@ -322,8 +322,10 @@ def test_scan_step_base_with_shell_metacharacters_is_a_single_argument(tmp_path)
         inputs={"mode": "pr", "base-ref": "$(touch PWNED);`touch PWNED2`", "fail-on": "none"},
     )
     assert not (repo / "PWNED").exists() and not (repo / "PWNED2").exists()
-    assert procs["resolve"].returncode == 0
-    assert procs["scan"].returncode == 1 and r.steps["scan"]["exit-code"] == "2"
+    # L-014 D1: a base-ref that is not a commit now fails at resolve, never reaching scan
+    assert procs["resolve"].returncode == 1
+    assert "base-ref is not a commit" in procs["resolve"].stdout
+    assert "scan" not in procs
 
 
 def test_scan_step_does_not_see_provider_keys_or_tokens(tmp_path):
@@ -491,7 +493,7 @@ def test_fork_pr_pipeline_skips_write_steps_and_still_reports(tmp_path):
         assert "can-write == 'true'" in by_name[n]["if"], n
 
 
-def test_resolve_shallow_pr_without_origin_fails_in_scan_with_message(tmp_path):
+def test_resolve_shallow_pr_without_origin_fails_at_resolve_with_message(tmp_path):
     repo = _repo(tmp_path)
     base = _git(repo, "rev-parse", "HEAD").strip()
     for i in range(2):
@@ -500,11 +502,10 @@ def test_resolve_shallow_pr_without_origin_fails_in_scan_with_message(tmp_path):
     shallow = _shallow_clone(repo, tmp_path / "sh")
     _git(shallow, "remote", "remove", "origin")  # fetch cannot recover the base
     r, procs = _run_action(tmp_path, shallow, event=_pr_event(base), inputs={"fail-on": "none"})
-    assert procs["resolve"].returncode == 0
-    assert procs["scan"].returncode == 1
-    assert r.steps["scan"]["exit-code"] == "2"
-    combined = procs["scan"].stdout + procs["scan"].stderr
-    assert "Traceback" not in combined and "--base" in combined
+    # L-014 D1: an unreachable base fails at resolve with a clear message (was: scan exit 2)
+    assert procs["resolve"].returncode == 1
+    combined = procs["resolve"].stdout + procs["resolve"].stderr
+    assert "Traceback" not in combined and "base-ref is not a commit" in combined
 
 
 def test_resolve_shallow_pr_with_origin_unshallows_and_scans(tmp_path):
@@ -581,7 +582,6 @@ def test_demo_workflow_is_least_privilege_and_not_pull_request_target():
     assert "secrets." not in text.replace("secrets: none", "")
 
 
-@pytest.mark.xfail(strict=False, reason="demo job has no timeout-minutes (hardening, low)")
 def test_demo_and_offline_jobs_have_timeouts():
     assert _load(DEMO)["jobs"]["driftwarden"].get("timeout-minutes")
     assert _load(CI)["jobs"]["offline"].get("timeout-minutes")

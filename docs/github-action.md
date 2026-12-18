@@ -60,12 +60,12 @@ jobs:
 | `upload-sarif` | `true` | Upload SARIF to code scanning. |
 | `sarif-category` | `driftwarden` | Code-scanning category. |
 | `comment` | `true` | Post or update the sticky PR comment. |
-| `artifact-name` | `driftwarden-report` | Name of the report artifact. |
+| `artifact-name` | unique per use | Artifact name; default `driftwarden-report-<job>-<attempt>-<random>`, so two uses in a job or a matrix never collide. |
 | `driftwarden-version` | | Install `driftwarden==<version>` from PyPI instead of the action's own checkout. |
 | `python-version` | `3.12` | Python for `actions/setup-python`; empty uses the runner's `python3`. |
 
 Outputs: `violated`, `in-change-violated`, `could-not-verify`, `drift-score`,
-`exit-code`, `report-dir`, `sarif-file`, `artifact-url`, `comment-url`.
+`exit-code`, `report-dir`, `sarif-file`, `artifact-name`, `artifact-url`, `comment-url`.
 
 ## Full scan and PR mode
 
@@ -97,7 +97,8 @@ PR mode needs the base commit and the history between them. Use `fetch-depth: 0`
 - Size: GitHub allows 65,536 characters. The comment stays under 60,000 (counted in
   UTF-16 units, as GitHub counts): long sections are cut with "… and N more", and a
   pathological report is truncated on a line boundary. Both point to the report
-  artifact, which is linked at the end of the comment.
+  artifact, which is linked at the end of the comment (an artifact URL longer than 2,000
+  characters is not linked: "artifact link omitted").
 
 ## SARIF
 
@@ -119,9 +120,14 @@ renderer.
 
 On a PR from a fork, and on Dependabot PRs, GitHub gives the workflow a read-only token.
 The action detects this (head repository differs from the base repository, or the actor
-is Dependabot), **skips the comment and the SARIF upload**, prints a notice, and still
+or the PR author is Dependabot, which also covers a maintainer re-running a Dependabot
+PR), **skips the comment and the SARIF upload**, prints a notice, and still
 scans, writes the job summary and uploads the artifact. The check passes or fails on
 `fail-on` exactly as for any other PR.
+
+The SARIF upload and the comment are also non-fatal elsewhere: if the API refuses them
+(403, e.g. code scanning not enabled or a missing permission), the action prints a
+warning and goes on; only the final Check step decides the job's status.
 
 Use the `pull_request` event. `pull_request_target` runs with a write token on untrusted
 PR content; the action warns when it sees it.
@@ -143,7 +149,11 @@ driftwarden and its dependencies into a virtualenv under `$RUNNER_TEMP`.
   fields reach the shell only through environment variables, and are validated there
   (`mode`, `analysis`, `fail-on`, booleans, `format`, paths and refs that start with
   `-`, and `driftwarden-version`, which must be an exact version, never a URL or a pip
-  option). A test enforces this.
+  option). Every value is rejected if it holds a control character (a newline would
+  forge `$GITHUB_OUTPUT` entries) before anything is written there, and a `base-ref`
+  that is not a commit in the clone fails the resolve step. Tests enforce this.
+- The uploaded artifact holds no runner, home or temp paths (the ledger summary names
+  its ledger file relative to itself).
 - The scan step never receives the token.
 - Third-party actions are pinned to commit SHAs.
 - `analysis: auto` or `llm` reads the provider settings, including `base_url` and the
