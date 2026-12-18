@@ -279,6 +279,9 @@ def _outputs(path: Path) -> dict[str, str]:
     return out
 
 
+BASH = shutil.which("bash") or "bash"
+
+
 class _Runner:
     """Runs the action's bash steps in order, like the composite runner does."""
 
@@ -300,8 +303,11 @@ class _Runner:
             "GITHUB_STEP_SUMMARY": str(self.summary),
             **env,
         }
+        # Exactly how GitHub runs `shell: bash`: errexit and pipefail ON, script from a file.
+        script = self.tmp / f"step-{step_id}.sh"
+        script.write_text(_step_script(name), encoding="utf-8")
         proc = subprocess.run(
-            ["bash", "-c", _step_script(name)],
+            [BASH, "--noprofile", "--norc", "-e", "-o", "pipefail", str(script)],
             cwd=self.repo,
             env=full,
             capture_output=True,
@@ -312,10 +318,12 @@ class _Runner:
         return proc
 
 
-def _run_action(tmp: Path, repo: Path, *, event: dict, inputs: dict) -> tuple[_Runner, dict]:
+def _run_action(
+    tmp: Path, repo: Path, *, event: dict, inputs: dict, bin_dir: Path | None = None
+) -> tuple[_Runner, dict]:
     if shutil.which("bash") is None or os.name == "nt":
         pytest.skip("needs bash")
-    b = str(_bin_dir())
+    b = str(bin_dir or _bin_dir())
     inp = {
         "path": ".",
         "mode": "auto",
@@ -806,3 +814,85 @@ def test_s5_offline_scan_in_a_network_namespace(tmp_path):
     assert proc.returncode in (0, 1, 3), proc.stdout + proc.stderr
     r = json.loads((out / "driftwarden.json").read_text("utf-8"))
     assert r["metadata"]["mode"] == "offline"
+
+
+# ------------------------------------------------- errexit regression (Codex P1, PR #35)
+
+
+def _fake_scanner(tmp: Path, rc: int) -> Path:
+    """A bin dir whose `driftwarden scan` writes the fixture report (3 verified
+    violations, a G1 mismatch) and exits ``rc``; every other command is the real CLI."""
+    real = _bin_dir() / "driftwarden"
+    fake = tmp / f"fake-bin-{rc}"
+    fake.mkdir()
+    fixture = Path(__file__).parent / "fixtures" / "report_golden" / "pyshop.report.json"
+    (fake / "driftwarden").write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "$1" = scan ]; then\n'
+        "  out=; prev=\n"
+        '  for a in "$@"; do [ "$prev" = --out ] && out="$a"; prev="$a"; done\n'
+        f'  cp "{fixture}" "$out/driftwarden.json"\n'
+        f"  exit {rc}\n"
+        "fi\n"
+        f'exec "{real}" "$@"\n',
+        encoding="utf-8",
+    )
+    (fake / "driftwarden").chmod(0o755)
+    return fake
+
+
+@pytest.mark.parametrize("rc", [1, 3])
+def test_action_scan_nonzero_exit_does_not_abort_under_errexit(tmp_path, rc):
+    """GitHub's bash runs with -e: a scan exiting 1 (violation) or 3 (G1 mismatch) must
+    not abort the step. With fail-on none every later step runs and the job passes."""
+    repo = _repo(tmp_path)
+    base = _pr_change(repo)
+    r, procs = _run_action(
+        tmp_path,
+        repo,
+        event=_pr_event(base),
+        inputs={"fail-on": "none"},
+        bin_dir=_fake_scanner(tmp_path, rc),
+    )
+    assert procs["scan"].returncode == 0, procs["scan"].stdout + procs["scan"].stderr
+    assert r.steps["scan"]["exit-code"] == str(rc)
+    for step in ("summary", "comment", "check"):
+        assert procs[step].returncode == 0, (step, procs[step].stdout + procs[step].stderr)
+    assert r.steps["summary"]["violated"] == "3"
+    assert (Path(r.steps["resolve"]["out-dir"]) / "pr-comment.md").exists()
+    # and with fail-on verified-violation only the final Check step fails
+    again = tmp_path / "again"
+    again.mkdir()
+    r2, procs2 = _run_action(
+        again, repo, event=_pr_event(base), inputs={}, bin_dir=tmp_path / f"fake-bin-{rc}"
+    )
+    assert [procs2[s].returncode for s in ("scan", "summary", "comment")] == [0, 0, 0]
+    assert procs2["check"].returncode == 1
+
+
+def test_action_real_scan_exit_1_with_fail_on_none(tmp_path):
+    """The real scan of pyshop exits 1 (verified violations): all steps still run."""
+    repo = _repo(tmp_path)
+    base = _pr_change(repo)
+    r, procs = _run_action(tmp_path, repo, event=_pr_event(base), inputs={"fail-on": "none"})
+    assert r.steps["scan"]["exit-code"] == "1"
+    assert all(p.returncode == 0 for p in procs.values()), {
+        k: p.stdout + p.stderr for k, p in procs.items() if p.returncode
+    }
+
+
+def test_every_action_bash_step_is_errexit_safe():
+    """Every run step runs under -e -o pipefail on GitHub; none may rely on a bare `$?`
+    after a command that can fail, or on `cmd && x` as its last line."""
+    for step in _steps(_load(ACTION)):
+        body = step.get("run")
+        if body is None:
+            continue
+        assert "set -euo pipefail" in body, step["name"]
+        lines = [
+            ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("#")
+        ]
+        for ln in lines:
+            if re.search(r"(?<![|]{2} )\b\w+=\$\?", ln):
+                assert "|| " in ln, (step["name"], ln)
+        assert not re.match(r"^\[.*\] && ", lines[-1]), (step["name"], lines[-1])

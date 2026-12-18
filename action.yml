@@ -134,7 +134,7 @@ runs:
         command -v "$py" >/dev/null 2>&1 || py=python
         "$py" -m venv "$venv"
         bin="$venv/bin"
-        [ -d "$venv/Scripts" ] && bin="$venv/Scripts"
+        if [ -d "$venv/Scripts" ]; then bin="$venv/Scripts"; fi
         if [ -n "$DW_VERSION" ]; then
           # An exact PEP 440 version only: never a URL, a path or a pip option.
           if ! [[ "$DW_VERSION" =~ ^[0-9][0-9A-Za-z.+!-]{0,63}$ ]]; then
@@ -179,7 +179,9 @@ runs:
         [ -e "$DW_PATH" ] || fail "path does not exist"
 
         is_pr=false
-        case "$DW_EVENT" in pull_request|pull_request_target) [ -n "$DW_PR_NUMBER" ] && is_pr=true ;; esac
+        case "$DW_EVENT" in
+          pull_request|pull_request_target) if [ -n "$DW_PR_NUMBER" ]; then is_pr=true; fi ;;
+        esac
         if [ "$DW_EVENT" = pull_request_target ]; then
           echo "::warning title=DriftWarden::pull_request_target runs with a write token on untrusted PR content; prefer pull_request. Keep analysis offline."
         fi
@@ -250,17 +252,20 @@ runs:
         DW_OUT: ${{ steps.resolve.outputs.out-dir }}
         DW_JSON: ${{ steps.resolve.outputs.report-json }}
       run: |
-        set -uo pipefail
+        # GitHub runs this with `bash -e -o pipefail`: the scan's non-zero exit (1 = verified
+        # violation, 3 = G1 mismatch) is captured with `|| rc=$?`, never left to errexit, so
+        # the summary, artifact, SARIF and comment steps still run; the Check step decides.
+        set -euo pipefail
         args=(scan "$DW_PATH" --mode "$DW_ANALYSIS" --format "$DW_FORMATS" --out "$DW_OUT")
-        [ -n "$DW_CONFIG" ] && args+=(--config "$DW_CONFIG")
-        [ "$DW_MODE" = pr ] && args+=(--base "$DW_BASE")
+        if [ -n "$DW_CONFIG" ]; then args+=(--config "$DW_CONFIG"); fi
+        if [ "$DW_MODE" = pr ]; then args+=(--base "$DW_BASE"); fi
+        rc=0
         if [ "$DW_ANALYSIS" = offline ]; then
           # Offline proof: no provider key reaches the scan at all.
-          env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY "$DW_BIN/driftwarden" "${args[@]}"
+          env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY "$DW_BIN/driftwarden" "${args[@]}" || rc=$?
         else
-          "$DW_BIN/driftwarden" "${args[@]}"
+          "$DW_BIN/driftwarden" "${args[@]}" || rc=$?
         fi
-        rc=$?
         echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
         # 0 clean, 1 verified violation, 3 G1 mismatch: a report was written. 2 (usage or
         # config error) or anything else, or no report: the scan itself failed.
