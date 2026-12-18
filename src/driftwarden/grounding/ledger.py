@@ -71,7 +71,11 @@ class Ledger:
         return ok / total if total else None
 
     def write_summary(self) -> dict[str, Any]:
+        """Write ``<run-id>.summary.json`` next to the ledger and return what was written.
+        On disk ``ledger`` is the ledger's file name, relative to the summary file (L-014
+        D2): the logs directory is shipped in CI artifacts, which must not carry runner,
+        home or temp paths. ``summary()`` still gives the absolute path in-process."""
         self.dir.mkdir(parents=True, exist_ok=True)
-        data = self.summary()
+        data = {**self.summary(), "ledger": self.path.name}
         self.summary_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         return data

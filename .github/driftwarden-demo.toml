@@ -1,0 +1,45 @@
+# DriftWarden demo config (L-014): scan ONLY the pyshop test fixture inside this repository,
+# so this repo's own PRs show a real sticky comment and real code-scanning alerts on real
+# paths. Used by .github/workflows/driftwarden-demo.yml via the action's `config` input.
+# Not a model for your own repository: there you would point adr_paths at docs/adr.
+adr_paths = ["tests/fixtures/judge_repos/pyshop/docs/adr"]
+
+# Exclude every path that does not start with tests/fixtures/judge_repos/pyshop/:
+# pattern i matches paths that share the first i characters of that prefix and then differ
+# (fnmatch has no negation; `*` also matches "/").
+exclude = [
+    "[!t]*",
+    "t[!e]*",
+    "te[!s]*",
+    "tes[!t]*",
+    "test[!s]*",
+    "tests[!/]*",
+    "tests/[!f]*",
+    "tests/f[!i]*",
+    "tests/fi[!x]*",
+    "tests/fix[!t]*",
+    "tests/fixt[!u]*",
+    "tests/fixtu[!r]*",
+    "tests/fixtur[!e]*",
+    "tests/fixture[!s]*",
+    "tests/fixtures[!/]*",
+    "tests/fixtures/[!j]*",
+    "tests/fixtures/j[!u]*",
+    "tests/fixtures/ju[!d]*",
+    "tests/fixtures/jud[!g]*",
+    "tests/fixtures/judg[!e]*",
+    "tests/fixtures/judge[!_]*",
+    "tests/fixtures/judge_[!r]*",
+    "tests/fixtures/judge_r[!e]*",
+    "tests/fixtures/judge_re[!p]*",
+    "tests/fixtures/judge_rep[!o]*",
+    "tests/fixtures/judge_repo[!s]*",
+    "tests/fixtures/judge_repos[!/]*",
+    "tests/fixtures/judge_repos/[!p]*",
+    "tests/fixtures/judge_repos/p[!y]*",
+    "tests/fixtures/judge_repos/py[!s]*",
+    "tests/fixtures/judge_repos/pys[!h]*",
+    "tests/fixtures/judge_repos/pysh[!o]*",
+    "tests/fixtures/judge_repos/pysho[!p]*",
+    "tests/fixtures/judge_repos/pyshop[!/]*",
+]

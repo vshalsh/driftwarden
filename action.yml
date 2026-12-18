@@ -1,0 +1,441 @@
+name: DriftWarden
+description: >-
+  Check a repository against its own architecture decisions (ADRs): verified findings as a
+  sticky PR comment, SARIF code-scanning alerts and a report artifact. Offline by default.
+author: Vishal Sharma
+branding:
+  icon: shield
+  color: blue
+
+# Security notes (see docs/github-action.md):
+# - No `${{ }}` expression is ever placed inside a `run:` or `script:` body. Inputs and
+#   event fields reach the shell only through `env:` and are validated there.
+# - The scan step gets no token. The token is used only by the SARIF upload and the
+#   comment step, and both are skipped for fork and Dependabot PRs (read-only token).
+# - analysis defaults to offline: no API key, no network during the scan.
+
+inputs:
+  path:
+    description: Repository (or a directory inside it) to scan.
+    required: false
+    default: "."
+  mode:
+    description: >-
+      full | pr | auto. pr judges every claim (a change can never hide a violation) and
+      tags each finding "in this change" or "present before this change" from
+      `git diff BASE...HEAD`. auto = pr on pull_request events, else full.
+    required: false
+    default: auto
+  base-ref:
+    description: >-
+      PR mode base commit or ref. Default: github.event.pull_request.base.sha.
+    required: false
+    default: ""
+  fail-on:
+    description: >-
+      verified-violation (fail the step when any VERIFIED violation is shown) | none.
+      Could-not-verify items, drifting claims and G1 mismatches never fail the step.
+    required: false
+    default: verified-violation
+  format:
+    description: Comma list of report files (json,sarif,md,html). json is always written.
+    required: false
+    default: json,sarif,md,html
+  analysis:
+    description: >-
+      offline (default; deterministic rules, no API key, no network) | auto | llm.
+      auto/llm read the provider settings from the scanned repository's config: see the
+      security section of docs/github-action.md before enabling them on pull requests.
+    required: false
+    default: offline
+  config:
+    description: Config file passed to `driftwarden scan --config` (optional).
+    required: false
+    default: ""
+  github-token:
+    description: Token for the SARIF upload and the PR comment.
+    required: false
+    default: ${{ github.token }}
+  upload-sarif:
+    description: Upload the SARIF file to GitHub code scanning (true/false).
+    required: false
+    default: "true"
+  sarif-category:
+    description: Code-scanning category for the SARIF upload.
+    required: false
+    default: driftwarden
+  comment:
+    description: Post or update one sticky PR comment (true/false).
+    required: false
+    default: "true"
+  artifact-name:
+    description: >-
+      Name of the uploaded report artifact (letters, digits, '.', '_', '-'). Default:
+      driftwarden-report-<job>-<run attempt>-<random>, unique for every use of the action,
+      so two uses in one job or a matrix never collide (see the artifact-name output).
+    required: false
+    default: ""
+  driftwarden-version:
+    description: >-
+      Install this exact driftwarden version from PyPI (e.g. 0.1.0). Default: install
+      from the action's own checkout, so the action and the tool are the same commit.
+    required: false
+    default: ""
+  python-version:
+    description: Python for actions/setup-python. Empty = use the runner's python3.
+    required: false
+    default: "3.12"
+
+outputs:
+  violated:
+    description: Number of VERIFIED violations shown.
+    value: ${{ steps.summary.outputs.violated }}
+  in-change-violated:
+    description: PR mode, VERIFIED violations the change touches.
+    value: ${{ steps.summary.outputs.in-change-violated }}
+  could-not-verify:
+    description: Number of Could not verify items.
+    value: ${{ steps.summary.outputs.could-not-verify }}
+  drift-score:
+    description: Share of decided claims that are not holding (0-1, empty when none).
+    value: ${{ steps.summary.outputs.drift-score }}
+  exit-code:
+    description: The scan's exit code as recomputed from the verified view (0, 1 or 3).
+    value: ${{ steps.summary.outputs.exit-code }}
+  report-dir:
+    description: Directory holding driftwarden.{json,sarif,md,html} and pr-comment.md.
+    value: ${{ steps.resolve.outputs.out-dir }}
+  sarif-file:
+    description: Path of the SARIF file.
+    value: ${{ steps.resolve.outputs.sarif-file }}
+  artifact-name:
+    description: Name of the uploaded report artifact.
+    value: ${{ steps.resolve.outputs.artifact-name }}
+  artifact-url:
+    description: URL of the uploaded report artifact.
+    value: ${{ steps.artifact.outputs.artifact-url }}
+  comment-url:
+    description: URL of the sticky PR comment (when one was posted or updated).
+    value: ${{ steps.comment.outputs.comment-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      if: inputs.python-version != ''
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install DriftWarden
+      id: install
+      shell: bash
+      env:
+        DW_VERSION: ${{ inputs.driftwarden-version }}
+        DW_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        venv="$RUNNER_TEMP/driftwarden-venv"
+        py=python3
+        command -v "$py" >/dev/null 2>&1 || py=python
+        "$py" -m venv "$venv"
+        bin="$venv/bin"
+        if [ -d "$venv/Scripts" ]; then bin="$venv/Scripts"; fi
+        if [ -n "$DW_VERSION" ]; then
+          # An exact PEP 440 version only: never a URL, a path or a pip option.
+          if ! [[ "$DW_VERSION" =~ ^[0-9][0-9A-Za-z.+!-]{0,63}$ ]]; then
+            echo "::error title=DriftWarden::driftwarden-version must be an exact version such as 0.1.0"
+            exit 1
+          fi
+          "$bin/python" -m pip install --disable-pip-version-check -q "driftwarden==$DW_VERSION"
+        else
+          "$bin/python" -m pip install --disable-pip-version-check -q "$DW_ACTION_PATH"
+        fi
+        "$bin/driftwarden" version
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+
+    - name: Resolve inputs
+      id: resolve
+      shell: bash
+      env:
+        DW_PATH: ${{ inputs.path }}
+        DW_MODE: ${{ inputs.mode }}
+        DW_BASE_REF: ${{ inputs.base-ref }}
+        DW_FORMAT: ${{ inputs.format }}
+        DW_ANALYSIS: ${{ inputs.analysis }}
+        DW_FAIL_ON: ${{ inputs.fail-on }}
+        DW_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
+        DW_COMMENT: ${{ inputs.comment }}
+        DW_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        DW_EVENT: ${{ github.event_name }}
+        DW_ACTOR: ${{ github.actor }}
+        DW_REPO: ${{ github.repository }}
+        DW_PR_NUMBER: ${{ github.event.pull_request.number }}
+        DW_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        DW_PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        DW_PR_USER: ${{ github.event.pull_request.user.login }}
+      run: |
+        set -euo pipefail
+        fail() { echo "::error title=DriftWarden::$1"; exit 1; }
+        # Nothing with a control character (newline, CR, ESC...) gets any further: every
+        # value below may end up in $GITHUB_OUTPUT, where a newline would forge outputs.
+        for name in DW_PATH DW_MODE DW_BASE_REF DW_FORMAT DW_ANALYSIS DW_FAIL_ON DW_UPLOAD_SARIF \
+            DW_COMMENT DW_ARTIFACT_NAME DW_EVENT DW_ACTOR DW_REPO DW_PR_NUMBER DW_PR_BASE_SHA \
+            DW_PR_HEAD_REPO DW_PR_USER RUNNER_TEMP; do
+          if [[ "${!name:-}" =~ [[:cntrl:]] ]]; then fail "$name contains a control character"; fi
+        done
+        # The only writer of $GITHUB_OUTPUT below: refuses a value with a control character.
+        put() {
+          if [[ "$2" =~ [[:cntrl:]] ]]; then fail "output $1 contains a control character"; fi
+          printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+        }
+        case "$DW_MODE" in auto|full|pr) ;; *) fail "mode must be full, pr or auto" ;; esac
+        case "$DW_ANALYSIS" in offline|auto|llm) ;; *) fail "analysis must be offline, auto or llm" ;; esac
+        case "$DW_FAIL_ON" in verified-violation|none) ;; *) fail "fail-on must be verified-violation or none" ;; esac
+        case "$DW_UPLOAD_SARIF" in true|false) ;; *) fail "upload-sarif must be true or false" ;; esac
+        case "$DW_COMMENT" in true|false) ;; *) fail "comment must be true or false" ;; esac
+        [[ "$DW_FORMAT" =~ ^[a-z,[:space:]]*$ ]] || fail "format must be a comma list of json,sarif,md,html"
+        [[ "$DW_PATH" != -* ]] || fail "path must not start with '-'"
+        [ -e "$DW_PATH" ] || fail "path does not exist"
+
+        [[ "$DW_PR_NUMBER" =~ ^[0-9]*$ ]] || fail "pull request number is not a number"
+        if [ -n "${DW_ARTIFACT_NAME:-}" ] && ! [[ "$DW_ARTIFACT_NAME" =~ ^[A-Za-z0-9._-]{1,100}$ ]]; then
+          fail "artifact-name may hold only letters, digits, '.', '_' and '-'"
+        fi
+
+        is_pr=false
+        case "$DW_EVENT" in
+          pull_request|pull_request_target) if [ -n "$DW_PR_NUMBER" ]; then is_pr=true; fi ;;
+        esac
+        if [ "$DW_EVENT" = pull_request_target ]; then
+          echo "::warning title=DriftWarden::pull_request_target runs with a write token on untrusted PR content; prefer pull_request. Keep analysis offline."
+        fi
+
+        mode="$DW_MODE"
+        if [ "$mode" = auto ]; then
+          if [ "$is_pr" = true ]; then mode="pr"; else mode="full"; fi
+        fi
+        base=""
+        if [ "$mode" = pr ]; then
+          base="${DW_BASE_REF:-$DW_PR_BASE_SHA}"
+          [ -n "$base" ] || fail "mode pr needs a pull_request event or the base-ref input"
+          [[ "$base" != -* ]] || fail "base-ref must not start with '-'"
+        fi
+
+        # The token can write only on same-repository PRs and pushes; fork and Dependabot
+        # PRs get a read-only token, so comment and SARIF upload are skipped there.
+        can_write=true
+        if [ "$is_pr" = true ] && [ "$DW_PR_HEAD_REPO" != "$DW_REPO" ]; then can_write=false; fi
+        # Dependabot PRs: the token is read-only even when a maintainer re-runs the job
+        # (then github.actor is the maintainer), so the PR author is checked as well.
+        if [ "$DW_ACTOR" = "dependabot[bot]" ] || [ "${DW_PR_USER:-}" = "dependabot[bot]" ]; then
+          can_write=false
+        fi
+        if [ "$can_write" = false ]; then
+          echo "::notice title=DriftWarden::read-only token (fork or Dependabot PR): skipping the PR comment and SARIF upload; the report is in the job summary and the artifact."
+        fi
+
+        root="$(git -C "$DW_PATH" rev-parse --show-toplevel)" || fail "path is not inside a git repository (run actions/checkout first)"
+        if [ "$mode" = pr ]; then
+          if [ "$(git -C "$root" rev-parse --is-shallow-repository)" = true ]; then
+            echo "::notice title=DriftWarden::shallow clone: fetching full history (set fetch-depth: 0 on actions/checkout to skip this)"
+            git -C "$root" fetch --no-tags --quiet --unshallow origin || true
+          fi
+          if ! git -C "$root" rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+            # Best effort (a SHA the clone lacks); the check below decides.
+            git -C "$root" fetch --no-tags --quiet origin "$base" || true
+          fi
+          if ! git -C "$root" rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+            fail "base-ref is not a commit in this repository (use a SHA or a fetched ref such as origin/main)"
+          fi
+        fi
+
+        formats="json"
+        for f in ${DW_FORMAT//,/ }; do
+          case "$f" in json) ;; sarif|md|html) formats="$formats,$f" ;; *) fail "unknown format: $f" ;; esac
+        done
+        if [ "$DW_UPLOAD_SARIF" = true ] && [[ ",$formats," != *",sarif,"* ]]; then formats="$formats,sarif"; fi
+
+        # A fresh directory per use of the action: two uses in one job never share files.
+        out="$(mktemp -d "$RUNNER_TEMP/driftwarden-report-XXXXXX")"
+        artifact="${DW_ARTIFACT_NAME:-}"
+        if [ -z "$artifact" ]; then
+          job="$(printf '%s' "${GITHUB_JOB:-job}" | tr -c 'A-Za-z0-9._-' '_')"
+          artifact="driftwarden-report-${job}-${GITHUB_RUN_ATTEMPT:-1}-${out##*-}"
+        fi
+        put mode "$mode"
+        put base "$base"
+        put is-pr "$is_pr"
+        put can-write "$can_write"
+        put root "$root"
+        put formats "$formats"
+        put out-dir "$out"
+        put report-json "$out/driftwarden.json"
+        put sarif-file "$out/driftwarden.sarif"
+        put artifact-name "$artifact"
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        DW_BIN: ${{ steps.install.outputs.bin }}
+        DW_PATH: ${{ inputs.path }}
+        DW_ANALYSIS: ${{ inputs.analysis }}
+        DW_CONFIG: ${{ inputs.config }}
+        DW_MODE: ${{ steps.resolve.outputs.mode }}
+        DW_BASE: ${{ steps.resolve.outputs.base }}
+        DW_FORMATS: ${{ steps.resolve.outputs.formats }}
+        DW_OUT: ${{ steps.resolve.outputs.out-dir }}
+        DW_JSON: ${{ steps.resolve.outputs.report-json }}
+      run: |
+        # GitHub runs this with `bash -e -o pipefail`: the scan's non-zero exit (1 = verified
+        # violation, 3 = G1 mismatch) is captured with `|| rc=$?`, never left to errexit, so
+        # the summary, artifact, SARIF and comment steps still run; the Check step decides.
+        set -euo pipefail
+        args=(scan "$DW_PATH" --mode "$DW_ANALYSIS" --format "$DW_FORMATS" --out "$DW_OUT")
+        if [ -n "$DW_CONFIG" ]; then args+=(--config "$DW_CONFIG"); fi
+        if [ "$DW_MODE" = pr ]; then args+=(--base "$DW_BASE"); fi
+        rc=0
+        if [ "$DW_ANALYSIS" = offline ]; then
+          # Offline proof: no provider key reaches the scan at all.
+          env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY "$DW_BIN/driftwarden" "${args[@]}" || rc=$?
+        else
+          "$DW_BIN/driftwarden" "${args[@]}" || rc=$?
+        fi
+        echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
+        # 0 clean, 1 verified violation, 3 G1 mismatch: a report was written. 2 (usage or
+        # config error) or anything else, or no report: the scan itself failed.
+        if [ "$rc" = 2 ] || [ ! -s "$DW_JSON" ] || { [ "$rc" != 0 ] && [ "$rc" != 1 ] && [ "$rc" != 3 ]; }; then
+          echo "::error title=DriftWarden::scan failed (exit code $rc); see the log above"
+          exit 1
+        fi
+
+    - name: Summarise
+      id: summary
+      shell: bash
+      env:
+        DW_BIN: ${{ steps.install.outputs.bin }}
+        DW_JSON: ${{ steps.resolve.outputs.report-json }}
+        DW_OUT: ${{ steps.resolve.outputs.out-dir }}
+      run: |
+        set -euo pipefail
+        "$DW_BIN/driftwarden" gate "$DW_JSON" --fail-on none --github-output "$GITHUB_OUTPUT"
+        "$DW_BIN/driftwarden" pr-comment "$DW_JSON" --out "$DW_OUT/pr-comment.md"
+        cat -- "$DW_OUT/pr-comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload report artifact
+      id: artifact
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: ${{ steps.resolve.outputs.artifact-name }}
+        path: ${{ steps.resolve.outputs.out-dir }}
+        if-no-files-found: error
+        retention-days: 30
+
+    - name: Upload SARIF to code scanning
+      id: sarif
+      if: inputs.upload-sarif == 'true' && steps.resolve.outputs.can-write == 'true'
+      # Non-fatal: a 403 (code scanning not enabled, or a token that turned out read-only)
+      # must not fail the job; the next step says so. The Check step alone decides.
+      continue-on-error: true
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+      with:
+        sarif_file: ${{ steps.resolve.outputs.sarif-file }}
+        category: ${{ inputs.sarif-category }}
+        checkout_path: ${{ steps.resolve.outputs.root }}
+        token: ${{ inputs.github-token }}
+
+    - name: Note a failed SARIF upload
+      if: steps.sarif.outcome == 'failure'
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "::warning title=DriftWarden::SARIF upload failed (code scanning not enabled for this repository, or the token lacks security-events: write); the SARIF is in the report artifact."
+
+    - name: Render PR comment
+      if: inputs.comment == 'true' && steps.resolve.outputs.is-pr == 'true' && steps.resolve.outputs.can-write == 'true'
+      shell: bash
+      env:
+        DW_BIN: ${{ steps.install.outputs.bin }}
+        DW_JSON: ${{ steps.resolve.outputs.report-json }}
+        DW_OUT: ${{ steps.resolve.outputs.out-dir }}
+        DW_ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+      run: |
+        set -euo pipefail
+        "$DW_BIN/driftwarden" pr-comment "$DW_JSON" --out "$DW_OUT/pr-comment.md" --artifact-url "$DW_ARTIFACT_URL"
+
+    - name: Post or update the sticky PR comment
+      id: comment
+      if: inputs.comment == 'true' && steps.resolve.outputs.is-pr == 'true' && steps.resolve.outputs.can-write == 'true'
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+      env:
+        DW_COMMENT_FILE: ${{ steps.resolve.outputs.out-dir }}/pr-comment.md
+        DW_PR_NUMBER: ${{ github.event.pull_request.number }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require('fs');
+          const MARKER = '<!-- driftwarden-report -->';
+          const LIMIT = 65536;
+          let body = fs.readFileSync(process.env.DW_COMMENT_FILE, 'utf8');
+          if (!body.startsWith(MARKER + '\n')) {
+            core.setFailed('the rendered comment does not start with the DriftWarden marker');
+            return;
+          }
+          if (body.length > LIMIT) {  // the renderer stays under 60,000; belt and braces
+            // Cut at a line boundary, so no Markdown link or code span is split in half.
+            const cut = body.slice(0, LIMIT - 120);
+            body = cut.slice(0, cut.lastIndexOf('\n') + 1) + '\n_Comment truncated; see the report artifact._\n';
+          }
+          const issue_number = Number(process.env.DW_PR_NUMBER);
+          if (!Number.isInteger(issue_number) || issue_number <= 0) {
+            core.setFailed('no pull request number');
+            return;
+          }
+          const { owner, repo } = context.repo;
+          const readOnly = (e) => e && (e.status === 403 || e.status === 404);
+          let comments;
+          try {
+            comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+          } catch (e) {
+            if (!readOnly(e)) throw e;
+            core.warning(`DriftWarden: cannot read PR comments (${e.status}); comment skipped. The report is in the job summary and the artifact.`);
+            return;
+          }
+          // Only a bot's comment that STARTS with the marker is ours. Report text cannot
+          // forge the marker (the renderer breaks every "<!--" in it), and a person's
+          // comment is never edited.
+          const ours = comments.find(
+            (c) => c.user && c.user.type === 'Bot' && typeof c.body === 'string' && c.body.startsWith(MARKER),
+          );
+          let url;
+          try {
+            if (ours) {
+              const { data } = await github.rest.issues.updateComment({ owner, repo, comment_id: ours.id, body });
+              url = data.html_url;
+            } else {
+              const { data } = await github.rest.issues.createComment({ owner, repo, issue_number, body });
+              url = data.html_url;
+            }
+          } catch (e) {
+            if (!readOnly(e)) throw e;
+            core.warning(`DriftWarden: no permission to comment (${e.status}; needs pull-requests: write); comment skipped. The report is in the job summary and the artifact.`);
+            return;
+          }
+          core.setOutput('comment-url', url);
+          core.info(`DriftWarden comment: ${url}`);
+
+    - name: Check
+      shell: bash
+      env:
+        DW_BIN: ${{ steps.install.outputs.bin }}
+        DW_JSON: ${{ steps.resolve.outputs.report-json }}
+        DW_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set -euo pipefail
+        if ! "$DW_BIN/driftwarden" gate "$DW_JSON" --fail-on "$DW_FAIL_ON"; then
+          echo "::error title=DriftWarden::verified architecture violations found (fail-on: $DW_FAIL_ON)"
+          exit 1
+        fi
