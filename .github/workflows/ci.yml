@@ -60,7 +60,9 @@ jobs:
         run: pytest -rf -n auto --dist loadfile -m "not timing" --cov=driftwarden --cov-branch --cov-report=term-missing:skip-covered --cov-report=xml --cov-report=json:coverage.json
       - name: Coverage summary
         if: always()
+        shell: bash  # -eo pipefail, so the gate's exit code survives the pipe into tee
         run: |
+          set -o pipefail
           test -f coverage.json && python bench/coverage_summary.py coverage.json --fail-under 85 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
