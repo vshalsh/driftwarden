@@ -338,7 +338,13 @@ EXPECTED_OFFLINE = {
         ("only", {"only": ["event bus"], "between": "Services"}),
         ("forbid", {"forbid": ["Synchronous service-to-service HTTP calls"]}),
     ],
-    "ADR-0004": [("boundary", {"target": ["Cloud provider SDKs"], "allowed_in": ["adapters/"]})],
+    # L-031 (Codex round 4): the passive verb is kept as the boundary's action
+    "ADR-0004": [
+        (
+            "boundary",
+            {"target": ["Cloud provider SDKs"], "allowed_in": ["adapters/"], "action": "import"},
+        )
+    ],
     "ADR-0005": [("require", {"require": ["FastAPI"]})],
     "ADR-0006": [("require", {"require": ["structlog"]})],
     "ADR-0007": [("require", {"require": ["server-rendered templates"]})],

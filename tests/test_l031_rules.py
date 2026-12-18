@@ -464,3 +464,163 @@ def test_v3_unresolvable_location_phrase_fails_closed(make_repo):
     repo, claims = _judge(make_repo, files, "Stripe is confined to the payments layer.")
     (v,) = judge_claims(repo, claims, mode="offline")
     assert v.status == "UNKNOWN"
+
+
+# ------------------------------------------------------------------ Codex round 4: invariant sweep
+#
+# One row per pattern (every L-031 pattern id and the pre-existing boundary / forbid
+# builders): the emitted claim must carry exactly the fields the sentence implies -- the
+# actor / subject (and whether it is generic), the action, the exclusion (allowed_in), the
+# quantifier (joint "both" / "neither" -> no claim) -- and the judge, on a repo where the
+# subject's own code is clean and the technology lives only where the sentence allows it,
+# must never answer VIOLATED.
+
+_REQ = {"requirements.txt": "boto3==1.34.0\nrequests==2.31.0\n"}
+
+
+def _tech_in(*dirs: str, extra: dict[str, str] | None = None) -> dict[str, str]:
+    files = dict(_REQ)
+    for d in dirs:
+        files[f"{d}/m.py"] = "import boto3\nimport requests\n"
+    files.update(extra or {})
+    return files
+
+
+_CLEAN = {"handlers/h.py": "import os\n", "services/s.py": "import os\n"}
+# a whole-codebase ban: the repo keeps it only when the technology is absent everywhere
+_NO_BOTO3 = {"requirements.txt": "requests==2.31.0\n", "app/x.py": "import os\n"}
+
+# (pattern id or None for "no claim", sentence, kind, subject, exact rule, clean repo files)
+SWEEP = [
+    # ---- boundary
+    ("boundary-nothing-outside", "Nothing outside adapters/ may import boto3.", "boundary",
+     "boto3", {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "import"},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("boundary-nothing-outside", "Code outside adapters/ must not import boto3.", "boundary",
+     "boto3", {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "import"},
+     _tech_in("adapters", extra=_CLEAN)),
+    (None, "Services outside adapters/ must not import boto3.", None, None, None, None),
+    ("boundary-no-outside", "No boto3 outside adapters/.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/"]}, _tech_in("adapters", extra=_CLEAN)),
+    ("boundary-not-outside", "Handlers must not import boto3 outside adapters/.", "boundary",
+     "boto3", {"target": ["boto3"], "allowed_in": ["adapters/"], "actor": ["Handlers"]},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("boundary-restricted-to", "boto3 imports are restricted to adapters/.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "import"},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("boundary-restricted-to", "We keep boto3 strictly inside adapters/.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/"]}, _tech_in("adapters", extra=_CLEAN)),
+    ("boundary-restricted-to", "boto3 access is limited to adapters/.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "access"},
+     _tech_in("adapters", "app")),  # access is call-site: UNKNOWN even with imports elsewhere
+    ("boundary-only-from", "boto3 may be imported only from adapters/.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "import"},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("boundary-only-from", "requests is only to be called in adapters/.", "boundary", "requests",
+     {"target": ["requests"], "allowed_in": ["adapters/"], "action": "call"},
+     _tech_in("adapters", "app")),  # only calls are restricted: an import elsewhere is no proof
+    ("boundary-only-from", "boto3 may be called only by adapters/.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "call"},
+     _tech_in("adapters", "app")),
+    ("boundary-only-place", "adapters/ is the only place boto3 may be used.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "use"},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("boundary-only-actor-may", "Only adapters/ may import boto3.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "import"},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("boundary-go-through", "All boto3 calls must go through adapters/.", "boundary",
+     "boto3 calls", {"target": ["boto3 calls"], "via": ["adapters/"]}, _tech_in("adapters", "app")),
+    # ---- only
+    ("only-category-inverted", "The only cloud SDK is boto3.", "only", "cloud sdk",
+     {"only": ["boto3"], "category": "cloud SDK"}, _tech_in("adapters")),
+    ("only-use-for", "We run boto3 exclusively as our cloud SDK.", "only", "cloud sdk",
+     {"only": ["boto3"], "category": "cloud SDK"}, _tech_in("adapters")),
+    # ---- forbid: named actor (explicit, scoped) vs generic subject (kept, no actor)
+    ("forbid-must-not", "Handlers must not import boto3.", "forbid", "handlers",
+     {"forbid": ["boto3"], "action": "import", "actor": ["Handlers"]},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-must-not", "The mobile app does not use boto3.", "forbid", "mobile app",
+     {"forbid": ["boto3"], "action": "use", "actor": ["mobile app"]},
+     _tech_in("app", "services", extra={"mobile_app/m.py": "import os\n"})),
+    ("forbid-must-not", "Services must not use boto3.", "forbid", "services",
+     {"forbid": ["boto3"], "action": "use"}, _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-must-not", "The team decided not to use boto3.", "forbid", "codebase",
+     {"forbid": ["boto3"], "action": "use"}, _NO_BOTO3),
+    (None, "The frontend team decided not to use boto3.", None, None, None, None),
+    (None, "We must not use both boto3 and requests.", None, None, None, None),
+    (None, "We forbid neither boto3 nor requests.", None, None, None, None),
+    (None, "We have ruled out neither boto3 nor requests.", None, None, None, None),
+    ("forbid-must-not", "Services must use neither boto3 nor requests.", "forbid", "services",
+     {"forbid": ["boto3", "requests"], "action": "use"}, _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-no-actor-may", "No handler imports boto3.", "forbid", "handler",
+     {"forbid": ["boto3"], "action": "import", "actor": ["handler"]},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-no-actor-may", "No service uses boto3.", "forbid", "service",
+     {"forbid": ["boto3"], "action": "use"}, _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-no-actor-may", "None of the handlers import boto3.", "forbid", "handlers",
+     {"forbid": ["boto3"], "action": "import", "actor": ["handlers"]},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-no-dependency", "Handlers carry no dependencies on boto3.", "forbid", "handlers",
+     {"forbid": ["boto3"], "action": "depend on", "actor": ["Handlers"]},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-absent", "Services make no use of boto3.", "forbid", "services",
+     {"forbid": ["boto3"], "action": "use"}, _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-absent", "Handlers make no use of boto3.", "forbid", "handlers",
+     {"forbid": ["boto3"], "action": "use", "actor": ["Handlers"]},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-dependency-ban", "Services must stay free of boto3.", "forbid", "services",
+     {"forbid": ["boto3"], "action": "depend on"}, _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-dependency-ban", "Handlers must stay free of any boto3 dependency.", "forbid",
+     "handlers", {"forbid": ["boto3"], "action": "depend on", "actor": ["Handlers"]},
+     _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-dependency-ban", "No boto3 dependency may be added.", "forbid", "codebase",
+     {"forbid": ["boto3"], "action": "depend on"}, _NO_BOTO3),
+    ("forbid-we-forbid", "We forbid dependencies on boto3.", "forbid", "codebase",
+     {"forbid": ["boto3"], "action": "depend on"}, _NO_BOTO3),
+    ("forbid-not-allowed", "Dependencies on boto3 are not allowed.", "forbid", "codebase",
+     {"forbid": ["boto3"], "action": "depend on"}, _NO_BOTO3),
+    ("forbid-never", "Handlers never import boto3.", "forbid", "handlers",
+     {"forbid": ["boto3"], "action": "import"}, _tech_in("adapters", extra=_CLEAN)),
+    ("forbid-must-not-be-used", "boto3 must not be imported by handlers.", "forbid", "codebase",
+     {"forbid": ["boto3"], "action": "import", "scope": ["handlers"]},
+     _tech_in("adapters", extra=_CLEAN)),
+]  # fmt: skip
+
+_L031_PATTERNS = {
+    "boundary-nothing-outside", "boundary-restricted-to", "boundary-only-place",
+    "only-category-inverted", "forbid-no-dependency", "forbid-absent", "forbid-dependency-ban",
+    "forbid-we-forbid",
+}  # fmt: skip
+
+
+def test_sweep_covers_every_l031_and_boundary_forbid_pattern():
+    from driftwarden.claims.rules import RULES
+
+    covered = {pid for pid, *_ in SWEEP if pid}
+    wanted = _L031_PATTERNS | {p.id for p in RULES if p.kind in ("boundary", "forbid")}
+    assert wanted <= covered, sorted(wanted - covered)
+
+
+@pytest.mark.parametrize(
+    ("pid", "sentence", "kind", "subject", "rule"),
+    [r[:5] for r in SWEEP],
+    ids=[r[1] for r in SWEEP],
+)
+def test_sweep_claim_fields_are_exactly_what_the_sentence_says(pid, sentence, kind, subject, rule):
+    ms = match_sentence(sentence)
+    if pid is None:
+        assert ms == [], ms
+        return
+    (m,) = ms
+    assert (m.pattern, m.kind, m.subject) == (pid, kind, subject), m
+    assert m.rule == rule, m.rule
+
+
+@pytest.mark.parametrize(
+    ("sentence", "files"), [(r[1], r[5]) for r in SWEEP if r[0]], ids=[r[1] for r in SWEEP if r[0]]
+)
+def test_sweep_judge_never_violated_on_a_repo_that_keeps_the_rule(make_repo, sentence, files):
+    repo, claims = _judge(make_repo, files, sentence)
+    assert claims
+    for v in judge_claims(repo, claims, mode="offline"):
+        assert v.status != "VIOLATED", (sentence, v.rationale)

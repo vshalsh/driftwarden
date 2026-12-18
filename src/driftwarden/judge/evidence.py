@@ -988,6 +988,11 @@ _GENERIC_SUBJECTS = frozenset(
 ) | {"chosen option"}
 
 
+_WHOLE_REPO_QUALIFIERS = frozenset(
+    "application production python java go typescript javascript kotlin source".split()
+)
+
+
 def subject_actor(claim: Claim) -> list[str]:
     """The actor a claim's ``subject`` names, when it certainly names one.
 
@@ -1005,6 +1010,13 @@ def subject_actor(claim: Claim) -> list[str]:
     if re.match(r"^[a-z]+:", subj):
         return []  # module:/package:/service:... is a label, not an actor
     bare = re.sub(r"^(?:the|all|every|each|any|our|no)\s+", "", subj)
+    words = bare.split()
+    if (
+        len(words) > 1
+        and words[-1] in _WHOLE_REPO_ACTORS
+        and all(w in _WHOLE_REPO_QUALIFIERS for w in words[:-1])
+    ):
+        return []  # "application code", "Python modules": the whole codebase (L-031)
     if (
         not bare
         or bare in _GENERIC_SUBJECTS

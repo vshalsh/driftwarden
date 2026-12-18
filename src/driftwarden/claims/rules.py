@@ -841,7 +841,13 @@ def _b_only_from(g: dict) -> Built:
     y, z = _target_name(_strip_lead(g["y"])), _paths(g["z"])
     if not y or not z:
         return None
-    return y.lower(), {"target": [y], "allowed_in": z}
+    rule: dict[str, Any] = {"target": [y], "allowed_in": z}
+    pv = g.get("pv") or g.get("pv2")
+    if pv:
+        # "requests is only to be called in adapters/": the restricted action is kept, so a
+        # call / access restriction is not judged on imports (Codex round 4)
+        rule["action"] = _base_verb(pv)
+    return y.lower(), rule
 
 
 def _b_only_actor(g: dict) -> Built:
@@ -873,6 +879,8 @@ def _forbid(who: str | None, items: list[str], **extra: Any) -> Built:
         return None  # "may add a dependency on X": a nominal phrase, not a name (L-031)
     if any(_QUALIFIED_TERM.search(t) for t in items):
         return None
+    if any(re.match(r"(?:neither|nor|not|no|never|none)\b", t, re.IGNORECASE) for t in items):
+        return None  # "We forbid neither X nor Y": a negated object reverses the ban (Codex r4)
     rule: dict[str, Any] = {"forbid": items}
     rule.update({k: v for k, v in extra.items() if v})
     return (who.lower() if who else "codebase"), rule
@@ -927,9 +935,7 @@ def _b_no_actor_may(g: dict) -> Built:
     if _ANAPHORIC.match(g["y"] or ""):
         return None  # "No decision uses this format": names nothing testable
     extra: dict[str, Any] = {}
-    if present is not None and _generic_actor(who) and " " in who:
-        who = "codebase"  # "No application code uses X": the qualifier names no part
-    elif present is not None and not _generic_actor(who):
+    if present is not None and not _generic_actor(who):
         # "No handler imports boto3" (L-031, Codex P1): the ban is on the handlers' code.
         # The actor is carried explicitly, so the judge restricts the evidence to it, or
         # answers UNKNOWN when no directory / module is named like it -- never repo-wide.
@@ -1033,7 +1039,9 @@ def _scoped_forbid(raw_who: str | None, items: list[str], action: str | None) ->
     extra: dict[str, Any] = {}
     if who and not _generic_actor(who):
         extra["actor"] = [who]
-    return _forbid(who if extra else None, items, action=action, **extra)
+    # a generic subject stays the subject (Codex round 4): the judge's two-reading check
+    # for "services" (ambiguous_generic_actor) needs it
+    return _forbid(who, items, action=action, **extra)
 
 
 def _b_absent(g: dict) -> Built:
@@ -1211,10 +1219,10 @@ RULES: tuple[RulePattern, ...] = (
         '"Y may be imported only from Z" / "Y may only be used in Z".',
         _rx(
             rf"{_subj('y')}\s+(?:may|can|must|shall|should|will|are to|is to)\s+"
-            rf"(?:only\s+be\s+(?:{_PASSIVE})|be\s+(?:{_PASSIVE})\s+(?:only|exclusively|solely))"
+            rf"(?:only\s+be\s+(?P<pv>{_PASSIVE})|be\s+(?P<pv2>{_PASSIVE})\s+(?:only|exclusively|solely))"
             rf"\s+(?:from|in|within|inside|by|through)\s+{_CODE_IN}{_list('z')}{_LSTOP}",
             # L-031: "Y is only to be used in Z", "Y is usable only from Z"
-            rf"{_subj('y')}\s+(?:is|are)\s+(?:only\s+to\s+be\s+(?:{_PASSIVE})|"
+            rf"{_subj('y')}\s+(?:is|are)\s+(?:only\s+to\s+be\s+(?P<pv>{_PASSIVE})|"
             rf"(?:usable|importable)\s+only|only\s+(?:usable|importable))"
             rf"\s+(?:from|in|within|inside|by)\s+{_CODE_IN}{_list('z')}{_LSTOP}",
         ),
@@ -2496,7 +2504,8 @@ def _strip_rationale(clean: str) -> tuple[str, list[int]] | None:
             continue
         if kind == "purpose" and re.search(
             r"\b(?:decided|agreed|chose|chosen|opted|resolved|decision\s+is)\s*$",
-            clean[: m.start("purpose")],
+            # a bounded look-back: scanning the whole prefix per marker was quadratic
+            clean[max(0, m.start("purpose") - 40) : m.start("purpose")],
             _I,
         ):
             pos = m.end()  # "We decided to avoid X": the decision itself, not a purpose (L-031)
@@ -2688,10 +2697,12 @@ _XBAN = (
 )
 _XWHO = (
     r"(?:nothing|nobody|no\s+one|no\s+(?:other\s+)?(?:code|modules?|packages?|files?|components?|"
-    r"services?|classes|libraries))"
+    r"classes|libraries))"
 )
 _XSUBJ = (
-    r"(?:any\s+)?(?:code|modules|packages|files|components|classes|libraries|services|anything|"
+    # whole-codebase containers only: "Services outside Z ..." restricts the services, which
+    # the canonical "Nothing outside Z" would widen (Codex round 4) -- not rewritten
+    r"(?:any\s+)?(?:code|modules|packages|files|components|classes|libraries|anything|"
     r"everything)(?:\s+(?:living|located|residing|sitting))?"
 )
 _XBUT = (
@@ -2739,12 +2750,12 @@ _EXCLUSION_FORMS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "no",
         ),
         (
-            rf"^(?:nobody|no\s+one|no\s+services?)\s+outside(?:\s+of)?\s+{_XZ}\s+{_XMAY}\s+"
+            rf"^(?:nobody|no\s+one)\s+outside(?:\s+of)?\s+{_XZ}\s+{_XMAY}\s+"
             rf"(?P<v>{_VERBS})\s+{_XY}{_XEND}",
             "boundary",
         ),
         (
-            rf"^(?:no\s+one|nobody|no\s+(?:code|modules?|packages?|files?|services?))\s+"
+            rf"^(?:no\s+one|nobody|no\s+(?:code|modules?|packages?|files?))\s+"
             rf"(?:except|other\s+than|besides|apart\s+from)\s+(?:(?:code|modules?)\s+in\s+)?{_XZ}"
             rf"(?:\s+code)?\s+{_XMAY}\s+(?P<v>{_VERBS})\s+{_XY}{_XEND}",
             "boundary",
