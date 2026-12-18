@@ -112,7 +112,17 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
         "sql database", "document store", "document database", "nosql database",
         "persistence store", "storage backend", "primary datastore",
     ),
-    "cache": ("cache", "caching", "cache layer", "cache store", "cache server", "in-memory cache"),
+    "cache": (
+        "cache",
+        "caching",
+        "cache layer",
+        "caching layer",
+        "cache tier",
+        "caching tier",
+        "cache store",
+        "cache server",
+        "in-memory cache",
+    ),
     "queue": (
         "queue", "message queue", "message broker", "broker", "messaging", "messaging system",
         "event bus", "event broker", "streaming platform", "pub/sub", "task queue", "job queue",

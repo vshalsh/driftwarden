@@ -239,7 +239,9 @@ F5_NO_ACTOR_USES: list[tuple[str, str]] = [
     # negatives
     ("No service uses {t} yet.", "-"),
     ("No service currently uses {t}.", "-"),
-    ("No one uses {t}.", "-"),
+    # label corrected in L-031 round 3: Sonnet's independent set labels "Nobody uses X" a
+    # ban, and "No one" is the same statement (the reported-speech guard no longer drops it)
+    ("No one uses {t}.", "forbid {t}"),
     ("No service uses {t} in production.", "-"),
     ("No service uses {t} except billing.", "-"),
     ("No service has used {t} since 2020.", "-"),
@@ -489,7 +491,9 @@ BLIND: dict[str, list[tuple[str, str]]] = {
         ("Most code outside {d} may import {t}.", "-"),
     ],
     "F4": [
-        ("The platform team has chosen not to adopt {t}.", "forbid {t}"),
+        # Codex round 2: a qualified team ("the platform team") may name a directory; it
+        # does not speak for the codebase, so no claim (fail closed)
+        ("The platform team has chosen not to adopt {t}.", "-"),
         ("We have agreed not to introduce {t}.", "forbid {t}"),
         ("We resolved not to use {t}.", "forbid {t}"),
         ("The council voted against {t}.", "forbid {t}"),

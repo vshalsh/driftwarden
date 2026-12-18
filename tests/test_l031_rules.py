@@ -210,3 +210,79 @@ def test_p2_verb_like_path_segments_keep_the_boundary(sentence, target, allowed)
     m = _one(sentence)
     assert m.kind == "boundary"
     assert m.rule["target"] == [target] and m.rule["allowed_in"] == [allowed]
+
+
+# ------------------------------------------------------------------ Codex round 2 (PR #36)
+
+TEAM_FILES = {
+    "requirements.txt": "boto3==1.34.0\n",
+    "adapters/s3.py": "import boto3\n",
+    "frontend_team/app.py": "import os\n",
+}
+TEAM_DIRTY = {**TEAM_FILES, "frontend_team/app.py": "import os\nimport boto3\n"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The frontend team must not import boto3.",  # modal ban: subject exactly as on main
+        "The frontend team does not import boto3.",
+        "The frontend team shall never import boto3.",
+    ],
+)
+@pytest.mark.parametrize(("files", "status"), [(TEAM_FILES, "HOLDING"), (TEAM_DIRTY, "VIOLATED")])
+def test_r2_named_team_modal_ban_stays_scoped_to_the_team(make_repo, text, files, status):
+    """Codex round 2: 'The frontend team must not import boto3' was widened to the whole
+    codebase (false VIOLATED from adapters/s3.py)."""
+    repo, claims = _judge(make_repo, files, text)
+    (c,) = claims
+    assert c.subject == "frontend team"
+    (v,) = judge_claims(repo, claims, mode="offline")
+    assert v.status == status, (text, v.rationale)
+    if status == "VIOLATED":
+        assert all(e.ref.path.startswith("frontend_team/") for e in v.evidence), v.evidence
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The frontend team decided not to use boto3.",
+        "The frontend team decided against boto3.",
+        "The payments team chose not to use boto3.",
+        "The data team is not going to use boto3.",
+        "Alice decided not to use boto3.",
+    ],
+)
+def test_r2_named_team_decision_is_no_claim(text):
+    """A decision by a named team or a person is not a codebase-wide ban (fail closed)."""
+    assert match_sentence(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We decided not to use boto3.",
+        "The team decided not to use boto3.",
+        "The architecture team decided against boto3.",
+        "The engineering team chose not to use boto3.",
+        "Our team has decided not to use boto3.",
+    ],
+)
+@pytest.mark.parametrize(("files", "status"), [(TEAM_FILES, "VIOLATED")])
+def test_r2_deciding_speaker_bans_the_codebase(make_repo, text, files, status):
+    repo, claims = _judge(make_repo, files, text)
+    (c,) = claims
+    assert c.subject == "codebase"
+    (v,) = judge_claims(repo, claims, mode="offline")
+    assert v.status == status
+
+
+@pytest.mark.parametrize(("files", "status"), [(TEAM_FILES, "HOLDING"), (TEAM_DIRTY, "VIOLATED")])
+def test_r2_present_tense_team_actor_is_explicit(make_repo, files, status):
+    repo, claims = _judge(make_repo, files, "No frontend team module imports boto3.")
+    (c,) = claims
+    assert c.rule.get("actor") == ["frontend team module"] or c.subject != "codebase"
+    (v,) = judge_claims(repo, claims, mode="offline")
+    assert v.status in (status, "UNKNOWN"), v.rationale  # never a repo-wide VIOLATED
+    if v.status == "VIOLATED":
+        assert all(e.ref.path.startswith("frontend_team/") for e in v.evidence)

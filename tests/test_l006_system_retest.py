@@ -293,7 +293,6 @@ def test_R3_llm_claims_with_different_subjects_are_both_kept(make_repo):
         "We will use Redis if possible.",
         "We will use Redis when needed.",
         "We will use Redis initially.",
-        "We will not be using Redis.",
         "We did not use Redis.",
         "Maybe we will use Redis.",
         "We might avoid MongoDB.",
@@ -334,6 +333,7 @@ def test_guards_that_held_yield_no_claim(sentence):
         ("We decided not to use Redis.", "forbid", ["Redis"]),
         ("We no longer use Redis.", "forbid", ["Redis"]),
         ("We are not going to use Redis.", "forbid", ["Redis"]),
+        ("We will not be using Redis.", "forbid", ["Redis"]),
     ],
 )
 def test_new_forbid_recall_paraphrases_have_right_polarity_and_terms(sentence, kind, terms):

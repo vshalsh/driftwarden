@@ -133,6 +133,11 @@ POS: dict[str, list[str]] = {
         "The sole frontend framework is Svelte.",
         "Our only cache will be Memcached.",
     ],
+    "boundary-only-place": [
+        "lib/payments/ is the only package allowed to import Stripe.",
+        "The only module that may import PyYAML is config/.",
+    ],
+    "forbid-we-forbid": ["We prohibit imports of PyYAML.", "We ban any use of Moment."],
     "forbid-no-dependency": [
         "The domain package must not take a dependency on Spring.",
         "Workers have no dependency on Celery.",
@@ -243,6 +248,11 @@ NEG: dict[str, list[str]] = {
         "The sole frontend framework is not Svelte.",
         "The only concern is cost.",
     ],
+    "boundary-only-place": [
+        "lib/payments/ is the only package we reviewed.",
+        "The only module that may import PyYAML is the config loader.",
+    ],
+    "forbid-we-forbid": ["We never forbid PyYAML.", "We forbid this."],
     "forbid-no-dependency": [
         "Workers have a dependency on Celery.",
         "Workers have no dependency on Celery yet.",
