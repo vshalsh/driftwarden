@@ -6,14 +6,27 @@ Prints a markdown table (suitable for $GITHUB_STEP_SUMMARY). The core is the set
 modules/packages listed in CORE; cli, config and llm are reported but not gated.
 Branch coverage is included: percent = covered / (statements + branches).
 """
+
 from __future__ import annotations
 
 import json
 import sys
 from collections import OrderedDict
 
-CORE = ["claims", "discover", "grounding", "index", "judge", "models", "pipeline",
-        "report", "timeline", "undocumented", "git", "text"]
+CORE = [
+    "claims",
+    "discover",
+    "grounding",
+    "index",
+    "judge",
+    "models",
+    "pipeline",
+    "report",
+    "timeline",
+    "undocumented",
+    "git",
+    "text",
+]
 
 
 def unit(path: str) -> str:
@@ -28,8 +41,10 @@ def main(argv: list[str]) -> int:
     for path, f in sorted(data["files"].items()):
         s = f["summary"]
         a = acc.setdefault(unit(path), [0, 0, 0, 0])
-        a[0] += s["covered_lines"]; a[1] += s["num_statements"]
-        a[2] += s.get("covered_branches", 0); a[3] += s.get("num_branches", 0)
+        a[0] += s["covered_lines"]
+        a[1] += s["num_statements"]
+        a[2] += s.get("covered_branches", 0)
+        a[3] += s.get("num_branches", 0)
 
     def pct(c: int, n: int) -> float:
         return 100.0 if n == 0 else 100.0 * c / n
@@ -39,11 +54,15 @@ def main(argv: list[str]) -> int:
     for name, a in acc.items():
         core = name in CORE
         if core:
-            tot = [x + y for x, y in zip(tot, a)]
-        lines.append(f"| {name} | {a[1]} | {a[1]-a[0]} | {a[3]} | "
-                     f"{pct(a[0]+a[2], a[1]+a[3]):.1f} | {'yes' if core else ''} |")
+            tot = [x + y for x, y in zip(tot, a, strict=True)]
+        lines.append(
+            f"| {name} | {a[1]} | {a[1] - a[0]} | {a[3]} | "
+            f"{pct(a[0] + a[2], a[1] + a[3]):.1f} | {'yes' if core else ''} |"
+        )
     total = pct(tot[0] + tot[2], tot[1] + tot[3])
-    lines.append(f"| **CORE total** | {tot[1]} | {tot[1]-tot[0]} | {tot[3]} | **{total:.1f}** | |")
+    lines.append(
+        f"| **CORE total** | {tot[1]} | {tot[1] - tot[0]} | {tot[3]} | **{total:.1f}** | |"
+    )
     print("\n".join(lines))
     if fail_under is not None and total < fail_under:
         print(f"\nCORE coverage {total:.1f}% < required {fail_under}%", file=sys.stderr)
