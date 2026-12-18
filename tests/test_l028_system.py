@@ -1554,8 +1554,10 @@ def test_draft_panel_shows_hostile_commit_subject_as_visible_escapes(tmp_path):
     res = runner.invoke(app, ["scan", str(repo), "--out", str(tmp_path / "o"), "--draft-adrs"])
     assert "Draft ADR for UD-cache-redis" in res.output
     assert not raw_hits(res.output)
-    # the draft layer strips control characters from the subject; the text stays, inert
-    assert "INJ" in res.output and "evil.test" in res.output
+    # the draft layer strips control characters from the subject; the text stays, inert.
+    # L-034: whole ANSI escape sequences are removed, so an OSC 8 hyperlink's hidden target
+    # (evil.test) is gone too, not left as a "[31m"-style remnant.
+    assert "INJ" in res.output and "evil.test" not in res.output and "[38;5" not in res.output
 
 
 def test_draft_markup_like_text_is_not_parsed_as_rich_markup(tmp_path):

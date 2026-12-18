@@ -6,9 +6,9 @@ what a user would see on the command line.
 
 from __future__ import annotations
 
+import re
 import subprocess
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 from driftwarden.text import decode_text
@@ -118,24 +118,18 @@ def ls_tree(repo: str | Path, commit: str) -> list[str]:
     return [p for p in out.split("\0") if p]
 
 
+_UTC_Z = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+
 def canonical_date(value: str) -> str:
-    """One version-independent ISO-8601 form for a git date: ``YYYY-MM-DDTHH:MM:SS+HH:MM``
-    (seconds, numeric offset; UTC is ``+00:00``, never ``Z``). ``git log %aI`` prints
-    ``Z`` for UTC in some git versions and ``+00:00`` in others; reports, the timeline
-    and the G4 comparison must not depend on that. A value that is not an ISO date is
-    returned unchanged (and so never equals a real date)."""
-    if not isinstance(value, str):
-        return value
-    text = value.strip()
-    if text.endswith(("Z", "z")):
-        text = text[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(text)
-    except ValueError:
-        return value
-    if dt.tzinfo is None:
-        return value
-    return dt.isoformat(timespec="seconds")
+    """The one spelling of a git UTC date: ``git log %aI`` prints UTC as ``...+00:00``
+    in some git versions and ``...Z`` in others. Exactly ``YYYY-MM-DDTHH:MM:SSZ`` becomes
+    ``YYYY-MM-DDTHH:MM:SS+00:00``; EVERY other value is returned byte for byte (no
+    strip, no case change, no reparse), so a tampered date never normalises back to the
+    true one."""
+    if isinstance(value, str) and _UTC_Z.fullmatch(value):
+        return value[:-1] + "+00:00"
+    return value
 
 
 def log(

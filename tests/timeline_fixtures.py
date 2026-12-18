@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from driftwarden.grounding.verify import date_subject_text
 from driftwarden.models import Evidence, GroundingResult, Provenance
 from driftwarden.timeline import TimelineEntry
 
@@ -60,7 +61,11 @@ def verified_entry(
         oldest_available=parent or commit,
         commits_in_window=2 if parent else 1,
         commits_judged=2 if parent else 1,
-        checks=[_g4(claim_id, "window: ok"), _g4(claim_id, a), _g4(claim_id, "(d) ok")],
+        checks=[
+            _g4(claim_id, "window: ok"),
+            _g4(claim_id, a),
+            _g4(claim_id, f"(d) {commit[:12]}: " + date_subject_text(date, subject)),
+        ],
     )
 
 
@@ -76,3 +81,16 @@ def mismatch_entry(claim_id: str, reason: str = "G4: the entry did not re-verify
 
 def as_json(entry: TimelineEntry) -> dict[str, Any]:
     return entry.model_dump(mode="json")
+
+
+def resubject(t: dict[str, Any], subject: str) -> dict[str, Any]:
+    """A coordinated edit of a saved entry (JSON dict): the subject AND its G4 (d) row
+    text, so the report-time check still accepts it (used to test how reporters escape a
+    hostile subject that is shown)."""
+    old = date_subject_text(t.get("author_date"), t.get("subject"))
+    new = date_subject_text(t.get("author_date"), subject)
+    t["subject"] = subject
+    for c in t.get("checks", []):
+        if c["reason"].endswith(old):
+            c["reason"] = c["reason"][: -len(old)] + new
+    return t

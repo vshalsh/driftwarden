@@ -55,6 +55,7 @@ from driftwarden.report.markdown import (  # noqa: E402
 from driftwarden.report.model import Report  # noqa: E402
 from driftwarden.report.sarif import FINGERPRINT_KEY, MAX_BYTES, RULE_IDS  # noqa: E402
 from driftwarden.report.view import canonical_path  # noqa: E402
+from timeline_fixtures import resubject  # noqa: E402
 
 TESTS = Path(__file__).parent
 FIXTURES = TESTS / "fixtures"
@@ -578,7 +579,7 @@ def inject(payload: str) -> dict:
         dr["markdown"] = payload + "\n\n```\n" + payload + "\n```\n"
         dr["title"] = payload
     for t in d["timeline"]:  # the fixture's real, G4-verified entries (L-034)
-        t["subject"] = payload
+        resubject(t, payload)
     d["timeline"].append(
         {"claim_id": payload, "status": "UNKNOWN", "grounding": "MISMATCH", "reasons": [payload]}
     )

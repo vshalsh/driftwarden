@@ -34,6 +34,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from driftwarden.grounding.verify import date_subject_text
 from driftwarden.models import (
     WORKTREE,
     Claim,
@@ -262,7 +263,10 @@ def timeline_problem(entry: TimelineEntry, finding: Finding | None, commit: str)
     Plain Python, no git: the G4 re-check itself ran at scan time (its rows are in
     ``entry.checks`` and the ledger). This catches an entry edited after the scan, an
     entry for a claim that is not shown as VIOLATED, and an entry without its own G4
-    rows. Known limit (as for evidence): forged G4 rows need a re-scan to catch."""
+    rows. The commit and parent are bound to the G4 (a) row text, the author date and
+    subject to the G4 (d) row text (L-034 D2). Known limit: a coordinated forgery of the
+    entry AND its G4 row texts passes here, since a report has no git; ``scan`` catches it,
+    and ``driftwarden report --repo PATH --reverify`` re-runs G4 against the repository."""
     cid = entry.claim_id
     if finding is None or finding.status != "VIOLATED":
         return f"{cid}: timeline entry for a claim that is not a verified VIOLATED finding"
@@ -296,6 +300,10 @@ def timeline_problem(entry: TimelineEntry, finding: Finding | None, commit: str)
         )
         if not any(c.reason == want_a for c in entry.checks):
             return f"{cid}: first violating commit or parent does not match its G4 record"
+        # D2: the G4 (d) row names C's canonical author date and sanitised subject.
+        want_d = f"(d) {c_sha[:12]}: " + date_subject_text(entry.author_date, entry.subject)
+        if not any(c.reason == want_d for c in entry.checks):
+            return f"{cid}: author date or subject does not match its G4 record"
         at = c_sha
     else:
         at = entry.oldest_available

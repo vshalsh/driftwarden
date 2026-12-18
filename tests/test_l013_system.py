@@ -49,6 +49,7 @@ from test_l012_system import (  # noqa: E402
     subst,
     violated,
 )
+from timeline_fixtures import resubject  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = Path(__file__).parent / "artifacts"
@@ -80,7 +81,7 @@ def rich_dict() -> dict:
     d["notes"] = ["Scan note one.", "Scan note two with `code` and a long tail " + "word " * 30]
     # the fixture's real G4-verified entry for ADR-0001.c1, and a G4 MISMATCH (L-034)
     first = next(t for t in d["timeline"] if t["claim_id"] == "ADR-0001.c1")
-    first["subject"] = "Add pymongo for the legacy catalog"
+    resubject(first, "Add pymongo for the legacy catalog")
     d["timeline"] = [
         first,
         {
@@ -976,7 +977,7 @@ def inject_all(payload: str) -> dict:
         u["searched_terms"] = [payload]
         for e in u.get("evidence", []):
             e["technology"] = payload
-    d["timeline"][0]["subject"] = payload
+    resubject(d["timeline"][0], payload)
     d["metadata"]["changed_paths"] = [pp]
     d["metadata"]["provider"] = payload
     d["metadata"]["model"] = payload

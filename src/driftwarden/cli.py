@@ -563,6 +563,28 @@ def _default_repo(report: Report) -> Path | None:
     return root
 
 
+def reverify_timeline(report: Report, repo: Path) -> Report:
+    """``report`` with every VERIFIED timeline entry re-checked by G4 against ``repo``
+    (``verify_first_violation``, the scan-time verifier). An entry that fails becomes
+    UNKNOWN / MISMATCH, and ``regate`` then lists it under Could not verify."""
+    from driftwarden.grounding.verify import verify_first_violation
+    from driftwarden.timeline.bisect import apply_grounding
+
+    root = git.repo_root(repo)
+    cfg = load_config(root, None)
+    claims = {c.claim.id: c.claim for c in report.claims}
+    out = []
+    for e in report.timeline:
+        claim = claims.get(e.claim_id)
+        if e.grounding == "VERIFIED" and claim is not None:
+            results = verify_first_violation(root, e, claim, cfg, head=e.head)
+            bad = [r for r in results if r.status != "VERIFIED"]
+            if bad:
+                e = apply_grounding(e.model_copy(update={"checks": []}), bad)
+        out.append(e)
+    return report.model_copy(update={"timeline": out})
+
+
 @app.command("report")
 def report_cmd(
     report_json: Path = typer.Argument(..., help="A Report JSON written by scan."),
@@ -582,6 +604,12 @@ def report_cmd(
         "--repo",
         help="Repository root, for Markdown ADR links relative to OUT. Default: the current "
         "directory when it is the git root holding the report's ADR files, else plain text.",
+    ),
+    reverify: bool = typer.Option(
+        False,
+        "--reverify",
+        help="Re-run the G4 verifier on every VERIFIED drift-timeline entry against the git "
+        "repository given by --repo (catches a forgery of the entry and its G4 rows).",
     ),
 ) -> None:
     """Re-render report files from a saved Report JSON, without rescanning.
@@ -620,6 +648,15 @@ def report_cmd(
             "upgrade driftwarden"
         )
         raise typer.Exit(2)
+    if reverify:
+        if repo is None:
+            err.print("[red]error:[/red] --reverify needs --repo PATH (a git repository)")
+            raise typer.Exit(2)
+        try:
+            report = reverify_timeline(report, repo)
+        except (git.GitError, ConfigError) as exc:
+            err.print(f"[red]error:[/red] --reverify: {safe(str(exc))}")
+            raise typer.Exit(2) from exc
     gated = regate(report)
     demoted = len(gated.could_not_verify) - len(report.could_not_verify)
     if demoted:

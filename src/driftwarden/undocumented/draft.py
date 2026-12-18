@@ -288,9 +288,18 @@ _HEX_RUN = re.compile(r"(?<![0-9A-Za-z])[0-9A-Fa-f]{7,}(?![0-9A-Za-z])")
 _REF = re.compile(r"(?<![^\s`:])(?P<path>[^\s`:]+):(?P<a>\d+)(?:-(?P<b>\d+))?")
 
 
+_ANSI = re.compile(
+    r"\x1b\[[0-?]*[ -/]*[@-~]"  # CSI (colours, cursor moves), e.g. ESC [31m
+    r"|\x9b[0-?]*[ -/]*[@-~]"  # 8-bit CSI
+    r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?"  # OSC (e.g. OSC 8 hyperlinks), BEL/ST ended
+    r"|\x1b[@-Z\\-_]"  # other two-byte escapes
+)
+
+
 def sanitise_subject(subject: str) -> str:
     """A commit subject safe to quote in a draft: no control / format / separator
     characters, no SHA-like hex runs, no ``path:line`` references."""
+    subject = _ANSI.sub("", subject)  # whole escape sequences, not just the ESC byte
     subject = unicodedata.normalize("NFKC", subject)  # fullwidth ':' / hex letters -> ASCII
     chars = [" " if (ch != " " and unicodedata.category(ch)[0] in "CZ") else ch for ch in subject]
     text = "".join(chars)

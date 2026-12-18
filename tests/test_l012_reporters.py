@@ -67,6 +67,7 @@ from driftwarden.report.sarif import (  # noqa: E402
 )
 from driftwarden.report.view import build_view, evidence_verified  # noqa: E402
 from driftwarden.timeline import TimelineEntry  # noqa: E402
+from timeline_fixtures import resubject  # noqa: E402
 
 TESTS = Path(__file__).parent
 FIXTURES = TESTS / "fixtures"
@@ -321,7 +322,9 @@ def test_timeline_rendered_only_when_present():
     assert "Drift timeline" not in render_markdown(r.model_copy(update={"timeline": []}))
     first = r.timeline[0]
     assert first.grounding == "VERIFIED" and first.status == "FOUND"
-    forged = first.model_copy(update={"subject": "Add mongo | @octocat [x](javascript:alert(1))"})
+    forged = TimelineEntry.model_validate(
+        resubject(first.model_dump(mode="json"), "Add mongo | @octocat [x](javascript:alert(1))")
+    )
     bad = TimelineEntry(
         claim_id="ADR-0005.c1",
         status="UNKNOWN",
@@ -371,7 +374,7 @@ def _injected(report: Report) -> Report:
         d["path"] = "docs/adr/<b>x</b>.md"
     data["notes"] = [PAYLOAD]
     for t in data["timeline"]:
-        t["subject"] = PAYLOAD
+        resubject(t, PAYLOAD)
     return Report.model_validate(data)
 
 

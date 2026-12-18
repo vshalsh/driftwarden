@@ -449,6 +449,8 @@ EDITS = {
         status="HOLDING", evidence=[]
     ),
     "duplicate": lambda t, d: d["timeline"].append(dict(t)),
+    "author_date": lambda t, d: t.update(author_date="2020-01-01T00:00:00+00:00"),
+    "subject": lambda t, d: t.update(subject="a forged subject"),
 }
 
 
@@ -501,11 +503,21 @@ def test_canonical_date_forms():
     from driftwarden.git import canonical_date
 
     want = "2026-01-01T00:00:00+00:00"
-    for raw in ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00z", want, " 2026-01-01T00:00:00Z\n"):
-        assert canonical_date(raw) == want
-    assert canonical_date("2026-01-01T01:30:00+01:30") == "2026-01-01T01:30:00+01:30"
-    assert canonical_date("not a date") == "not a date"
-    assert canonical_date("2026-01-01T00:00:00") == "2026-01-01T00:00:00"  # no offset: kept
+    assert canonical_date("2026-01-01T00:00:00Z") == want and canonical_date(want) == want
+    # exact and minimal: every other spelling is kept byte for byte (a tamper stays visible)
+    for raw in (
+        "2026-01-01T00:00:00z",
+        " 2026-01-01T00:00:00Z",
+        "2026-01-01T00:00:00Z\n",
+        "2026-01-01t00:00:00Z",
+        " " + want,
+        want + "\n",
+        "2026-01-01T01:30:00+01:30",
+        "2026-01-01T00:00:00.000Z",
+        "not a date",
+        "2026-01-01T00:00:00",
+    ):
+        assert canonical_date(raw) == raw
 
 
 def test_timeline_entry_serialises_the_same_for_z_and_offset(found_case):
@@ -545,3 +557,90 @@ def test_scan_is_identical_when_git_prints_z(found_case, tmp_path, monkeypatch):
     assert e.grounding == "VERIFIED" and e.first_violating_commit == shas[6], e.reasons
     meta = again.metadata.model_copy(update={"scanned_at": report.metadata.scanned_at})
     assert render_json(again.model_copy(update={"metadata": meta})) == render_json(report)
+
+
+# ------------------------------------------------------------------ D1 / D2 / ANSI (system test)
+
+
+def test_demoted_entry_states_no_commit_facts(found_case):
+    """D1: a non-VERIFIED entry keeps its unverified commit, parent, head, date and subject
+    only in proposed_* fields; the fact fields are None in memory and in JSON."""
+    _, shas, report, _ = found_case
+    e = report.timeline[0]
+    data = e.model_dump()
+    data.update(status="UNKNOWN", grounding="MISMATCH", reasons=["x"], proposed_status="FOUND")
+    bad = tl.TimelineEntry.model_validate(data)
+    for name in tl.QUARANTINED:
+        assert getattr(bad, name) is None
+        assert getattr(bad, f"proposed_{name}") == getattr(e, name)
+    dumped = json.loads(bad.model_dump_json())
+    assert dumped["first_violating_commit"] is None and dumped["head"] is None
+    assert tl.TimelineEntry.model_validate_json(bad.model_dump_json()) == bad
+    with pytest.raises(ValueError):
+        e.model_copy(update={"proposed_parent": shas[0]}).model_validate(
+            {**e.model_dump(), "proposed_parent": shas[0]}
+        )
+
+
+def test_regated_json_has_no_forged_commit(found_case):
+    _, _, report, _ = found_case
+    raw = _edited(report, EDITS["commit"])
+    fixed = json.loads(render_json(regate(raw)))["timeline"][0]
+    assert fixed["first_violating_commit"] is None and fixed["parent"] is None
+    assert fixed["proposed_first_violating_commit"] == OTHER
+
+
+def test_g4_d_row_binds_date_and_subject(found_case):
+    """D2: the VERIFIED G4 (d) row names the canonical date and the subject."""
+    _, shas, report, _ = found_case
+    e = report.timeline[0]
+    (d,) = [c for c in e.checks if c.reason.startswith("(d) ")]
+    assert e.author_date in d.reason and json.dumps(e.subject) in d.reason
+
+
+def test_report_reverify_catches_a_coordinated_forgery(found_case, tmp_path):
+    """Without git, a forgery of a field AND its G4 row text passes the report check (the
+    recorded limit); ``report --repo PATH --reverify`` re-runs G4 and catches it."""
+    repo, shas, report, _ = found_case
+    data = json.loads(render_json(report))
+    t = data["timeline"][0]
+    old = t["subject"]
+    t["subject"] = "forged"
+    for c in t["checks"]:
+        c["reason"] = c["reason"].replace(json.dumps(old), json.dumps("forged"))
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps(data), encoding="utf-8")
+    assert build_view(Report.model_validate(data)).timeline[0].known  # passes without git
+    res = runner.invoke(app, ["report", str(p), "--format", "json", "--out", str(tmp_path / "a")])
+    assert res.exit_code == 0, res.output
+    res = runner.invoke(
+        app,
+        ["report", str(p), "--format", "json,md", "--out", str(tmp_path / "b"),
+         "--repo", str(repo), "--reverify"],
+    )  # fmt: skip
+    assert res.exit_code == 0, res.output
+    gated = Report.model_validate_json((tmp_path / "b" / "driftwarden.json").read_text())
+    (e,) = gated.timeline
+    assert e.grounding == "MISMATCH" and e.subject is None
+    assert FACT not in (tmp_path / "b" / "driftwarden.md").read_text(encoding="utf-8")
+    # an honest report re-verifies clean
+    p2 = tmp_path / "ok.json"
+    p2.write_text(render_json(report), encoding="utf-8")
+    res = runner.invoke(
+        app,
+        ["report", str(p2), "--format", "json", "--out", str(tmp_path / "c"),
+         "--repo", str(repo), "--reverify"],
+    )  # fmt: skip
+    assert res.exit_code == 0, res.output
+    again = Report.model_validate_json((tmp_path / "c" / "driftwarden.json").read_text())
+    assert again.timeline[0].grounding == "VERIFIED"
+    res = runner.invoke(app, ["report", str(p2), "--reverify"])
+    assert res.exit_code == 2 and "--reverify needs --repo" in res.output
+
+
+def test_ansi_sequences_are_removed_from_subjects():
+    from driftwarden.undocumented.draft import sanitise_subject
+
+    out = sanitise_subject("add \x1b[31mred\x1b[0m \x1b]8;;http://e\x07link\x1b]8;;\x07 \x9b1mX")
+    assert "[31m" not in out and "[0m" not in out and "8;;" not in out and "\x1b" not in out
+    assert "red" in out and "link" in out
