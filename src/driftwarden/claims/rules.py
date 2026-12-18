@@ -2870,6 +2870,82 @@ def _canonical_exclusion(clean: str) -> str:
     return clean
 
 
+# Per-regex keyword gates (speed only, no behaviour change): each lists words of which
+# every match of that regex contains at least one, so a sentence without them skips the
+# regex. One cheap keyword scan instead of a full subject-anchored regex pass keeps the
+# larger L-031 library near main's cost on long text (CI 100 KB budgets). ``None`` = no gate.
+def _g(words: str) -> re.Pattern[str]:
+    return re.compile(rf"(?:{words})", re.IGNORECASE)
+
+
+_NEG = _g(r"\bnot\b|n't\b|\bnever\b|\bcannot\b|\bforbidden\b|\bprohibited\b")
+_ONLY = _g(r"\bonly\b|\bexclusively\b|\bsolely\b")
+_OUTSIDE = _g(r"\boutside\b")
+_GATES: dict[str, tuple[re.Pattern[str] | None, ...]] = {
+    "boundary-nothing-outside": (_OUTSIDE,),
+    "boundary-no-outside": (_OUTSIDE,),
+    "boundary-not-outside": (_OUTSIDE, _OUTSIDE),
+    "boundary-only-from": (_ONLY, _ONLY),
+    "boundary-restricted-to": (
+        _g(r"\brestricted\b|\blimited\b|\bconfined\b"),
+        _ONLY,
+        _g(r"\brestrict\b|\bconfine\b|\blimit\b"),
+        _g(r"\bkeep\b"),
+        _g(r"\bstay\b|\bremain\b|\blive\b"),
+        _g(r"\breserved\b|\bprivate\b|\binternal\b"),
+        _g(r"\bonly\b"),
+        _g(r"\bexclusively\b|\bonly\b|\bsolely\b|\bstrictly\b"),
+        _g(r"\bkeep\b"),
+    ),
+    "boundary-only-place": (_g(r"\bonly\b"),) * 3,
+    "boundary-only-actor-may": (_g(r"\bonly\b"),),
+    "boundary-go-through": (_g(r"\bthrough\b|\bvia\b"),),
+    "only-communicate-via": (_g(r"\bvia\b|\bthrough\b|\bover\b|\busing\b|\bby way of\b"),),
+    "only-use-for": (_g(r"\bonly\b"), _g(r"\bonly\b"), _ONLY),
+    "only-category": (_g(r"\bonly\b|\bsole\b|\bsingle\b|\bexclusive\b"),),
+    "only-category-inverted": (_g(r"\bonly\b|\bsole\b|\bsingle\b|\bexclusive\b"),),
+    "only-standardise-on": (_g(r"standardi[sz]"),),
+    "forbid-absent": (
+        _g(r"\bnot\b|\bnever\b"),
+        _g(r"\bnot\b"),
+        _g(r"\bthere\b"),
+        _g(r"\bmakes?\b|\bmake\b"),
+    ),
+    "forbid-dependency-ban": (
+        _g(r"\bno\b"),
+        _g(r"\blisted\b|\bdeclared\b|\badded\b|\bincluded\b"),
+        _g(r"\bdependency\b"),
+        _g(r"\bfree\b"),
+        _g(r"dependenc"),
+    ),
+    "forbid-we-forbid": (_g(r"\bforbid\b|\bprohibit\b|\bban\b|\bdisallow\b|\brefuse\b"),),
+    "forbid-no-dependency": (_g(r"dependenc"),) * 3,
+    "forbid-no-actor-may": (
+        _g(r"\bno\b"),
+        _g(r"\bno\b|\bnot\b"),
+        _g(r"\bnobody\b|\bnothing\b|\bno one\b"),
+    ),
+    "forbid-must-not": (
+        _NEG,
+        _g(r"\bneither\b"),
+        _g(r"\bavoid\b"),
+        _g(r"\bdecided\b|\bagreed\b|\bresolved\b"),
+        _g(r"\bruled\b|\bturned\b|\breject|\bvetoed\b"),
+        _g(r"\bnot\b"),
+        _g(r"\bagainst\b"),
+        _g(r"\bgoing\b"),
+        _g(r"\blonger\b"),
+        _g(r"\bavoid\b"),
+        _g(r"\brefrain\b"),
+        _g(r"\bsaid\b"),
+        _g(r"\bnot\b|n't\b"),
+    ),
+    "forbid-must-not-be-used": (_g(r"\bnot\b|\bnever\b|n't\b"),),
+    "forbid-never": (_g(r"\bnever\b"),),
+    "require-chosen-option": (_g(r"\bchosen\b"),),
+}
+
+
 def match_sentence(sentence: str, patterns: Iterable[RulePattern] = RULES) -> list[Match]:
     """Typed matches for one sentence, in priority order, without overlaps, each
     accounting for its whole clause (``_covered``)."""
@@ -2888,7 +2964,11 @@ def match_sentence(sentence: str, patterns: Iterable[RulePattern] = RULES) -> li
     taken: list[tuple[int, int]] = []  # sorted, non-overlapping
     out: list[Match] = []
     for pat in patterns:
-        for rx in pat.regexes:
+        gates = _GATES.get(pat.id, ())
+        for i, rx in enumerate(pat.regexes):
+            gate = gates[i] if i < len(gates) else None
+            if gate is not None and not gate.search(clean):
+                continue  # a word every match of this regex contains is absent (speed)
             for m in rx.finditer(clean):
                 span = m.span("claim") if "claim" in rx.groupindex else m.span()
                 if span[0] == span[1]:
