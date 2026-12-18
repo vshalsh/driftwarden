@@ -511,6 +511,13 @@ SWEEP = [
      {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "call"},
      _tech_in("adapters", "app")),
     (None, "We vetoed the proposal that PostgreSQL is the only datastore.", None, None, None, None),
+    # Codex round 8: the nominal head's action; "both" in a location list is the union
+    ("forbid-absent", "There shall be no imports of boto3.", "forbid", "codebase",
+     {"forbid": ["boto3"], "action": "import"},
+     dict(_REQ, **{"app/x.py": "import os\n"})),  # declared, never imported: no violation
+    ("boundary-no-outside", "No boto3 outside both adapters/ and infra/.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/", "infra/"]},
+     _tech_in("adapters", "infra", extra=_CLEAN)),
     (None, "We had decided not to use boto3, but now we use boto3.", None, None, None, None),
     ("boundary-no-outside", "No boto3 outside adapters/.", "boundary", "boto3",
      {"target": ["boto3"], "allowed_in": ["adapters/"]}, _tech_in("adapters", extra=_CLEAN)),
@@ -748,6 +755,12 @@ def _para_claims(body: str):
         ("We must not import boto3. Since then, boto3 has been allowed again.", False),
         ("We must not import boto3. We now use boto3 in adapters/.", False),
         ("We must not import boto3. That decision was superseded.", False),
+        # only the retracted claim goes (Codex round 8)
+        (
+            "We must not import boto3 and we must not use Redis. "
+            "Since then, Redis has been allowed again.",
+            True,
+        ),
     ],
 )
 def test_r6_next_sentence_retraction_needs_a_retraction_and_a_reference(body, kept):
@@ -771,3 +784,11 @@ def test_r7_role_restriction_is_no_claim_and_exclusivity_still_is():
     assert match_sentence("We use Redis only as a cache.") == []
     (m,) = match_sentence("We use only Redis as the cache.")
     assert m.rule == {"only": ["Redis"], "category": "cache"}
+
+
+def test_r8_retraction_drops_only_the_claims_it_names():
+    claims = _para_claims(
+        "We must not import boto3 and we must not use Redis. Since then, Redis has been allowed "
+        "again."
+    )
+    assert [c.rule["forbid"] for c in claims] == [["boto3"]]

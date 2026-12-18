@@ -541,6 +541,9 @@ def split_list(raw: str | None) -> list[str]:
 def _paths(raw: str | None) -> list[str]:
     """Location terms; a token with a ``/`` is taken as the path ("the adapters/ package")."""
     out: list[str] = []
+    # "outside both adapters/ and infra/": for locations "both" is the union, not the
+    # joint-use quantifier the shared list parser refuses (Codex round 8)
+    raw = re.sub(r"^\s*both\s+", "", raw or "", flags=re.IGNORECASE)
     for t in split_list(raw):
         # "code in the infra layer" -> "infra layer" (the judge resolves the head, L-031 V3)
         t = re.sub(
@@ -1063,7 +1066,10 @@ def _b_absent(g: dict) -> Built:
         return None
     items = split_list(g["y"])
     pv = g.get("pv")
-    return _scoped_forbid(g.get("who"), items, _base_verb(pv) if pv else "use")
+    # the nominal head's action ("no imports of X" -> import; Codex round 8): a declared
+    # dependency alone does not break an import ban
+    action = _base_verb(pv) if pv else (_nominal_action(g.get("head")) or "use")
+    return _scoped_forbid(g.get("who"), items, action)
 
 
 def _b_dep_ban(g: dict) -> Built:
@@ -1508,7 +1514,7 @@ RULES: tuple[RulePattern, ...] = (
             rf"{_subj('y')}\s+(?:does|do)\s+not\s+(?:appear|exist|feature)(?:\s+anywhere)?"
             rf"(?:\s+in\s+(?:our|the|this)\s+(?:code|codebase|repository|repo|project|stack))?{_STOP}",
             rf"^there\s+(?:is|are|shall\s+be|must\s+be|will\s+be|should\s+be)\s+no\s+"
-            rf"(?:use|usage|imports?)\s+of\s+{_list('y')}{_LSTOP}",
+            rf"(?P<head>use|usage|imports?)\s+of\s+{_list('y')}{_LSTOP}",
             rf"(?:{_subj('who')}\s+)?(?:makes?|shall\s+make|must\s+make|will\s+make)\s+no\s+use\s+of\s+"
             rf"{_list('y')}{_LSTOP}",
         ),
@@ -2067,18 +2073,23 @@ _RETRACT_RX = re.compile(
 _ANAPHOR_RX = re.compile(r"\b(?:this|that|it|the\s+(?:decision|rule|ban|ADR))\b", _I)
 
 
-def _retracts(next_sentence: str, matches: list[Match]) -> bool:
+def _retracted(next_sentence: str, matches: list[Match]) -> list[Match]:
+    """The matches a following sentence retracts: all of them for an anaphor ("This was
+    reversed"), else only those whose terms it names (Codex round 8)."""
     if not _RETRACT_RX.search(next_sentence):
-        return False
+        return []
     if _ANAPHOR_RX.search(next_sentence):
-        return True
+        return list(matches)
     low = next_sentence.lower()
-    for m in matches:
-        for k in ("forbid", "only", "target", "require"):
-            for t in m.rule.get(k) or []:
-                if isinstance(t, str) and t.lower() in low:
-                    return True
-    return False
+    return [
+        m
+        for m in matches
+        if any(
+            isinstance(t, str) and t.lower() in low
+            for k in ("forbid", "only", "target", "require")
+            for t in m.rule.get(k) or []
+        )
+    ]
 
 
 _NOT_A_DECISION = re.compile(
@@ -2983,10 +2994,13 @@ def extract_rule_claims(decision: Decision, text: str | None = None) -> RuleResu
             continue
         if k + 1 < len(spans):
             ns, ne = spans[k + 1]
-            if "\n\n" not in body[e:ns] and _retracts(masked[ns:ne], matches):
+            if "\n\n" not in body[e:ns]:
                 # "We decided not to use Redis. Since then, we use Redis.": the next
                 # sentence of the paragraph reverses it -- history, no claim (Codex round 5)
-                continue
+                gone = _retracted(masked[ns:ne], matches)
+                matches = [m for m in matches if m not in gone]
+                if not matches:
+                    continue
         first = body.count("\n", 0, s)
         last = body.count("\n", 0, e)
         prov = Provenance(
