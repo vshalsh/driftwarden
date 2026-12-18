@@ -1,9 +1,9 @@
 """Developer calibration probe: run the offline library modules directly on a corpus repo.
 
-NOT the L-028 adapter and not part of the pipeline. It calls the existing building blocks
-(``scan_adrs`` -> ``structure_scan`` -> ``judge_claims`` and ``detect_undocumented``) so the
-corpus labels and the scorer can be checked against real offline output before
-``run_scan`` exists. ``bench/run.py::predict`` is still the place L-028 plugs in.
+NOT the product path: that is ``bench.run.predict`` (``--predictor pipeline``, ``run_scan``).
+This calls the building blocks (``scan_adrs`` -> ``structure_scan`` -> ``judge_claims`` and
+``detect_undocumented``) directly, as a calibration aid for the corpus labels and the scorer,
+and as the reference ``--predictor pipeline`` is compared with (``vs_library``).
 
     python -m bench.probe_library REPO_DIR [REPO_DIR ...]      # prints predictions + diffs
 """
