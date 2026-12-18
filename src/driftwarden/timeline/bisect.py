@@ -87,7 +87,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from driftwarden import git
 from driftwarden.config import Config
@@ -167,6 +167,13 @@ class TimelineEntry(BaseModel):
         default=None, description="What the search proposed before the G4 gate."
     )
     checks: list[GroundingResult] = Field(default_factory=list, description="G4 results.")
+
+    @field_validator("author_date")
+    @classmethod
+    def _canonical_date(cls, v: str | None) -> str | None:
+        """One serialised form whatever the git version wrote (``Z`` or ``+00:00``):
+        ``git.canonical_date``. Saved reports in either form load to the same entry."""
+        return git.canonical_date(v) if isinstance(v, str) else v
 
     @property
     def could_not_verify(self) -> bool:

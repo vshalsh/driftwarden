@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from driftwarden.text import decode_text
@@ -117,6 +118,26 @@ def ls_tree(repo: str | Path, commit: str) -> list[str]:
     return [p for p in out.split("\0") if p]
 
 
+def canonical_date(value: str) -> str:
+    """One version-independent ISO-8601 form for a git date: ``YYYY-MM-DDTHH:MM:SS+HH:MM``
+    (seconds, numeric offset; UTC is ``+00:00``, never ``Z``). ``git log %aI`` prints
+    ``Z`` for UTC in some git versions and ``+00:00`` in others; reports, the timeline
+    and the G4 comparison must not depend on that. A value that is not an ISO date is
+    returned unchanged (and so never equals a real date)."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return value
+    if dt.tzinfo is None:
+        return value
+    return dt.isoformat(timespec="seconds")
+
+
 def log(
     repo: str | Path,
     path: str | None = None,
@@ -140,7 +161,12 @@ def log(
     if len(fields) % 4:
         raise GitError(f"git log: unexpected output ({len(fields)} fields)")
     return [
-        LogEntry(sha=fields[i], author=fields[i + 1], date=fields[i + 2], subject=fields[i + 3])
+        LogEntry(
+            sha=fields[i],
+            author=fields[i + 1],
+            date=canonical_date(fields[i + 2]),
+            subject=fields[i + 3],
+        )
         for i in range(0, len(fields), 4)
     ]
 

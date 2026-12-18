@@ -492,3 +492,56 @@ def test_not_violated_at_head_entry_is_could_not_verify(found_case):
     assert not row.known and "offline rules do not reproduce" in row.text
     assert any(u.id == f"{CID}/timeline" for u in view.could_not_verify)
     assert FACT not in render_markdown(raw)
+
+
+# ------------------------------------------------------------------ version-independent dates
+
+
+def test_canonical_date_forms():
+    from driftwarden.git import canonical_date
+
+    want = "2026-01-01T00:00:00+00:00"
+    for raw in ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00z", want, " 2026-01-01T00:00:00Z\n"):
+        assert canonical_date(raw) == want
+    assert canonical_date("2026-01-01T01:30:00+01:30") == "2026-01-01T01:30:00+01:30"
+    assert canonical_date("not a date") == "not a date"
+    assert canonical_date("2026-01-01T00:00:00") == "2026-01-01T00:00:00"  # no offset: kept
+
+
+def test_timeline_entry_serialises_the_same_for_z_and_offset(found_case):
+    """git prints UTC as ``Z`` or ``+00:00`` depending on its version (CI on py3.13 runners
+    saw ``Z``): both load to, and serialise as, one canonical entry and report."""
+    _, _, report, _ = found_case
+    e = report.timeline[0]
+    assert e.author_date is not None and e.author_date.endswith("+00:00")
+    z = e.author_date.replace("+00:00", "Z")
+    data = e.model_dump(mode="json")
+    data["author_date"] = z
+    as_z = tl.TimelineEntry.model_validate(data)
+    assert as_z == e and as_z.model_dump_json() == e.model_dump_json()
+    raw = json.loads(render_json(report))
+    raw["timeline"][0]["author_date"] = z
+    assert render_json(Report.model_validate(raw)) == render_json(report)
+
+
+def test_scan_is_identical_when_git_prints_z(found_case, tmp_path, monkeypatch):
+    """The same scan with a git that prints ``Z`` for UTC gives byte-identical JSON (apart
+    from scanned_at), and the G4 comparison accepts it."""
+    from driftwarden import git as dgit
+
+    repo, shas, report, _ = found_case
+    real = dgit._run
+
+    def z_run(args, *a, **k):
+        out = real(args, *a, **k)
+        if any("%aI" in str(x) for x in args):
+            out = out.replace("+00:00", "Z")
+        return out
+
+    monkeypatch.setattr(dgit, "_run", z_run)
+    assert dgit.log(repo, max_count=1)[0].date.endswith("+00:00")
+    again, ledger = scan(repo, tmp_path / "out")
+    (e,) = again.timeline
+    assert e.grounding == "VERIFIED" and e.first_violating_commit == shas[6], e.reasons
+    meta = again.metadata.model_copy(update={"scanned_at": report.metadata.scanned_at})
+    assert render_json(again.model_copy(update={"metadata": meta})) == render_json(report)

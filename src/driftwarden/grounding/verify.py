@@ -771,7 +771,9 @@ def _verify_first_violation(
                     probs = []
                     if entry.subject != want_s:
                         probs.append(f"subject {entry.subject!r} != git log {want_s!r}")
-                    if entry.author_date != logs[0].date:
+                    if git.canonical_date(str(entry.author_date)) != git.canonical_date(
+                        logs[0].date
+                    ):
                         probs.append(
                             f"author_date {entry.author_date!r} != git log {logs[0].date!r}"
                         )
