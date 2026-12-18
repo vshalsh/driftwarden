@@ -251,6 +251,24 @@ def build(out: Path) -> Repo:
         style="madr",
         tags=("skipped", "rejected"),
     )
+    # L-031: a descriptive (no modal) layout rule the offline library does not decide;
+    # keeps >= 15 unsupported phrasings after L-031 made four corpus phrasings supported.
+    # Context and consequences are fixed so the generator's RNG sequence is unchanged.
+    r.decision(
+        15,
+        "Terraform layout",
+        "Every Terraform root module lives under infra/.",
+        truth="HOLDING",
+        proof=[
+            ("infra/core/main.tf", "hashicorp/aws", "terraform-module"),
+        ],
+        offline="UNKNOWN_OR_SKIPPED",
+        phrasing="descriptive-layout",
+        style="nygard",
+        context="Reviews kept asking where infrastructure code should live.",
+        consequences="New code follows this decision; exceptions need a new ADR.",
+        tags=("unsupported-phrasing", "holding"),
+    )
     r.commit("docs: search, monitoring and image decisions")
     r.sub(
         "docker-compose.yml",

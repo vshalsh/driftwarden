@@ -372,7 +372,7 @@
       "adr_status": "Accepted",
       "adr_style": "madr",
       "decision_id": "ADR-0011",
-      "expected_offline": "UNKNOWN_OR_SKIPPED",
+      "expected_offline": "VIOLATED",
       "id": "shopfront:ADR-0011",
       "kind": "only",
       "note": "",
@@ -380,7 +380,7 @@
       "repo": "shopfront",
       "status": "VIOLATED",
       "tags": [
-        "unsupported-phrasing",
+        "supported",
         "violated"
       ],
       "terms": [
