@@ -393,3 +393,74 @@ def test_r3_exclusion_guard_is_per_clause(text, kinds):
     for m in ms:
         if m.kind == "forbid":
             assert m.rule["forbid"] == ["Redis"]
+
+
+# ------------------------------------------------------------------ Sonnet v2 (V1, V3)
+
+_V1_SUBJECTS = [
+    ("The mobile app", "mobile_app"),
+    ("The billing service", "billing_service"),
+    ("Our CLI", "cli"),
+    ("The batch team", "batch_team"),
+    ("The reporting tool", "reporting_tool"),
+    ("The admin site", "admin_site"),
+    ("The domain layer", "domain"),
+]
+_V1_VERBS = ["does not use", "must not import", "never imports", "shall not depend on"]
+
+
+def _v1_repo(actor_dir: str, dirty: bool) -> dict[str, str]:
+    files = {
+        "requirements.txt": "stripe==8.0.0\n",
+        "services/x.py": "import stripe\n",  # the code the ADR says nothing about
+        "app/x.py": "import stripe\n",  # a bare 'app' directory: not 'the mobile app'
+        f"{actor_dir}/main.py": "import os\n",
+    }
+    if dirty:
+        files[f"{actor_dir}/main.py"] = "import os\nimport stripe\n"
+    return files
+
+
+@pytest.mark.parametrize("verb", _V1_VERBS)
+@pytest.mark.parametrize(("subject", "actor_dir"), _V1_SUBJECTS)
+@pytest.mark.parametrize("dirty", [False, True], ids=["clean-actor", "dirty-actor"])
+def test_v1_named_subject_is_never_a_repo_wide_ban(make_repo, subject, actor_dir, verb, dirty):
+    """Sonnet v2 V1 (Sev-1): 'The mobile app does not use Stripe.' with stripe in services/
+    was a repo-wide VIOLATED. A named subject is the actor; unresolvable -> UNKNOWN."""
+    repo, claims = _judge(make_repo, _v1_repo(actor_dir, dirty), f"{subject} {verb} Stripe.")
+    assert claims
+    for v in judge_claims(repo, claims, mode="offline"):
+        if not dirty:
+            assert v.status != "VIOLATED", (subject, verb, v.rationale)
+        elif v.status == "VIOLATED":
+            assert all(e.ref.path.startswith(actor_dir + "/") for e in v.evidence), v.evidence
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Stripe may be used only in the gateways module.",
+        "Stripe is confined to the gateways layer.",
+        "Only code in the gateways module may import Stripe.",
+        "Nothing outside the gateways layer may import Stripe.",
+        "Stripe is permitted only in the gateways package.",
+    ],
+)
+@pytest.mark.parametrize(("dirty", "status"), [(False, "HOLDING"), (True, "VIOLATED")])
+def test_v3_allowed_in_with_a_location_noun_resolves(make_repo, text, dirty, status):
+    """Sonnet v2 V3: 'the gateways module' resolves to gateways/ (one directory)."""
+    files = {
+        "requirements.txt": "stripe==8.0.0\n",
+        "gateways/pay.py": "import stripe\n",
+        "app/x.py": "import stripe\n" if dirty else "import os\n",
+    }
+    repo, claims = _judge(make_repo, files, text)
+    (v,) = judge_claims(repo, claims, mode="offline")
+    assert v.status == status, (text, v.rationale)
+
+
+def test_v3_unresolvable_location_phrase_fails_closed(make_repo):
+    files = {"requirements.txt": "stripe==8.0.0\n", "app/x.py": "import stripe\n"}
+    repo, claims = _judge(make_repo, files, "Stripe is confined to the payments layer.")
+    (v,) = judge_claims(repo, claims, mode="offline")
+    assert v.status == "UNKNOWN"

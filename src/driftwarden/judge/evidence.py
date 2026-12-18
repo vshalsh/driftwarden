@@ -497,6 +497,14 @@ def _dirs_ci(directory: str, snap: Snapshot) -> list[str]:
     return sorted(out)
 
 
+_DIR_PHRASE = re.compile(
+    r"^(?:(?:the|our)\s+)?(?:(?:code|modules?|files?|packages?)\s+(?:in|under|inside|within)\s+"
+    r"(?:the\s+|our\s+)?)?(?P<head>[\w.@-]+(?:/[\w.@-]*)*)"
+    r"(?:\s+(?:packages?|modules?|layers?|director(?:y|ies)|folders?|tree|namespace))?$",
+    re.IGNORECASE,
+)
+
+
 def resolve_dir(raw: str, snap: Snapshot) -> str | None:
     """A repository directory named by ``raw``, or None.
 
@@ -511,6 +519,14 @@ def resolve_dir(raw: str, snap: Snapshot) -> str | None:
     spellings (``Payments/`` and ``payments/``) are ambiguous: the explicit form
     is then kept as written and a bare name resolves to nothing."""
     t = raw.strip().strip("`'\"")
+    if " " in t:
+        # "the storage module", "code in the infra layer" (L-031 V3): the directory head
+        # of a phrase with a generic location noun -- resolved like a bare name, so only
+        # an existing directory (one spelling) counts; otherwise None (fail closed)
+        m = _DIR_PHRASE.match(" ".join(t.split()))
+        if m is None:
+            return None
+        return resolve_dir(m.group("head").rstrip("/"), snap)
     explicit = t.endswith("/") or t.startswith("./")
     while t.startswith("./"):
         t = t[2:]
@@ -923,6 +939,13 @@ _WHOLE_REPO_ACTORS = frozenset(
 )
 
 
+# Product nouns that never name a directory on their own when qualified ("the mobile
+# app", "our CLI tool", "the admin site"): the bare noun is a different part of the repo.
+_PRODUCT_NOUNS = frozenset(
+    """app apps application applications tool tools cli system systems project projects
+    product products platform site sites server servers client clients ui frontend backend
+    api apis""".split()
+)
 _ACTOR_TAILS = frozenset(
     """layer layers module modules package packages code service services component
     components""".split()
@@ -947,7 +970,10 @@ def _actor_variants(actor: str) -> set[str]:
     out = forms(words) | {actor.strip().lower()}
     if len(words) > 1 and words[-1] in _ACTOR_TAILS:
         out |= forms(words[:-1])  # "billing service" -> billing as well
-    out.add(words[-1] if words[-1] not in _ACTOR_TAILS else words[0])
+    last = words[-1] if words[-1] not in _ACTOR_TAILS else words[0]
+    if not (len(words) > 1 and last in _PRODUCT_NOUNS):
+        # "request handlers" -> handlers; but "the mobile app" is not app/ (L-031 V1)
+        out.add(last)
     for v in list(out):
         if v.endswith("s") and len(v) > 3:
             out.add(v[:-1])

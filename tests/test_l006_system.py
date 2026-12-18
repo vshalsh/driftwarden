@@ -138,6 +138,11 @@ POS: dict[str, list[str]] = {
         "The only module that may import PyYAML is config/.",
     ],
     "forbid-we-forbid": ["We prohibit imports of PyYAML.", "We ban any use of Moment."],
+    "forbid-absent": ["PyYAML is not imported anywhere.", "Moment does not appear in our code."],
+    "forbid-dependency-ban": [
+        "No PyYAML dependency may be added.",
+        "Moment must not be listed in our requirements.",
+    ],
     "forbid-no-dependency": [
         "The domain package must not take a dependency on Spring.",
         "Workers have no dependency on Celery.",
@@ -253,6 +258,11 @@ NEG: dict[str, list[str]] = {
         "The only module that may import PyYAML is the config loader.",
     ],
     "forbid-we-forbid": ["We never forbid PyYAML.", "We forbid this."],
+    "forbid-absent": ["PyYAML is not imported by the CLI yet.", "Moment does not appear to help."],
+    "forbid-dependency-ban": [
+        "No new dependency may be added.",
+        "Moment is an allowed dependency.",
+    ],
     "forbid-no-dependency": [
         "Workers have a dependency on Celery.",
         "Workers have no dependency on Celery yet.",

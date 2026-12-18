@@ -192,6 +192,14 @@ Known limits (recall gaps, documented rather than guessed at):
   stated only in Context / Consequences are not read (design). Not covered: "We decided,
   after much debate, not to ...", "A hard dependency on X", "The backend uses no X", a
   possessive owner ("The platform's only broker"), "used by the backend".
+* L-031 final (Codex round 3, Sonnet v2): any non-generic named subject of a ban ("The
+  mobile app does not use X", "Handlers carry no dependencies on X") carries
+  ``actor=[subject]``; the judge scopes it or answers UNKNOWN. "both X and Y" / "X and Y
+  together" ban a combination: no claim. The "outside" guard works per clause. Limits:
+  call / access / talk-to boundaries stay UNKNOWN (L-025); a scope ("the sole ORM in
+  production", "for this project"), a possessive owner ("The platform's ORM layer consists
+  solely of X"), "X duties are handled by X and nothing else" and "For every service, X is
+  the cache" (no "only") yield no claim.
 * Remaining inverted / descriptive phrasings: "Services do not communicate via REST",
   "Every service is deployed on Kubernetes", "All HTTP traffic goes through the gateway"
   (no modal; a 'go through' boundary is UNKNOWN for the offline judge anyway).
@@ -325,7 +333,7 @@ _CW = (
 # "in order to", "in line with": a rationale, never a location captured as ``scope``
 _NOT_SCOPE = (
     r"(?!(?:order|line|keeping|summary|short|practice|general|particular|addition|turn|"
-    r"fact|effect|total|principle|future|combination|tandem|parallel)\b)"
+    r"fact|effect|total|principle|future|combination|tandem|parallel|any|all|every|each)\b)"
 )
 # A comma followed by a rationale / purpose phrase ends a term list: "Do not use Redis,
 # given our expertise" lists one term, not two (N3); the tail is left to clause coverage.
@@ -359,10 +367,13 @@ _VERBS = (
     r"bundl(?:e|es|ing)|install(?:s|ing)?|vendor(?:s|ing)?|adopt(?:s|ing)?|"
     r"run(?:s|ning)?|deploy(?:s|ing)?|instantiat(?:e|es|ing)|"
     # L-031: "relies on X" is a dependency; "talks / connects to X" a call site (UNKNOWN)
-    r"rel(?:y|ies|ying) on|talk(?:s|ing)? to|connect(?:s|ing)? to"
+    r"rel(?:y|ies|ying) on|talk(?:s|ing)? to|connect(?:s|ing)? to|"
+    # L-031 V2: "must not touch X", "elected not to build on X"
+    r"touch(?:es|ing)?|build(?:s|ing)? on"
 )
 _PASSIVE = (
-    r"used|imported|added|introduced|called|accessed|deployed|installed|referenced|instantiated"
+    r"used|imported|added|introduced|called|accessed|deployed|installed|referenced|instantiated|"
+    r"adopted|bundled|vendored|touched"
 )
 _NEG_MODAL = (
     r"must not|mustn't|shall not|shan't|should not|shouldn't|may not|cannot|can not|can't|"
@@ -381,7 +392,9 @@ _DET = re.compile(
     r"additional|extra)\s+",  # not "new": "new services" is narrower than "services"
     _I,
 )
-_TRAIL = re.compile(r"\s+(?:directly|anymore|any more|at all|again|either|too|also)$", _I)
+_TRAIL = re.compile(
+    r"\s+(?:directly|anymore|any more|at all|again|either|too|also|anywhere|everywhere)$", _I
+)
 _PRONOUNS = {
     "it", "this", "that", "these", "those", "they", "them", "we", "you", "which", "there",
     "he", "she", "one", "i", "us", "what", "who", "nothing", "anything", "everything",
@@ -522,6 +535,13 @@ def _paths(raw: str | None) -> list[str]:
     """Location terms; a token with a ``/`` is taken as the path ("the adapters/ package")."""
     out: list[str] = []
     for t in split_list(raw):
+        # "code in the infra layer" -> "infra layer" (the judge resolves the head, L-031 V3)
+        t = re.sub(
+            r"^(?:the\s+)?(?:code|modules?|files?)\s+(?:in|under|inside|within)\s+(?:the\s+)?",
+            "",
+            t,
+            flags=re.IGNORECASE,
+        )
         slashed = [w for w in t.split() if "/" in w]
         for v in slashed or [t]:
             if v not in out:
@@ -546,8 +566,12 @@ _VERB_BASE = (
     ("run", "run"),
     ("deploy", "deploy"),
     ("instantiat", "instantiate"),
+    ("adopted", "adopt"),
     ("rel", "depend on"),
     # a runtime conversation is a call site, not an import: the judge answers UNKNOWN
+    ("touch", "use"),
+    ("build", "use"),
+    ("going", "use"),
     ("talk", "talk to"),
     ("connect", "connect to"),
 )
@@ -590,6 +614,8 @@ def _rx(*sources: str) -> tuple[re.Pattern[str], ...]:
 def _only(x: str | None, cat: str | None, *, default_cat: str | None = None) -> Built:
     if cat:  # "the only HTTP client going forward": a standing-rule filler, not the category
         cat = re.sub(r"\s+(?:going\s+forward|from\s+now\s+on|henceforth)$", "", cat, flags=_I)
+        # "the only ORM adopted (by every team)": the participle is not part of the category
+        cat = re.sub(r"\s+(?:adopted|used|deployed|approved)$", "", cat, flags=_I)
     raw, cat = clean_term(x), clean_term(cat) or default_cat
     if not raw or not cat:
         return None
@@ -606,6 +632,8 @@ def _only(x: str | None, cat: str | None, *, default_cat: str | None = None) -> 
 
 
 def _b_only_category(g: dict) -> Built:
+    if re.search(r"\s(?:the|a|an|our|their|we|they|you)\s", f" {g['cat'] or ''} ", _I):
+        return None  # "the only ORM the vendor certifies": a relative clause, not a category
     return _only(_strip_lead(g["x"]), g["cat"])
 
 
@@ -734,13 +762,16 @@ def _b_nothing_outside(g: dict) -> Built:
     return y.lower(), rule
 
 
-_PATH = r"[\w.@-]+(?:/[\w.@-]*)+"
+_PATH = (
+    r"[\w.@-]+(?:/[\w.@-]*)+(?:\s+(?:package|layer|module|directory|folder))?"
+    r"|[\w-]+\s+(?:package|layer|module|directory|folder)"
+)
 _PLACE = r"(?:place|package|module|directory|layer|folder|location)s?"
 
 
 def _b_only_place(g: dict) -> Built:
     y, z = _target_name(clean_term(g["y"])), _paths(g["z"])
-    if not y or not z or _NOT_ONE_TERM.search(y) or _CLAUSE_VERB.search(y):
+    if not y or not _located(z) or _NOT_ONE_TERM.search(y) or _CLAUSE_VERB.search(y):
         return None
     verb = g.get("v") or g.get("pv")
     return y.lower(), {"target": [y], "allowed_in": z, "action": _base_verb(verb)}
@@ -750,6 +781,9 @@ def _b_restricted_to(g: dict) -> Built:
     """ "Y imports are restricted to Z", "Use of Y is confined to Z", "Y is only allowed in
     Z": a boundary, provided Z names places in the repository."""
     y, z = _target_name(_strip_lead(g["y"])), _paths(g["z"])
+    direct = bool(y and re.match(r"direct\s+", y, _I))
+    if direct:
+        y = y.split(None, 1)[1]  # "Direct OpenAI access": the manner, not the name (V4)
     if not y or not _located(z) or _NOT_ONE_TERM.search(y) or _CLAUSE_VERB.search(y):
         return None
     action = _nominal_action(g.get("head") or g.get("noun"))
@@ -759,6 +793,8 @@ def _b_restricted_to(g: dict) -> Built:
     rule: dict[str, Any] = {"target": [y], "allowed_in": z}
     if action:
         rule["action"] = action
+    if direct:
+        rule["manner"] = "directly"
     return y.lower(), rule
 
 
@@ -847,6 +883,7 @@ def _forbid(who: str | None, items: list[str], **extra: Any) -> Built:
 _GENERIC_ACTORS = frozenset(
     """code codebase module modules package packages file files component components
     project projects repository repositories repo repos application applications app apps
+    platform product stack build
     system systems service
     services microservice microservices team teams developer developers engineer
     engineers""".split()
@@ -919,7 +956,8 @@ _DEC_ADV = (
 )
 _GERUNDS = (
     r"using|importing|adopting|adding|introducing|depending\s+on|calling|running|deploying|"
-    r"installing|bundling|vendoring|including|referencing|relying\s+on"
+    r"installing|bundling|vendoring|including|referencing|relying\s+on|going\s+with|"
+    r"building\s+on"
 )
 
 
@@ -947,12 +985,10 @@ def _b_must_not(g: dict) -> Built:
     scope = _paths(g.get("scope"))
     v = g.get("v")
     manner = (g.get("manner") or "").lower()
-    if (
-        who
-        and len(who.split()) > 1
-        and re.search(r"\b(?:team|teams|squad|squads)$", who, _I)
-        and not _SPEAKER.match("the " + who)
-    ):
+    if who and not _generic_actor(who) and not _SPEAKER.match("the " + who):
+        # "The mobile app does not use Stripe", "The batch team does not use Redis": a named
+        # subject is the actor, carried explicitly so the judge scopes it or answers UNKNOWN,
+        # never repo-wide (L-031 D1 / V1)
         # "The batch team does not use Redis": the team's code, carried as the actor so the
         # judge scopes it (or answers UNKNOWN), never repo-wide (L-031 D1)
         return _forbid(
@@ -985,6 +1021,34 @@ def _b_not_allowed(g: dict) -> Built:
     action = _nominal_action(g.get("head"))
     manner = "directly" if g.get("direct") else None
     return _forbid(None, [y], scope=_paths(g.get("scope")), action=action, manner=manner)
+
+
+def _scoped_forbid(raw_who: str | None, items: list[str], action: str | None) -> Built:
+    """A ban whose subject (if any) is the actor unless it is generic (L-031 V1)."""
+    who = _strip_lead(raw_who) if raw_who else None
+    if raw_who and who is None:
+        return None
+    if who and _SPEAKER.match("the " + who):
+        who = None
+    extra: dict[str, Any] = {}
+    if who and not _generic_actor(who):
+        extra["actor"] = [who]
+    return _forbid(who if extra else None, items, action=action, **extra)
+
+
+def _b_absent(g: dict) -> Built:
+    if _ANAPHORIC.match(g["y"] or ""):
+        return None
+    items = split_list(g["y"])
+    pv = g.get("pv")
+    return _scoped_forbid(g.get("who"), items, _base_verb(pv) if pv else "use")
+
+
+def _b_dep_ban(g: dict) -> Built:
+    y = g["y"] or ""
+    if _ANAPHORIC.match(y) or re.fullmatch(r"(?:new|other|further|additional|extra|more)", y, _I):
+        return None  # "No new dependency may be added": names nothing
+    return _scoped_forbid(g.get("who"), split_list(y), "depend on")
 
 
 def _b_we_forbid(g: dict) -> Built:
@@ -1191,9 +1255,18 @@ RULES: tuple[RulePattern, ...] = (
             rf"^keep\s+{_subj('y')}\s+(?:confined|restricted|limited)\s+to\s+{_list('z')}{_LSTOP}",
             rf"{_subj('y')}(?:\s+(?P<noun>usage|use|imports?|access))?\s+(?:must|should|shall|will|"
             rf"has\s+to|have\s+to)\s+(?:stay|remain|live)\s+(?:inside|within|in)\s+{_list('z')}{_LSTOP}",
+            rf"(?:\b(?:the\s+)?(?P<head>use|usage|imports?)\s+of\s+)?"
             rf"{_subj('y')}\s+(?:is|are)\s+(?:reserved\s+for|private\s+to|internal\s+to)\s+"
             rf"{_list('z')}{_LSTOP}",
             rf"^use\s+{_subj('y')}\s+only\s+(?:in|inside|within|from)\s+{_list('z')}{_LSTOP}",
+            # L-031 V2: "X calls live exclusively in Z", "We keep X strictly inside Z"
+            rf"{_subj('y')}(?:\s+(?P<noun>calls|imports|usage|use|access|code))?\s+(?:live|lives|reside|"
+            rf"resides|stay|stays|remain|remains)\s+(?:exclusively|only|solely|strictly)\s+(?:in|inside|"
+            rf"within)\s+{_list('z')}{_LSTOP}",
+            # the restricting adverb is required: "We will keep ADRs in doc/arch" is a
+            # location, not a boundary
+            rf"(?:^|\bwe\s+(?:will\s+|shall\s+|must\s+)?)keep\s+{_subj('y')}\s+(?:strictly|only|"
+            rf"exclusively|solely)\s+(?:inside|within|in)\s+{_list('z')}{_LSTOP}",
         ),
         _b_restricted_to,
         examples=(
@@ -1205,7 +1278,10 @@ RULES: tuple[RulePattern, ...] = (
             "Keep Redis confined to infra/.",
             "MongoDB usage must stay inside storage/.",
             "Redis is reserved for infra/.",
+            "The use of Celery is reserved for the gateways/ package.",
             "Use Stripe only inside gateways/.",
+            "Celery calls live exclusively in clients/.",
+            "We keep requests strictly inside the adapters layer.",
         ),
         non_examples=(
             "Redis is restricted to caching.",
@@ -1309,9 +1385,20 @@ RULES: tuple[RulePattern, ...] = (
             rf"(?:for|as\s+(?!{_AS_RATIONALE}))\s*{_term('cat')}{_STOP}",
             rf"(?<!not\s)\bonly\s+{_term('x')}\s+(?:may|can|shall|must|should|will)\s+be\s+"
             rf"used\s+(?!{_PURPOSE_FOR})(?:for|as\s+(?!{_AS_RATIONALE}))\s*{_term('cat')}{_STOP}",
+            # L-031 V2: "We run X exclusively as our broker", "Solely X may serve as the cache"
+            rf"\bwe\s+(?:run|use|operate)\s+{_term('x')}\s+(?:exclusively|solely|only)\s+as\s+"
+            rf"(?:our|the|a|an)\s+{_term('cat')}{_STOP}",
+            rf"(?<!not\s)\b(?:only|solely|exclusively)\s+{_term('x')}\s+(?:(?:may|can|shall|will|is\s+to|"
+            rf"are\s+to)\s+)?(?:serve|serves|act|acts|function|functions|be\s+used|is\s+used|are\s+used)"
+            rf"\s+as\s+(?:the|our|a|an)\s+{_term('cat')}{_STOP}",
         ),
         _b_only_use_for,
-        examples=("We use only Redis for caching.", "Only structlog may be used for logging."),
+        examples=(
+            "We use only Redis for caching.",
+            "Only structlog may be used for logging.",
+            "We run Kafka exclusively as our message broker.",
+            "Solely Redis may serve as the cache.",
+        ),
         non_examples=(
             "We use Redis for caching.",
             "Not only Redis but also Memcached are used for caching.",
@@ -1322,8 +1409,9 @@ RULES: tuple[RulePattern, ...] = (
         "only",
         '"X is the only <category>".',
         _rx(
-            rf"{_subj('x')}\s+(?:is|are|will be|shall be|remains|remain|stays|becomes)\s+"
-            rf"(?:the|our)\s+(?:only|sole|single|one and only|exclusive)\s+"
+            rf"{_subj('x')}\s+(?:is|are|will be|shall be|remains|remain|stays|becomes|"
+            rf"must remain|must be|shall remain|should remain|will remain|is to be|are to be|"
+            rf"has to be)\s+(?:the|our)\s+(?:only|sole|single|one and only|exclusive)\s+"
             rf"{_term('cat')}(?:\s+(?:that\s+)?we\s+(?:will\s+|shall\s+)?{_REL_VERBS})?{_STOP}"
         ),
         _b_only_category,
@@ -1374,7 +1462,7 @@ RULES: tuple[RulePattern, ...] = (
             rf"(?:{_subj('who')}\s+)?(?:(?:have|has)\s+)?standardi[sz](?:e|es|ed)\s+on\s+"
             rf"{_term('x')}"
             rf"(?:\s+(?!{_PURPOSE_FOR})(?:for|as\s+(?!{_AS_RATIONALE}))\s*"
-            rf"(?:(?:the|our)\s+(?:only|sole|single)\s+)?{_term('cat')})?{_STOP}"
+            rf"(?:(?:the|our)\s+(?:only|sole|single|one\s+and\s+only)\s+)?{_term('cat')})?{_STOP}"
         ),
         _b_standardise,
         examples=(
@@ -1390,11 +1478,76 @@ RULES: tuple[RulePattern, ...] = (
     ),
     # ---- forbid ---------------------------------------------------------------
     RulePattern(
+        "forbid-absent",
+        "forbid",
+        '"Y is not used (anywhere)", "Y does not appear in our code", "There is no use of Y", '
+        '"A makes no use of Y" (L-031 V2).',
+        _rx(
+            rf"{_subj('y')}\s+(?:is|are)\s+(?:not|never)\s+(?P<pv>{_PASSIVE})(?:\s+anywhere)?{_STOP}",
+            rf"{_subj('y')}\s+(?:does|do)\s+not\s+(?:appear|exist|feature)(?:\s+anywhere)?"
+            rf"(?:\s+in\s+(?:our|the|this)\s+(?:code|codebase|repository|repo|project|stack))?{_STOP}",
+            rf"^there\s+(?:is|are|shall\s+be|must\s+be|will\s+be|should\s+be)\s+no\s+"
+            rf"(?:use|usage|imports?)\s+of\s+{_list('y')}{_LSTOP}",
+            rf"(?:{_subj('who')}\s+)?(?:makes?|shall\s+make|must\s+make|will\s+make)\s+no\s+use\s+of\s+"
+            rf"{_list('y')}{_LSTOP}",
+        ),
+        _b_absent,
+        examples=(
+            "Redis is not used anywhere in this repository.",
+            "MongoDB does not appear in our code.",
+            "There is no use of Stripe in the stack.",
+            "The platform makes no use of Kafka.",
+        ),
+        non_examples=(
+            "Redis is not used for sessions.",
+            "MongoDB does not appear to be needed.",
+            "There is no use in waiting.",
+        ),
+    ),
+    RulePattern(
+        "forbid-dependency-ban",
+        "forbid",
+        '"No Y dependency may be added", "There shall be no Y dependency", "Y must not be listed '
+        'in our requirements", "Y is not an allowed dependency", "A must stay free of any Y '
+        'dependency", "Adding Y as a dependency is prohibited" (L-031 V2).',
+        _rx(
+            rf"^(?:there\s+(?:must|shall|should|will|may|can)\s+be\s+)?no\s+(?P<y>[\w.+#@-]+)\s+"
+            rf"(?:client\s+)?(?:dependency|dependencies|library|libraries|package|packages)"
+            rf"(?:\s+(?:may|can|shall|must|should|will)\s+(?:be\s+(?:added|introduced|used|declared|listed|"
+            rf"installed)|appear\s+in\s+(?:the\s+|our\s+)?(?:requirements|manifests?|dependencies)))?"
+            rf"{_STOP}",
+            rf"{_subj('y')}\s+(?:must|shall|should|may)\s+(?:not|never)\s+be\s+(?:listed|declared|added|"
+            rf"included)\s+in\s+(?:our|the|any)\s+(?:requirements|dependencies|manifests?|lock\s*files?)"
+            rf"{_STOP}",
+            rf"{_subj('y')}\s+(?:is|are)\s+not\s+an?\s+(?:allowed|permitted|approved|acceptable)\s+"
+            rf"dependency{_STOP}",
+            rf"(?:{_subj('who')}\s+)?(?:must|shall|should|will)\s+(?:stay|remain|be|be\s+kept)\s+free\s+"
+            rf"(?:of|from)\s+(?:any\s+)?(?P<y>[\w.+#@-]+)(?:\s+(?:dependency|dependencies))?{_STOP}",
+            rf"^(?:adding|introducing|taking\s+on)\s+(?:a\s+|an\s+|any\s+)?(?P<y>[\w.+#@-]+)\s+"
+            rf"(?:as\s+a\s+)?(?:dependency|dependencies)\s+(?:is|are)\s+(?:not\s+(?:allowed|permitted|"
+            rf"acceptable)|forbidden|prohibited|banned|disallowed|unacceptable|out\s+of\s+bounds|"
+            rf"off[\s-]limits){_STOP}",
+        ),
+        _b_dep_ban,
+        examples=(
+            "No Kafka dependency may be added.",
+            "Redis must not be listed in our requirements.",
+            "Kafka is not an allowed dependency.",
+            "The project must stay free of any Django dependency.",
+            "Adding Redis as a dependency is prohibited.",
+        ),
+        non_examples=(
+            "No new dependency was added.",
+            "Kafka is an allowed dependency.",
+            "Adding Redis as a dependency is allowed.",
+        ),
+    ),
+    RulePattern(
         "forbid-we-forbid",
         "forbid",
         '"We forbid / prohibit / ban (dependencies on / imports of / the use of) Y" (L-031).',
         _rx(
-            rf"(?:^|\bwe\s+(?:hereby\s+)?)(?:forbid|prohibit|ban|disallow)\s+(?:(?:any|all)\s+)?"
+            rf"(?:^|\bwe\s+(?:hereby\s+)?)(?:forbid|prohibit|ban|disallow|refuse)\s+(?:(?:any|all)\s+)?"
             rf"(?:(?P<head>dependenc(?:y|ies)\s+on|imports?\s+of|(?:the\s+)?use\s+of)\s+)?"
             rf"{_list('y')}{_LSTOP}"
         ),
@@ -1421,8 +1574,8 @@ RULES: tuple[RulePattern, ...] = (
             rf"{_list('y')}(?:\s+(?:is|are)\s+(?:allowed|permitted|acceptable|tolerated))?{_LSTOP}",
             # "Y must not be a dependency (of any package)"
             rf"{_subj('y')}\s+(?:must|shall|should|may)\s+(?:not|never)\s+be\s+(?:a\s+)?"
-            rf"(?:dependency|dependencies)(?:\s+of\s+(?:any|a)\s+(?:package|module|service|component|"
-            rf"project))?{_STOP}",
+            rf"(?:dependency|dependencies)(?:\s+of\s+(?:any|a|this|the|our)\s+(?:package|module|service|"
+            rf"component|project|codebase|repository|repo|application|app))?{_STOP}",
         ),
         _b_no_dependency,
         examples=(
@@ -1445,7 +1598,7 @@ RULES: tuple[RulePattern, ...] = (
             rf"\bno\s+{_term('who')}\s+(?:may|shall|can|must|should|will|is allowed to|"
             rf"are allowed to|is permitted to)\s+(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}",
             # present tense (L-031): "No service uses MongoDB", "No module imports boto3"
-            rf"\bno\s+(?!(?:longer|one|more|matter|doubt|other)\b)"
+            rf"\b(?:no|not\s+a\s+single|not\s+one)\s+(?!(?:longer|one|more|matter|doubt|other)\b)"
             rf"(?P<pwho>{_CW}(?:\s+{_CW}){{0,3}}?){_IN_REPO}\s+(?:ever\s+)?"
             rf"(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}",
             # L-031 round 3: "None of our services use X", "None of the modules import X"
@@ -1484,12 +1637,16 @@ RULES: tuple[RulePattern, ...] = (
             rf"{_subj('who')}\s+(?:(?:must|shall|should|may|can|will|are to|is to)\s+)?"
             rf"(?P<v>{_VERBS})\s+neither\s+{_list('y')}"
             rf"(?:\s+(?:in|from|within|inside)\s+{_NOT_SCOPE}{_term('scope')})?{_LSTOP}",
-            rf"(?:^|\bwe\s+(?:will|shall|must|should)\s+)avoid\s+"
+            rf"(?:^|\bwe\s+(?:will|shall|must|should)\s+|\b(?:the|our)\s+decision\s+is\s+to\s+)avoid\s+"
             rf"(?:(?P<v>using|importing|depending on|calling|adding|introducing)\s+|"
             rf"(?P<dep>(?:any|a)\s+dependenc(?:y|ies)\s+on)\s+)?"
             rf"{_list('y')}(?:\s+(?:in|from|within|inside)\s+{_NOT_SCOPE}{_term('scope')})?{_LSTOP}",
             rf"\bit\s+(?:was|has\s+been|is|had\s+been)\s+(?:decided|agreed|resolved)\s+"
             rf"(?:(?:not\s+to|to\s+not)\s+(?P<v>{_VERBS})|against(?:\s+(?P<g>{_GERUNDS}))?)\s+"
+            rf"{_list('y')}(?:\s+(?:in|from|within|inside)\s+{_NOT_SCOPE}{_term('scope')})?{_LSTOP}",
+            # L-031 V2: "We have ruled out X", "We turned down X", "We reject X"
+            rf"(?:{_subj('speaker')}\s+)?(?:(?:have|has|had)\s+)?{_DEC_ADV}(?:ruled\s+out|turned\s+down|"
+            rf"reject|rejects|vetoed)\s+(?:(?P<g>{_GERUNDS})\s+)?"
             rf"{_list('y')}(?:\s+(?:in|from|within|inside)\s+{_NOT_SCOPE}{_term('scope')})?{_LSTOP}",
             # decided against (L-031): "We decided not to use X", "The team chose not to
             # adopt X", "We decided against (using) X", "We are not going to use X",
@@ -1543,6 +1700,7 @@ RULES: tuple[RulePattern, ...] = (
             "We will refrain from using boto3.",
             "We said no to Redis.",
             "We are not adopting SQLAlchemy.",
+            "The team has ruled out Celery.",
             "Avoid any dependency on openai.",
         ),
         non_examples=(
@@ -1564,7 +1722,7 @@ RULES: tuple[RulePattern, ...] = (
         "forbid",
         '"Y must not be used/imported".',
         _rx(
-            rf"{_subj('y')}\s+(?:must|shall|may|should|can|will)\s*(?:not|never|n't)\s+be\s+"
+            rf"{_subj('y')}\s+(?:must|shall|may|should|can|will|would)\s*(?:not|never|n't)\s+be\s+"
             rf"(?P<v>{_PASSIVE})(?:\s+(?:in|within|inside|by|from)\s+{_NOT_SCOPE}{_term('scope')})?{_STOP}"
         ),
         _b_not_be_used,
@@ -1585,7 +1743,8 @@ RULES: tuple[RulePattern, ...] = (
             rf"depending|relying|reliance)\s+(?:of|on|to)\s+)?"
             rf"{_subj('y')}\s+(?:is|are|will be|shall be|remain|remains)\s+"
             rf"(?:not\s+(?:allowed|permitted|acceptable|tolerated)|forbidden|prohibited|banned|"
-            rf"disallowed|unacceptable)"
+            rf"disallowed|unacceptable|off\s+the\s+table|out\s+of\s+bounds|off[\s-]limits|ruled\s+out|"
+            rf"not\s+an\s+option)"
             rf"(?:\s+(?:in|within|inside|from)\s+{_NOT_SCOPE}{_term('scope')})?{_STOP}"
         ),
         _b_not_allowed,
@@ -1880,7 +2039,7 @@ _NOT_A_DECISION = re.compile(
     r"draft|todo|to\s*do|tbd|tba|wip|idea|question|open\s+question)\s*:"
     r"|\((?:proposed|proposal|draft|tbd|tba|wip|tentative|pending|under\s+discussion|"
     r"to\s+be\s+(?:confirmed|decided|discussed|agreed))\)"
-    r"|\b(?:rejected|dropped|discarded|abandoned|withdrawn|overruled|vetoed|"
+    r"|\b(?:rejected|dropped|discarded|abandoned|withdrawn|overruled|"
     r"(?:was|were) not (?:adopted|accepted|chosen|pursued))\b"
     # reported speech, in any tense, with or without "that"
     r"|\b(?:says?|said(?!\s+no\s+to\b)|states|stated|suggests?|suggested|argues?|argued|claims|claimed|"
@@ -2158,7 +2317,11 @@ _FILLER_PHRASES = re.compile(
     r"|as\s+(?:a|one)\s+(?:team|company|organi[sz]ation)|as\s+a\s+(?:general\s+)?rule"
     r"|as\s+(?:a\s+)?standard(?:\s+practice)?|as\s+(?:a\s+)?matter\s+of\s+policy"
     r"|at\s+all\s+times|without\s+exception|(?:for|in)\s+the\s+long\s+(?:term|run)"
-    r"|throughout\s+the\s+(?:whole\s+|entire\s+)?(?:company|organi[sz]ation|org))\b",
+    r"|throughout\s+the\s+(?:whole\s+|entire\s+)?(?:company|organi[sz]ation|org)"
+    # L-031 V2: universal phrases about the product as a whole
+    r"|for\s+the\s+(?:whole|entire)\s+(?:platform|system|codebase|company|organi[sz]ation|product|stack)"
+    r"|in\s+(?:the|our|this)\s+(?:stack|product|platform)|in\s+use"
+    r"|(?:adopted|used)\s+by\s+(?:every|all|each|any)\s+[\w-]+)\b",
     _I,
 )
 # From here to the end of the gap is rationale or ADR boilerplate, not a qualifier.
@@ -2332,7 +2495,9 @@ def _strip_rationale(clean: str) -> tuple[str, list[int]] | None:
             pos = m.end()  # a restrictive "X which ..." is not a rationale (clause coverage)
             continue
         if kind == "purpose" and re.search(
-            r"\b(?:decided|agreed|chose|chosen|opted|resolved)\s*$", clean[: m.start("purpose")], _I
+            r"\b(?:decided|agreed|chose|chosen|opted|resolved|decision\s+is)\s*$",
+            clean[: m.start("purpose")],
+            _I,
         ):
             pos = m.end()  # "We decided to avoid X": the decision itself, not a purpose (L-031)
             continue
@@ -2518,7 +2683,8 @@ _XMAY = (
 _XBAN = (
     r"(?:must\s+not|may\s+not|cannot|can\s+not|can't|shall\s+not|should\s+not|must\s+never|"
     r"may\s+never|(?:is|are)\s+not\s+(?:allowed|permitted)\s+to|(?:is|are)\s+forbidden\s+to|"
-    r"(?:is|are)\s+prohibited\s+from)"
+    r"(?:is|are)\s+prohibited\s+from|(?:is|are)\s+forbidden\s+from|should\s+never|"
+    r"(?:is|are)\s+not\s+to)"
 )
 _XWHO = (
     r"(?:nothing|nobody|no\s+one|no\s+(?:other\s+)?(?:code|modules?|packages?|files?|components?|"
@@ -2526,9 +2692,15 @@ _XWHO = (
 )
 _XSUBJ = (
     r"(?:any\s+)?(?:code|modules|packages|files|components|classes|libraries|services|anything|"
-    r"everything)"
+    r"everything)(?:\s+(?:living|located|residing|sitting))?"
 )
-_XNO = r"(?:prohibited|forbidden|banned|disallowed|off[\s-]limits|not\s+(?:allowed|permitted))"
+_XBUT = (
+    r"(?:outside(?:\s+of)?|except(?:\s+(?:for|in))?|but|other\s+than|apart\s+from|besides|beyond)"
+)
+_XNO = (
+    r"(?:prohibited|forbidden|banned|disallowed|off[\s-]limits|out\s+of\s+bounds|"
+    r"not\s+(?:allowed|permitted))"
+)
 _EXCLUSION_FORMS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(rx, re.IGNORECASE), out)
     for rx, out in (
@@ -2538,8 +2710,33 @@ _EXCLUSION_FORMS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "boundary",
         ),
         (
-            rf"^{_XSUBJ}\s+outside(?:\s+of)?\s+{_XZ}\s+{_XBAN}\s+(?P<v>{_VERBS})\s+{_XY}{_XEND}",
+            rf"^{_XSUBJ}\s+{_XBUT}\s+{_XZ}\s+{_XBAN}\s+(?P<v>{_VERBS})\s+{_XY}{_XEND}",
             "boundary",
+        ),
+        # L-031 V2: "Anywhere beyond Z, Y is prohibited", "Beyond Z, the use of Y is banned"
+        (
+            rf"^(?:outside(?:\s+of)?|beyond|anywhere\s+(?:beyond|outside(?:\s+of)?|but|other\s+than))\s+"
+            rf"{_XZ}\s*,\s*(?:the\s+use\s+of\s+|using\s+)?{_XY}\s+(?:is|are)\s+{_XNO}{_XEND}",
+            "no",
+        ),
+        # "Y is out of bounds for everything but Z"
+        (
+            rf"^{_XY}\s+(?:is|are)\s+{_XNO}\s+(?:for|to|in)\s+(?:everything|anything|everyone|"
+            rf"all\s+code|any\s+code|all\s+modules|every\s+module)\s+(?:but|except(?:\s+for)?|"
+            rf"other\s+than|outside(?:\s+of)?|apart\s+from|besides)\s+{_XZ}{_XEND}",
+            "no",
+        ),
+        # "Y is not permitted anywhere other than Z"
+        (
+            rf"^{_XY}\s+(?:is|are)\s+not\s+(?:permitted|allowed)\s+anywhere\s+(?:other\s+than|but|"
+            rf"except|outside(?:\s+of)?|besides|beyond)\s+{_XZ}{_XEND}",
+            "no",
+        ),
+        # "Using Y outside Z is prohibited"
+        (
+            rf"^(?:using|importing|referencing)\s+{_XY}\s+(?:anywhere\s+)?{_XBUT}\s+{_XZ}\s+(?:is|are)\s+"
+            rf"{_XNO}{_XEND}",
+            "no",
         ),
         (
             rf"^(?:nobody|no\s+one|no\s+services?)\s+outside(?:\s+of)?\s+{_XZ}\s+{_XMAY}\s+"
@@ -2548,7 +2745,7 @@ _EXCLUSION_FORMS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         ),
         (
             rf"^(?:no\s+one|nobody|no\s+(?:code|modules?|packages?|files?|services?))\s+"
-            rf"(?:except|other\s+than|besides)\s+(?:(?:code|modules?)\s+in\s+)?{_XZ}"
+            rf"(?:except|other\s+than|besides|apart\s+from)\s+(?:(?:code|modules?)\s+in\s+)?{_XZ}"
             rf"(?:\s+code)?\s+{_XMAY}\s+(?P<v>{_VERBS})\s+{_XY}{_XEND}",
             "boundary",
         ),
@@ -2584,11 +2781,8 @@ _EXCLUSION_FORMS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 
 def _canonical_exclusion(clean: str) -> str:
     """``clean`` rewritten to a canonical exclusion boundary, or unchanged."""
-    if not _EXCLUSION_WORD.search(clean) and not re.search(
-        r"^(?:apart\s+from|except|besides|no\s+one|nobody|no\s+\w+\s+(?:except|other\s+than|"
-        r"besides))\b",
-        clean,
-        re.IGNORECASE,
+    if not re.search(
+        r"\b(?:outside|except|besides|beyond|other\s+than|apart\s+from|but)\b", clean, re.IGNORECASE
     ):
         return clean
     for rx, shape in _EXCLUSION_FORMS:
