@@ -233,6 +233,7 @@ def test_term_helpers():
     "sentence",
     ["no " * 3000, "only " * 3000, "all services must " * 800, "We will use " + "x " * 5000],
 )
+@pytest.mark.timing
 def test_long_adversarial_sentence_is_fast(sentence):
     import time
 
@@ -1368,6 +1369,7 @@ def test_inline_html_comment_is_ignored_and_the_quote_still_verifies(make_repo):
     assert verify_source_quote(repo, cs.claims[0].source).status == "VERIFIED"
 
 
+@pytest.mark.timing
 def test_many_orphan_fragments_stay_linear():
     s = "We will use X. " + "(detail); " * 10_000  # ~100 KB, one sentence for the matcher
     t = time.perf_counter()

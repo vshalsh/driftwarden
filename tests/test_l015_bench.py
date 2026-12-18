@@ -47,6 +47,7 @@ def corpus(tmp_path_factory):
 # --------------------------------------------------------------------------- corpus
 
 
+@pytest.mark.timing
 def test_build_is_fast(corpus):
     assert corpus[2] < 60, f"corpus build took {corpus[2]:.1f}s"
 

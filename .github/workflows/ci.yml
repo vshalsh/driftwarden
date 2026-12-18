@@ -54,8 +54,10 @@ jobs:
           git config --global init.defaultBranch main
       - name: Install
         run: python -m pip install -e ".[dev]" pytest-xdist
+      # Wall-clock budget tests (-m timing) run in the py3.10-3.13 matrix; coverage tracing
+      # (+ xdist) inflates runtime ~3x and makes them fail on budgets, so they are excluded here.
       - name: Pytest with coverage
-        run: pytest -rf -n auto --dist loadfile --cov=driftwarden --cov-branch --cov-report=term-missing:skip-covered --cov-report=xml --cov-report=json:coverage.json
+        run: pytest -rf -n auto --dist loadfile -m "not timing" --cov=driftwarden --cov-branch --cov-report=term-missing:skip-covered --cov-report=xml --cov-report=json:coverage.json
       - name: Coverage summary
         if: always()
         run: |

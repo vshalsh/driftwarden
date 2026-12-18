@@ -1582,6 +1582,7 @@ K = 100_000
         ),
     ],
 )
+@pytest.mark.timing
 def test_perf_100kb_single_sentence_decorated(name, s, limit, perf_factor):
     assert 90_000 < len(s) < 125_000, len(s)
     dt = timed(match_sentence, s)
@@ -1593,6 +1594,7 @@ def test_perf_100kb_single_sentence_decorated(name, s, limit, perf_factor):
     "unit",
     [", to reduce cost", ", in order to reduce ops cost", ", which keeps it simple", " to"],
 )
+@pytest.mark.timing
 def test_perf_rationale_markers_scale_linearly(unit):
     """L-031 regression: a look-back over the whole prefix per rationale marker made
     "..., to reduce cost" x 6600 quadratic (8 s vs 0.08 s on main). 4x input must stay far
@@ -1603,12 +1605,14 @@ def test_perf_rationale_markers_scale_linearly(unit):
     assert b < 5.0, b
 
 
+@pytest.mark.timing
 def test_perf_scaling_is_linear_for_the_worst_pattern():
     a = timed(match_sentence, "We will use Kafka " + "to " * 8000 + ".")
     b = timed(match_sentence, "We will use Kafka " + "to " * 32000 + ".")
     assert b < max(a, 0.05) * 8  # 4x input, well below quadratic (16x)
 
 
+@pytest.mark.timing
 def test_perf_100kb_decorated_paragraph_sentence_spans(perf_factor):
     s = "Decision: We will use Kafka, to reduce ops cost (see ADR-0007). " * 1500
     assert (
@@ -1617,6 +1621,7 @@ def test_perf_100kb_decorated_paragraph_sentence_spans(perf_factor):
     )
 
 
+@pytest.mark.timing
 def test_perf_5000_claim_decorated_adr_end_to_end(make_repo, perf_factor):
     """Linear scaling (500 -> 5000, same process) + ceiling calibrated on this runner's measured
     per-claim G1 (`git show`) cost; no flat wall clock."""

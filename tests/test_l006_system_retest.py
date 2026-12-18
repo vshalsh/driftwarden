@@ -752,6 +752,7 @@ def _timed(fn, arg) -> float:
     ],
     ids=[f"shape{i}" for i in range(22)],
 )
+@pytest.mark.timing
 def test_regex_inputs_100kb_run_in_a_few_seconds(build):
     """Time-box: each 100 KB shape through sentence_spans + match_sentence per span."""
     text = build(100_000)
@@ -762,6 +763,7 @@ def test_regex_inputs_100kb_run_in_a_few_seconds(build):
     assert time.perf_counter() - t < 8.0
 
 
+@pytest.mark.timing
 def test_R15_many_matches_in_one_sentence_scale_linearly():
     """1. Round-1 requirement 'very long single line is roughly linear' (and the 100 KB
     time-box). 2. Code: rules.py _negated() builds prefix=clean[:start] and runs
@@ -773,6 +775,7 @@ def test_R15_many_matches_in_one_sentence_scale_linearly():
     assert _timed(match_sentence, s) < 2.0
 
 
+@pytest.mark.timing
 def test_R16_abbreviation_dense_block_scales_linearly():
     """1. 100 KB time-box. 2. Code: rules.py sentence_spans(): for every abbreviation
     'continue' the start s does not advance, so the next iteration's
@@ -781,6 +784,7 @@ def test_R16_abbreviation_dense_block_scales_linearly():
     assert _timed(sentence_spans, "e.g. " * 5000) < 2.0
 
 
+@pytest.mark.timing
 def test_many_distinct_claims_stay_linear_enough(make_repo):
     """Observation (not filed): every claim is G1-verified through git, ~6-13 ms each; 800
     claims -> ~5 s. Guard against a further blow-up only."""
@@ -828,6 +832,7 @@ def test_duplicate_key_outside_the_hint_block_is_not_noise(make_repo):
         "a: &a [x,x,x,x,x,x,x,x,x]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]\nc: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b]\nd: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c]\ne: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d]\nf: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e]\ng: &g [*f,*f,*f,*f,*f,*f,*f,*f,*f]\ndriftwarden:\n  forbid: *g",
     ],
 )
+@pytest.mark.timing
 def test_hostile_front_matter_never_raises_and_is_reported(make_repo, hint):
     t = time.perf_counter()
     cs = _hint_cs(make_repo, hint)
@@ -842,6 +847,7 @@ def test_anchors_and_merge_keys_work_and_explicit_key_overrides_merge(make_repo)
     assert cs.claims[0].rule == {"forbid": ["z"]} and cs.unverified == []
 
 
+@pytest.mark.timing
 def test_huge_front_matter_is_bounded(make_repo):
     t = time.perf_counter()
     cs = _hint_cs(make_repo, "driftwarden:\n  forbid: [a]\nfiller: " + "x" * 3_000_000)

@@ -680,6 +680,7 @@ def test_oversize_skipped(name):
     assert res.errors and res.refs == []
 
 
+@pytest.mark.timing
 def test_huge_requirements_fast():
     import time
 
@@ -690,6 +691,7 @@ def test_huge_requirements_fast():
     assert time.time() - t < 20
 
 
+@pytest.mark.timing
 def test_huge_package_json_line_lookup_not_quadratic():
     import time
 
