@@ -81,6 +81,17 @@ UNCAT_MOD = {
 SIBLINGS = {c: [t for t, v in TECH.items() if v[2] == c] for c in {v[2] for v in TECH.values()}}
 
 
+class Unconstructible(Exception):
+    """The catalog has no second technology in the category, so no violating repo exists."""
+
+
+def alt_of(cat: str, tech: str) -> str:
+    alts = [x for x in SIBLINGS[cat] if x != tech]
+    if not alts:
+        raise Unconstructible(f"no alternative to {tech} in {cat}")
+    return alts[0]
+
+
 def tid(x: str) -> str:
     x = x.strip().lower()
     return ALIAS.get(x, x)
@@ -121,7 +132,7 @@ def seed(truth: str, violating: bool) -> dict[str, str]:
             files["app/main.py"] = "".join(imp(x) for x in used)
     elif t == "O":
         cat, _, tech = rest.partition(":")
-        sib = ([x for x in SIBLINGS[cat] if x != tech] or [tech])[0]
+        sib = alt_of(cat, tech)
         used = [tech, sib] if violating else [tech]
         files["app/main.py"] = "".join(imp(x) for x in used)
     elif t == "B":
@@ -137,11 +148,23 @@ def seed(truth: str, violating: bool) -> dict[str, str]:
     elif t == "R":
         tech = tid(rest)
         cat = TECH[tech][2]
-        sib = ([x for x in SIBLINGS[cat] if x != tech] or [tech])[0]
+        sib = alt_of(cat, tech)
         used = [sib] if violating else [tech]
         files["app/main.py"] = "".join(imp(x) for x in used)
     files["requirements.txt"] = req(used)
     return files
+
+
+def neg_fixtures() -> dict[str, dict[str, str]]:
+    fx = {"all": all_mods_repo()}
+    for k in (0, 1):
+        techs = [m[k] for m in SIBLINGS.values() if len(m) > k]
+        body = "".join(imp(t) for t in techs)
+        files = {"requirements.txt": req(techs)}
+        for d in ("app", "adapters", "infra", "storage", "gateways", "persistence", "integrations"):
+            files[f"{d}/mod.py"] = body
+        fx[f"member{k}"] = files
+    return fx
 
 
 def all_mods_repo() -> dict[str, str]:
@@ -208,18 +231,6 @@ def norm(x) -> str:
     return re.sub(r"[`*_]", "", str(x)).strip().lower().rstrip("/")
 
 
-def terms_to_ids(terms) -> tuple[set[str], str]:
-    from driftwarden.judge.catalog import resolve
-
-    ids, raw = set(), ""
-    for x in terms if isinstance(terms, list) else [terms]:
-        raw += " " + norm(x).replace(" ", "")
-        r = resolve(str(x))
-        if r:
-            ids |= {t.id for t in r.technologies}
-    return ids, raw
-
-
 KIND = {"F": "forbid", "O": "only", "B": "boundary", "R": "require"}
 KEY = {"F": "forbid", "O": "only", "B": "target", "R": "require"}
 
@@ -228,27 +239,57 @@ def claim_matches(claim, truth: str) -> bool:
     return rule_matches(claim.kind, claim.rule, truth)
 
 
+def canon_terms(terms) -> set[str]:
+    """Canonical technology-id set for a list of claim terms; unresolvable terms stay as their
+    normalised text (so they can never equal a truth id)."""
+    from driftwarden.judge.catalog import resolve
+
+    out: set[str] = set()
+    for x in terms if isinstance(terms, list) else [terms]:
+        r = resolve(str(x))
+        if r and r.technologies:
+            out |= {t.id for t in r.technologies}
+        else:
+            out.add(norm(x))
+    return out
+
+
+def canon_truth(tok: str) -> set[str]:
+    from driftwarden.judge.catalog import resolve
+
+    if tok.startswith("x:"):
+        return {tok[2:]}
+    r = resolve(tok)
+    return {t.id for t in r.technologies} if r and r.technologies else {tid(tok)}
+
+
+def norm_path(x) -> str:
+    x = norm(x)
+    x = re.sub(r"^the\s+", "", x)
+    x = re.sub(r"\s+(package|layer|directory|folder|module)$", "", x)
+    return x.rstrip("/")
+
+
 def rule_matches(kind: str, rule: dict, truth: str) -> bool:
     t, _, rest = truth.partition(":")
     if kind != KIND[t]:
         return False
     if t == "F":
-        want = rest.split(",")
+        want_toks = rest.split(",")
     elif t == "O":
-        want = [rest.split(":")[1]]
+        want_toks = [rest.split(":")[1]]
     elif t == "B":
-        want = [rest.partition("@")[0]]
+        want_toks = [rest.partition("@")[0]]
     else:
-        want = [rest]
-    ids, raw = terms_to_ids(rule.get(KEY[t], []))
-    for w in want:
-        w2 = w.split(":")[-1].lower()
-        if tid(w) not in ids and w2 not in ids and w2 not in raw.replace(" ", ""):
-            return False
+        want_toks = [rest]
+    want: set[str] = set()
+    for w in want_toks:
+        want |= canon_truth(w)
+    if canon_terms(rule.get(KEY[t], [])) != want:
+        return False
     if t == "B":
-        d = norm(rest.partition("@")[2])
-        got = norm(" ".join(str(x) for x in rule.get("allowed_in", [])))
-        if d not in got:
+        got = [norm_path(x) for x in rule.get("allowed_in", [])]
+        if got != [norm_path(rest.partition("@")[2])]:
             return False
     return True
 
@@ -283,6 +324,13 @@ def evaluate(tmp: str | None = None, only: tuple[int, int] | None = None, log=No
     pos = D.POS if only is None else D.POS[only[0] : only[1]]
     for n, (fam, truth, text, tag) in enumerate(pos, start=1 if only is None else only[0] + 1):
         row = {"i": n, "kind": "pos", "fam": fam, "truth": truth, "tag": tag, "text": text}
+        try:
+            seed(truth, True)
+        except Unconstructible:
+            row["tag"] = "nosibling"
+            row.update(viol=[], clean=[])
+            out.append(row)
+            continue
         for label, violating in (("viol", True), ("clean", False)):
             files = seed(truth, violating)
             files[f"docs/adr/{n:04d}-record.md"] = adr_text(n, text)
@@ -302,21 +350,24 @@ def evaluate(tmp: str | None = None, only: tuple[int, int] | None = None, log=No
         out.append(row)
         if log:
             log(n)
-    # negatives: one shared repo where every technology is present everywhere
+    # negatives: run against several fixtures. "all" has every technology everywhere (bogus forbid /
+    # only / boundary claims -> VIOLATED). "firstN"/"secondN" keep exactly one member per category and
+    # OMIT the rest (a bogus require of an omitted technology -> VIOLATED).
     if only is None:
-        files = all_mods_repo()
+        by: dict = defaultdict(list)
         meta = {}
+        docs = {}
         for j, (bucket, text) in enumerate(D.NEG, start=1):
             sec = {"history": "context", "example": "context", "consequence": "consequences"}.get(
                 bucket, "decision"
             )
             p = f"docs/adr/{j:04d}-neg.md"
-            files[p] = adr_text(1000 + j, text, sec)
+            docs[p] = adr_text(1000 + j, text, sec)
             meta[p] = (j, bucket, text)
-        repo = mkrepo(root, "neg", files)
-        by: dict = defaultdict(list)
-        for path, c, v in pipeline(repo):
-            by[path].append((c, v))
+        for name, files in neg_fixtures().items():
+            repo = mkrepo(root, "neg_" + name, {**files, **docs})
+            for path, c, v in pipeline(repo):
+                by[path].append((name, c, v))
         for p, (j, bucket, text) in meta.items():
             out.append(
                 {
@@ -332,9 +383,10 @@ def evaluate(tmp: str | None = None, only: tuple[int, int] | None = None, log=No
                             "rule": c.rule,
                             "status": v.status,
                             "match": False,
+                            "fixture": name,
                             "why": (getattr(v, "rationale", "") or "")[:300],
                         }
-                        for c, v in by.get(p, [])
+                        for name, c, v in by.get(p, [])
                     ],
                     "clean": [],
                 }
@@ -349,7 +401,11 @@ def pct(a, b):
 def summarise(res: dict, skip_tags=(), skip_fams=()) -> dict:
     fam = defaultdict(lambda: defaultdict(int))
     sev1 = []
+    excluded = 0
     for r in res["rows"]:
+        if r["tag"] == "nosibling":
+            excluded += 1
+            continue
         if r["tag"] in skip_tags or r["fam"] in skip_fams:
             continue
         f = fam[r["fam"] if r["kind"] == "pos" else "neg:" + r["fam"]]
@@ -389,7 +445,12 @@ def summarise(res: dict, skip_tags=(), skip_fams=()) -> dict:
     for _k, f in fam.items():
         for kk, v in f.items():
             tot[kk] += v
-    return {"fam": {k: dict(v) for k, v in fam.items()}, "tot": dict(tot), "sev1": sev1}
+    return {
+        "fam": {k: dict(v) for k, v in fam.items()},
+        "tot": dict(tot),
+        "sev1": sev1,
+        "excluded_nosibling": excluded,
+    }
 
 
 def ratios(t: dict) -> dict:
@@ -414,7 +475,7 @@ def report(res: dict) -> str:
         ),
     ):
         s = summarise(res, **kw)
-        lines.append(f"== {title}")
+        lines.append(f"== {title} (excluded as unconstructible: {s['excluded_nosibling']})")
         for k, f in sorted(s["fam"].items()):
             if k.startswith("neg:"):
                 lines.append(
