@@ -624,8 +624,10 @@ def _rx(*sources: str) -> tuple[re.Pattern[str], ...]:
 def _only(x: str | None, cat: str | None, *, default_cat: str | None = None) -> Built:
     if cat:  # "the only HTTP client going forward": a standing-rule filler, not the category
         cat = re.sub(r"\s+(?:going\s+forward|from\s+now\s+on|henceforth)$", "", cat, flags=_I)
-        # "the only ORM adopted (by every team)": the participle is not part of the category
-        cat = re.sub(r"\s+(?:adopted|used|deployed|approved)$", "", cat, flags=_I)
+        # "the only datastore used by every service" (Codex): "used / adopted by every X" can
+        # mean "the one every X uses" (others allowed), not exclusivity -- no claim
+        if re.search(r"\s(?:adopted|used|deployed|approved|shared|run)$", cat, _I):
+            return None
     raw, cat = clean_term(x), clean_term(cat) or default_cat
     if not raw or not cat:
         return None
@@ -2076,7 +2078,17 @@ _ANAPHOR_RX = re.compile(r"\b(?:this|that|it|the\s+(?:decision|rule|ban|ADR))\b"
 def _retracted(next_sentence: str, matches: list[Match]) -> list[Match]:
     """The matches a following sentence retracts: all of them for an anaphor ("This was
     reversed"), else only those whose terms it names (Codex round 8)."""
-    if not _RETRACT_RX.search(next_sentence):
+    hits = [
+        r
+        for r in _RETRACT_RX.finditer(next_sentence)
+        # "has not been reversed", "was never overturned": a negated retraction (Codex)
+        if not re.search(
+            r"\b(?:not|never|no)\b(?:\s+\S+){0,2}\s*$|n't(?:\s+\S+){0,2}\s*$",
+            next_sentence[max(0, r.start() - 40) : r.start()],
+            _I,
+        )
+    ]
+    if not hits:
         return []
     if _ANAPHOR_RX.search(next_sentence):
         return list(matches)
@@ -2389,8 +2401,7 @@ _FILLER_PHRASES = re.compile(
     r"|throughout\s+the\s+(?:whole\s+|entire\s+)?(?:company|organi[sz]ation|org)"
     # L-031 V2: universal phrases about the product as a whole
     r"|for\s+the\s+(?:whole|entire)\s+(?:platform|system|codebase|company|organi[sz]ation|product|stack)"
-    r"|in\s+(?:the|our|this)\s+(?:stack|product|platform)|in\s+use"
-    r"|(?:adopted|used)\s+by\s+(?:every|all|each|any)\s+[\w-]+)\b",
+    r"|in\s+(?:the|our|this)\s+(?:stack|product|platform)|in\s+use)\b",
     _I,
 )
 # From here to the end of the gap is rationale or ADR boilerplate, not a qualifier.

@@ -511,6 +511,13 @@ SWEEP = [
      {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "call"},
      _tech_in("adapters", "app")),
     (None, "We vetoed the proposal that PostgreSQL is the only datastore.", None, None, None, None),
+    # Codex (3302d9a): "the only C used / adopted by every X" may mean "the C every X uses";
+    # not an exclusivity claim -- no claim
+    (None, "PostgreSQL is the only datastore used by every service.", None, None, None, None),
+    (None, "PostgreSQL is the only datastore adopted by each team.", None, None, None, None),
+    (None, "PostgreSQL is the only datastore used by all services.", None, None, None, None),
+    (None, "PostgreSQL is the only datastore used by every module.", None, None, None, None),
+    (None, "The only datastore used by every service is PostgreSQL.", None, None, None, None),
     # Codex round 8: the nominal head's action; "both" in a location list is the union
     ("forbid-absent", "There shall be no imports of boto3.", "forbid", "codebase",
      {"forbid": ["boto3"], "action": "import"},
@@ -755,6 +762,11 @@ def _para_claims(body: str):
         ("We must not import boto3. Since then, boto3 has been allowed again.", False),
         ("We must not import boto3. We now use boto3 in adapters/.", False),
         ("We must not import boto3. That decision was superseded.", False),
+        # a negated retraction retracts nothing (Codex, 3302d9a)
+        ("We must not import boto3. This ban has not been reversed.", True),
+        ("We must not import boto3. It was never overturned.", True),
+        ("We must not import boto3. This ban still stands and was not superseded.", True),
+        ("We must not import boto3. It hasn't been reversed.", True),
         # only the retracted claim goes (Codex round 8)
         (
             "We must not import boto3 and we must not use Redis. "
