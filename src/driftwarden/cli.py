@@ -563,15 +563,18 @@ def _default_repo(report: Report) -> Path | None:
     return root
 
 
-def reverify_timeline(report: Report, repo: Path) -> Report:
+def reverify_timeline(report: Report, repo: Path, config: Path | None = None) -> Report:
     """``report`` with every VERIFIED timeline entry re-checked by G4 against ``repo``
-    (``verify_first_violation``, the scan-time verifier). An entry that fails becomes
-    UNKNOWN / MISMATCH, and ``regate`` then lists it under Could not verify."""
+    (``verify_first_violation``, the scan-time verifier) under ``config`` (the scan's
+    config file; default: the repository's own config, as ``scan`` without --config). An
+    entry that fails becomes UNKNOWN / MISMATCH, and ``regate`` then lists it under Could
+    not verify. A config other than the scan's can only demote an entry, never confirm
+    a forged one."""
     from driftwarden.grounding.verify import verify_first_violation
     from driftwarden.timeline.bisect import apply_grounding
 
     root = git.repo_root(repo)
-    cfg = load_config(root, None)
+    cfg = load_config(root, config)  # the scan's config when given (--config)
     claims = {c.claim.id: c.claim for c in report.claims}
     out = []
     for e in report.timeline:
@@ -609,7 +612,15 @@ def report_cmd(
         False,
         "--reverify",
         help="Re-run the G4 verifier on every VERIFIED drift-timeline entry against the git "
-        "repository given by --repo (catches a forgery of the entry and its G4 rows).",
+        "repository given by --repo (catches a forgery of the entry and its G4 rows). Give it "
+        "the scan's config with --config: the report does not record the scan's exclusions, "
+        "so by default the repository's own config (or the defaults) is used, and a "
+        "different exclusion set can demote an authentic entry (never confirm a false one).",
+    ),
+    config: Path | None = typer.Option(
+        None,
+        "--config",
+        help="Config file for --reverify: the one the scan used (as scan --config).",
     ),
 ) -> None:
     """Re-render report files from a saved Report JSON, without rescanning.
@@ -653,7 +664,7 @@ def report_cmd(
             err.print("[red]error:[/red] --reverify needs --repo PATH (a git repository)")
             raise typer.Exit(2)
         try:
-            report = reverify_timeline(report, repo)
+            report = reverify_timeline(report, repo, config)
         except (git.GitError, ConfigError) as exc:
             err.print(f"[red]error:[/red] --reverify: {safe(str(exc))}")
             raise typer.Exit(2) from exc

@@ -644,3 +644,42 @@ def test_ansi_sequences_are_removed_from_subjects():
     out = sanitise_subject("add \x1b[31mred\x1b[0m \x1b]8;;http://e\x07link\x1b]8;;\x07 \x9b1mX")
     assert "[31m" not in out and "[0m" not in out and "8;;" not in out and "\x1b" not in out
     assert "red" in out and "link" in out
+
+
+def test_reverify_uses_the_scans_config(tmp_path):
+    """Codex P2: --reverify must judge with the scan's config. A dir the scan excluded
+    (legacy/, with an older forbidden dependency) must not demote an authentic entry when
+    the scan's config is passed; without it the repository's own config (here: defaults)
+    is used, which may demote it (fail closed: never confirms a false entry)."""
+    from driftwarden.config import load_config
+
+    repo, shas = history(tmp_path, 2, set())
+    steps = [("legacy/requirements.txt", MONGO), ("app/n.py", "N = 9\n")]
+    steps += [("requirements.txt", MONGO), ("app/n.py", "N = 10\n")]
+    for n, (rel, text) in enumerate(steps, 2):  # legacy mongo at 2, real violation at 4
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text, encoding="utf-8")
+        _git(repo, "add", "-A", n=n)
+        _git(repo, "commit", "-q", "-m", f"step {n}", n=n)
+        shas.append(_git(repo, "rev-parse", "HEAD").strip())
+    cfg_file = tmp_path / "scan.toml"
+    cfg_file.write_text('exclude = ["legacy/**"]\n', encoding="utf-8")
+    ledger = Ledger(tmp_path / "out")
+    report = run_scan(repo, config=load_config(repo, cfg_file), mode="offline", ledger=ledger)
+    (e,) = report.timeline
+    assert e.grounding == "VERIFIED" and e.first_violating_commit == shas[4], e.reasons
+    p = tmp_path / "r.json"
+    p.write_text(render_json(report), encoding="utf-8")
+
+    def reverify(*extra):
+        out = tmp_path / f"o{len(extra)}"
+        args = ["report", str(p), "--format", "json", "--out", str(out)]
+        res = runner.invoke(app, [*args, "--repo", str(repo), "--reverify", *extra])
+        assert res.exit_code == 0, res.output
+        return Report.model_validate_json((out / "driftwarden.json").read_text()).timeline[0]
+
+    assert reverify("--config", str(cfg_file)).grounding == "VERIFIED"
+    # default config: legacy/ is judged too, so this entry no longer re-verifies (demoted)
+    default = reverify()
+    print("default-config reverify:", default.grounding)
+    assert default.grounding == "MISMATCH" and default.first_violating_commit is None
