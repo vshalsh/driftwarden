@@ -500,10 +500,23 @@ SWEEP = [
      "boto3", {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "import"},
      _tech_in("adapters", extra=_CLEAN)),
     (None, "Services outside adapters/ must not import boto3.", None, None, None, None),
+    # Codex round 5: the restricted verb is carried by every verb-bearing boundary form
+    ("boundary-not-outside", "We must not connect to boto3 outside adapters/.", "boundary",
+     "boto3", {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "connect to"},
+     _tech_in("adapters", "app")),  # only connections restricted: an import is no proof
+    ("boundary-not-outside", "boto3 must not be called outside adapters/.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "call"},
+     _tech_in("adapters", "app")),
+    ("boundary-no-outside", "No boto3 calls outside adapters/.", "boundary", "boto3",
+     {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "call"},
+     _tech_in("adapters", "app")),
+    (None, "We vetoed the proposal that PostgreSQL is the only datastore.", None, None, None, None),
+    (None, "We had decided not to use boto3, but now we use boto3.", None, None, None, None),
     ("boundary-no-outside", "No boto3 outside adapters/.", "boundary", "boto3",
      {"target": ["boto3"], "allowed_in": ["adapters/"]}, _tech_in("adapters", extra=_CLEAN)),
     ("boundary-not-outside", "Handlers must not import boto3 outside adapters/.", "boundary",
-     "boto3", {"target": ["boto3"], "allowed_in": ["adapters/"], "actor": ["Handlers"]},
+     "boto3", {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "import",
+               "actor": ["Handlers"]},
      _tech_in("adapters", extra=_CLEAN)),
     ("boundary-restricted-to", "boto3 imports are restricted to adapters/.", "boundary", "boto3",
      {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "import"},
@@ -624,3 +637,62 @@ def test_sweep_judge_never_violated_on_a_repo_that_keeps_the_rule(make_repo, sen
     assert claims
     for v in judge_claims(repo, claims, mode="offline"):
         assert v.status != "VIOLATED", (sentence, v.rationale)
+
+
+# ------------------------------------------------------------------ Codex round 5: global guards
+#
+# A proposition that is discussed (not decided), a past-perfect decision, and a reversal in
+# the same sentence or the next sentence of the paragraph yield NO claim from ANY pattern:
+# templates x every positive sweep sentence (every pattern id and its verb forms).
+
+_POSITIVE = [r[1] for r in SWEEP if r[0]]
+
+
+def _embed(s: str) -> str:
+    body = s.rstrip(".")
+    return body[0].lower() + body[1:]
+
+
+_GUARD_TEMPLATES = [
+    "We vetoed the proposal that {e}.",
+    "We rejected the idea that {e}.",
+    "The team turned down the suggestion that {e}.",
+    "We ruled out the option that {e}.",
+    "It is unclear whether {e}.",
+    "We had decided that {e}.",
+    "{s}, but now that has been reversed.",
+    "{s}; since then we have revisited it.",
+    "{s}; however, we now do otherwise.",
+]
+
+
+@pytest.mark.parametrize("template", _GUARD_TEMPLATES)
+@pytest.mark.parametrize("sentence", _POSITIVE)
+def test_global_guard_proposition_history_reversal_yields_no_claim(template, sentence):
+    text = template.format(e=_embed(sentence), s=sentence.rstrip("."))
+    assert match_sentence(text) == [], text
+
+
+@pytest.mark.parametrize("sentence", _POSITIVE)
+@pytest.mark.parametrize(
+    "follow", ["Since then, this has been reversed.", "This was later overturned."]
+)
+def test_global_guard_reversal_in_the_next_sentence_of_the_paragraph(sentence, follow):
+    from driftwarden.claims.rules import extract_rule_claims
+    from driftwarden.models import Decision, Provenance
+
+    body = f"{sentence} {follow}"
+    d = Decision(
+        id="ADR-0001",
+        title="x",
+        status="accepted",
+        format="nygard",
+        decision_text=body,
+        source=Provenance(
+            path="docs/adr/0001-x.md", line_start=1, line_end=1, commit="0" * 40, quote=body
+        ),
+    )
+    assert extract_rule_claims(d).claims == [], body
+    # a blank line ends the paragraph: the next paragraph does not reverse the rule
+    d2 = d.model_copy(update={"decision_text": f"{sentence}\n\n{follow}"})
+    assert extract_rule_claims(d2).claims, sentence

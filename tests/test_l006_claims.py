@@ -1081,20 +1081,31 @@ def test_allowed_alternatives_are_not_cut_short(sentence):
             [
                 (
                     "boundary",
-                    {"target": ["boto3"], "allowed_in": ["adapters/"], "actor": ["Services"]},
+                    # L-031 (Codex round 5): the restricted verb is carried as the action
+                    {
+                        "target": ["boto3"],
+                        "allowed_in": ["adapters/"],
+                        "action": "import",
+                        "actor": ["Services"],
+                    },
                 )
             ],
         ),
         (
             "Never use boto3 outside of `adapters/`.",
-            [("boundary", {"target": ["boto3"], "allowed_in": ["adapters/"]})],
+            [("boundary", {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "use"})],
         ),
         (
             "No module may import boto3 outside adapters/.",
             [
                 (
                     "boundary",
-                    {"target": ["boto3"], "allowed_in": ["adapters/"], "actor": ["module"]},
+                    {
+                        "target": ["boto3"],
+                        "allowed_in": ["adapters/"],
+                        "action": "import",
+                        "actor": ["module"],
+                    },
                 )
             ],
         ),
@@ -1369,6 +1380,7 @@ def test_negative_boundary_keeps_the_no_actor():
     assert m.rule == {
         "target": ["boto3"],
         "allowed_in": ["adapters/"],
+        "action": "import",
         "actor": ["request handler"],
     }
 

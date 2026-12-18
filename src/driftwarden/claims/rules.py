@@ -703,7 +703,14 @@ def _b_no_outside(g: dict) -> Built:
         # "No code outside storage/ was reviewed", "No module outside infra/ can import X":
         # the location list runs into a verb, so the sentence is not "No Y outside Z"
         return None
-    return y.lower(), {"target": [y], "allowed_in": z}
+    rule: dict[str, Any] = {"target": [y], "allowed_in": z}
+    # the restricted action is carried (Codex round 5): "must not connect to Redis outside
+    # Z" restricts connections, which an import elsewhere does not prove
+    verb = g.get("v") or g.get("pv")
+    action = _base_verb(verb) if verb else _nominal_action(g.get("noun"))
+    if action:
+        rule["action"] = action
+    return y.lower(), rule
 
 
 # L-031: a container noun of the codebase ("No code / module / file outside Z may import
@@ -1178,7 +1185,7 @@ RULES: tuple[RulePattern, ...] = (
         '"No Y outside Z/": Y is allowed only inside Z.',
         _rx(
             rf"\bno\s+{_term('y')}\s+(?:(?:is|are)\s+(?:allowed|permitted|used)\s+|"
-            rf"may\s+be\s+used\s+|(?:imports?|usages?|uses|calls?|access)\s+)?"
+            rf"may\s+be\s+used\s+|(?P<noun>imports?|usages?|uses|calls?|access)\s+)?"
             rf"outside\s+(?:of\s+)?{_list('z')}{_LSTOP}"
         ),
         _b_no_outside,
@@ -1195,12 +1202,12 @@ RULES: tuple[RulePattern, ...] = (
         '"Y must not be used/imported outside Z".',
         _rx(
             rf"{_subj('y')}\s+(?:must|shall|may|should|can)\s*(?:not|never|n't)\s+be\s+"
-            rf"(?:{_PASSIVE})\s+outside\s+(?:of\s+)?{_list('z')}{_LSTOP}",
+            rf"(?P<pv>{_PASSIVE})\s+outside\s+(?:of\s+)?{_list('z')}{_LSTOP}",
             # active voice: "(A) must not import Y outside Z", "Never use Y outside Z"
             rf"(?:{_subj('who')}\s+)?"
             rf"(?:(?:{_NEG_MODAL})|\bnever|\bno\s+{_term('anyone')}\s+(?:may|shall|can|must|"
             rf"should|is allowed to|are allowed to))\s+(?:(?P<manner>{_MANNER_WORDS})\s+)?"
-            rf"(?:{_VERBS})\s+"
+            rf"(?P<v>{_VERBS})\s+"
             rf"{_term('y')}\s+outside\s+(?:of\s+)?{_list('z')}{_LSTOP}",
         ),
         _b_not_outside,
@@ -2040,6 +2047,13 @@ class Match:
 # Sentences that report, hedge, condition or time-box a statement instead of deciding
 # it. They yield no claim at all (precision first: a missed rule costs recall, an
 # invented or inverted one costs a false VIOLATED).
+# A reversal of an earlier decision (Codex round 5): the ban next to it is history.
+_REVERSAL = (
+    r"\bbut\s+now\b|\bsince\s+then\b|\b(?:has|have|had)\s+since\b|\breversed\b|\brevisited\b|"
+    r"\bhowever,?\s+we\s+now\b|\bwe\s+have\s+now\b|\blater\b|\bthis\s+was\s+overturned\b|"
+    r"\boverturned\b|\bsuperseded\b"
+)
+_REVERSAL_RX = re.compile(_REVERSAL, _I)
 _NOT_A_DECISION = re.compile(
     # labels of drafts, proposals and alternatives
     r"^(?:rejected|dropped|discarded|abandoned|withdrawn|superseded|deprecated|"
@@ -2079,7 +2093,16 @@ _NOT_A_DECISION = re.compile(
     # latency matters, ..."
     r"|\b(?:when|whenever|wherever|as long as|so long as|as soon as|"
     r"in the event (?:of|that)|on condition that)\b"
-    r"|^where\b",
+    r"|^where\b"
+    # L-031 (Codex round 5): a proposition is discussed, not decided -- "We vetoed the
+    # proposal that X is the only datastore", "We rejected the idea that ..."
+    r"|\b(?:the|a|an|this|that|any|our|their)\s+(?:proposal|idea|suggestion|option|notion|claim|"
+    r"assumption|premise|argument|view|position|plan)\s+(?:that|to)\b"
+    r"|\b(?:vetoed|rejected|ruled\s+out|turned\s+down|dismissed|refused)\s+(?:\w+\s+){0,3}?that\b"
+    # history: a past-perfect decision, or a reversal in the same sentence
+    r"|\bhad\s+(?:\w+\s+)?(?:decided|agreed|chosen|banned|forbidden|ruled|opted|resolved|"
+    r"rejected|prohibited|vetoed|elected)\b"
+    rf"|{_REVERSAL}",
     _I,
 )
 
@@ -2925,11 +2948,18 @@ def extract_rule_claims(decision: Decision, text: str | None = None) -> RuleResu
     body_lines = body.split("\n")
     n = 0
     masked = mask_comments(body)  # same positions; comments never reach the patterns
-    for s, e in sentence_spans(body):
+    spans = sentence_spans(body)
+    for k, (s, e) in enumerate(spans):
         raw = body[s:e]  # quoted as written (G1); matched without its comments
         matches = match_sentence(masked[s:e])
         if not matches:
             continue
+        if k + 1 < len(spans):
+            ns, ne = spans[k + 1]
+            if "\n\n" not in body[e:ns] and _REVERSAL_RX.search(masked[ns:ne]):
+                # "We decided not to use Redis. Since then, we use Redis.": the next
+                # sentence of the paragraph reverses it -- history, no claim (Codex round 5)
+                continue
         first = body.count("\n", 0, s)
         last = body.count("\n", 0, e)
         prov = Provenance(
