@@ -660,31 +660,31 @@ def test_oracle_and_inverse_predictions_on_real_truth(corpus):
 # --------------------------------------------------------------------------- runner / adapter
 
 
-def test_predict_stub_raises_until_l028():
-    with pytest.raises(NotImplementedError, match="needs L-028 run_scan"):
-        bench_run.predict("/nonexistent")
-    assert bench_run.main(["--out", "/nonexistent-never-written"]) == 2
-
-
 def test_report_to_predictions_mapping():
+    """The Report JSON shape (``Report.model_dump(mode="json")``): per-claim verdicts under
+    ``claims[].verdict``; a Could-not-verify verdict is never a VIOLATED finding."""
+
+    def claim(cid, status, grounding="VERIFIED", evidence=(), judged=True):
+        return {
+            "claim": {"id": cid, "decision_id": cid.rsplit(".", 1)[0]},
+            "judged": judged,
+            "verdict": {"status": status, "grounding": grounding, "evidence": list(evidence)},
+        }
+
     report = {
         "decisions": [
-            {"id": "ADR-0001", "status": "accepted"},
-            {"id": "ADR-0002", "status": "superseded"},
+            {"id": "ADR-0001", "status": "accepted", "judged": True},
+            {"id": "ADR-0002", "status": "superseded", "judged": False},
+            {"id": "ADR-0003", "status": "accepted", "judged": True},
         ],
-        "verdicts": [
-            {
-                "claim_id": "ADR-0001.c1",
-                "status": "HOLDING",
-                "grounding": "VERIFIED",
-                "evidence": [],
-            },
-            {
-                "claim_id": "ADR-0001.c2",
-                "status": "VIOLATED",
-                "grounding": "VERIFIED",
-                "evidence": [{"ref": {"path": "a.py", "line_start": 3, "line_end": 4}}],
-            },
+        "claims": [
+            claim("ADR-0001.c1", "HOLDING"),
+            claim(
+                "ADR-0001.c2",
+                "VIOLATED",
+                evidence=[{"ref": {"path": "a.py", "line_start": 3, "line_end": 4}}],
+            ),
+            claim("ADR-0003.c1", "UNKNOWN", grounding="MISMATCH"),
         ],
         "undocumented": [
             {
@@ -704,19 +704,22 @@ def test_report_to_predictions_mapping():
         "evidence": [],
         "grounding": "VERIFIED",
     } in preds
+    assert sum(1 for p in preds if p.get("decision_id") == "ADR-0001") == 2
     truth = {
         "demo": {
             "records": [
                 _claim("demo", "ADR-0001", "VIOLATED"),
                 _ev("demo", "ADR-0001", "violation", "a.py", 4),
                 _claim("demo", "ADR-0002", "SKIPPED"),
+                _claim("demo", "ADR-0003", "VIOLATED"),
                 _ud("demo", "redis", "positive"),
             ]
         }
     }
     res = S.score(truth, preds)
     assert res["violated"]["overall"]["tp"] == 1 and res["localisation"]["accuracy"] == 1.0
-    assert res["errors"] == []
+    assert res["violated"]["overall"]["fn"] == 1  # Could not verify: not a VIOLATED finding
+    assert res["violated"]["overall"]["fp"] == 0
     assert res["undocumented"]["recall"] == 0.0  # MISMATCH grounding: could not verify
 
 

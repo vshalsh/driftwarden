@@ -5,26 +5,72 @@ fixture repositories, so the labels cannot drift from the files.
 
 ```bash
 python -m bench.build_corpus /tmp/dw-corpus          # build 8 git repos, rewrite bench/truth/*.json
-python -m bench.run                                  # build in a temp dir, run DriftWarden, score
-python -m bench.run --predictor library              # interim: offline library modules, no L-028
+python -m bench.run --predictor pipeline             # build in a temp dir, run_scan offline, score
+python -m bench.run --predictor pipeline --repo datahub   # one repo (repeatable)
+python -m bench.run --predictor library              # the rule library alone (calibration aid)
 python -m bench.score predictions.json --ledger-dir logs/   # score any prediction file
 python -m pytest tests/test_l015_bench.py -q         # corpus, truth and scorer tests
+python -m pytest tests/test_l036_bench_pipeline.py -q   # pipeline predictor on the 2 smallest repos
 ```
 
-Results go to `bench/results/<name>.md` and `.json` (git-ignored). The JSON has no timestamps, so two
-runs on the same predictions give the same bytes.
+Results go to `bench/results/<name>.md` and `.json` (git-ignored); the pipeline predictor's default
+name is `<date>-pipeline`. The JSON and Markdown have no timestamps or timings, so two runs give the
+same bytes; wall-clock time per repo goes to `<name>.timing.json` and to stdout.
 
-## Status of the runner (L-028)
+## The pipeline predictor (L-036)
 
-`bench/run.py::predict(repo_path)` is a stub that raises `NotImplementedError("needs L-028
-run_scan")`. When L-028 lands, implement it as `run_scan(repo_path, mode="offline")` followed by
-`report_to_predictions(report.model_dump(mode="json"), repo_name)`. That function already maps the
-Report JSON fields the benchmark needs (listed in its docstring): `decisions[].{id,status}`,
-`verdicts[].{claim_id,status,grounding,evidence[].ref.{path,line_start,line_end}}` and
-`undocumented[].{technology,category,introducing_commits,grounding,evidence[].ref}`, including the
-could-not-verify records. `--predictor library` calls the existing building blocks
-(`scan_adrs`, `structure_scan`, `judge_claims`, `detect_undocumented`) directly. It is a
-calibration aid (and the basis of the canary test), not a substitute for the pipeline.
+`--predictor pipeline` (the default) runs the product: `driftwarden.pipeline.run_scan` in offline
+mode at each corpus repo's HEAD, with no provider, no network and no API key, exactly what
+`driftwarden scan --offline` does. `bench/run.py::report_to_predictions` maps the Report: one
+prediction per judged claim (`claims[].verdict.{status, grounding, evidence}`), `SKIPPED` for a
+decision the pipeline does not judge because of its status, and the verified `undocumented[]`
+findings. A claim counts as VIOLATED only when its verdict is VIOLATED **and** VERIFIED; a *Could
+not verify* verdict, UNKNOWN, HOLDING and DRIFTING are all "not VIOLATED". So S2 is measured on
+what a user sees.
+
+A pipeline run adds a `pipeline` section to the result:
+
+* **S3**: every *shown finding* (a VIOLATED or DRIFTING verdict not marked *Could not verify*, and
+  every undocumented finding) counts as VERIFIED only if its grounding is VERIFIED and every cited
+  location re-verifies in the benchmark itself (G2 `verify_source_quote`, plus G3
+  `verify_dependency` for a manifest entry). It also checks that every *Could not verify* verdict is
+  listed in the report's `could_not_verify`. S3 passes at 100 % with nothing dropped.
+* Claims by status per repo (with `COULD_NOT_VERIFY` as its own column), Could-not-verify items
+  per repo and by kind, ledger rows and pass rate.
+* **S4 inputs**: G2/G3 checks behind verdicts whose `origin` is `llm` only. An offline run has
+  none, so S4 is "not measured" here; it needs an llm-mode run.
+* `vs_library`: every decision whose merged status differs from `--predictor library`.
+
+`--predictor library` calls the building blocks (`scan_adrs`, `structure_scan`, `judge_claims`,
+`detect_undocumented`) directly. It remains a calibration aid and the basis of the canary test.
+
+### Latest pipeline result (2026-12-18, offline, 8 repos, 283 records)
+
+S2: VIOLATED precision **1.000** (26 TP, 0 FP), recall **0.839** (26 of 31; FAIL against 0.85).
+Recall over phrasings the offline rules support: 1.000 (26 of 26). Undocumented decisions: precision
+1.000, recall 1.000 (32 of 32). S3: **66 of 66** shown findings VERIFIED, 0 Could-not-verify verdicts
+dropped (PASS). S4: not measured offline (0 model citations). Whole run: about 8 s of scanning
+(0.7 to 1.2 s per repo) on 4 CPUs.
+
+| Repo | Decisions (judged) | HOLDING | DRIFTING | VIOLATED | UNKNOWN | COULD_NOT_VERIFY | Could-not-verify items | Shown findings (verified) | Ledger rows (pass rate) |
+|---|---|---|---|---|---|---|---|---|---|
+| cloudbase | 14 (10) | 2 | 1 | 4 | 3 | 0 | 0 | 9 (9) | 66 (1.000) |
+| datahub | 16 (11) | 5 | 2 | 3 | 1 | 0 | 0 | 8 (8) | 74 (1.000) |
+| fleetgate | 12 (7) | 3 | 1 | 3 | 0 | 0 | 0 | 8 (8) | 70 (1.000) |
+| gradlehub | 15 (9) | 3 | 1 | 5 | 0 | 0 | 0 | 10 (10) | 89 (1.000) |
+| ledgerboot | 15 (9) | 4 | 1 | 2 | 2 | 0 | 0 | 6 (6) | 71 (1.000) |
+| megamono | 14 (9) | 4 | 0 | 3 | 2 | 0 | 0 | 9 (9) | 88 (1.000) |
+| nodeapi | 16 (10) | 6 | 1 | 3 | 0 | 0 | 0 | 8 (8) | 85 (1.000) |
+| shopfront | 15 (8) | 4 | 1 | 3 | 0 | 0 | 0 | 8 (8) | 80 (1.000) |
+| **all** | | 31 | 8 | 26 | 8 | 0 | 0 | 66 (66) | |
+
+The pipeline and the library predictor give the same merged status for every decision, so the same
+precision and recall. The 5 missed VIOLATED decisions are all phrasings the offline rules do not
+decide (labelled `UNKNOWN_OR_SKIPPED`); the pipeline fails closed on them: 2 are judged UNKNOWN
+(cloudbase ADR-0012, megamono ADR-0005) and 3 yield no testable claim, so no prediction (fleetgate
+ADR-0009, nodeapi ADR-0009, shopfront ADR-0011). None is a wrong confident status. Reaching S2
+recall offline needs more rule phrasings (L-031) or an llm-mode run. No verdict failed the grounding
+gate on this corpus, so *Could not verify* does not cost any recall here.
 
 ## The corpus
 
