@@ -322,7 +322,7 @@ _R3_FORMS = (
             "talks to",
         )
     ]
-    + [f"None of the handlers {v} boto3." for v in ("use", "import", "depend on", "rely on")]
+    # "None of the handlers ..." forms disabled in Codex round 6 (documented limit)
 )
 
 
@@ -570,9 +570,11 @@ SWEEP = [
      _tech_in("adapters", extra=_CLEAN)),
     ("forbid-no-actor-may", "No service uses boto3.", "forbid", "service",
      {"forbid": ["boto3"], "action": "use"}, _tech_in("adapters", extra=_CLEAN)),
-    ("forbid-no-actor-may", "None of the handlers import boto3.", "forbid", "handlers",
-     {"forbid": ["boto3"], "action": "import", "actor": ["handlers"]},
-     _tech_in("adapters", extra=_CLEAN)),
+    # DISABLED (Codex round 6, termination rule): "none of ..." and "in our codebase"
+    # actor modifiers give no claim -- see test_r6_disabled_actor_modifiers_documented_limit
+    (None, "None of the handlers import boto3.", None, None, None, None),
+    (None, "None of our services ever use boto3.", None, None, None, None),
+    (None, "No service in our codebase uses boto3.", None, None, None, None),
     ("forbid-no-dependency", "Handlers carry no dependencies on boto3.", "forbid", "handlers",
      {"forbid": ["boto3"], "action": "depend on", "actor": ["Handlers"]},
      _tech_in("adapters", extra=_CLEAN)),
@@ -696,3 +698,54 @@ def test_global_guard_reversal_in_the_next_sentence_of_the_paragraph(sentence, f
     # a blank line ends the paragraph: the next paragraph does not reverse the rule
     d2 = d.model_copy(update={"decision_text": f"{sentence}\n\n{follow}"})
     assert extract_rule_claims(d2).claims, sentence
+
+
+# ------------------------------------------------------------------ Codex round 6
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="documented limit (Codex round 6, termination rule): the 'none of <actor>' and "
+    "'<actor> in our codebase' forms are disabled -- their generic-actor claim was judged "
+    "repo-wide (judge _is_acting does not read these modifiers)",
+)
+@pytest.mark.parametrize(
+    "text", ["None of our services ever use Redis.", "No service in our codebase uses Redis."]
+)
+def test_r6_disabled_actor_modifiers_documented_limit(text):
+    assert match_sentence(text)
+
+
+def _para_claims(body: str):
+    from driftwarden.claims.rules import extract_rule_claims
+    from driftwarden.models import Decision, Provenance
+
+    d = Decision(
+        id="ADR-0001",
+        title="x",
+        status="accepted",
+        format="nygard",
+        decision_text=body,
+        source=Provenance(
+            path="docs/adr/0001-x.md", line_start=1, line_end=1, commit="0" * 40, quote=body
+        ),
+    )
+    return extract_rule_claims(d).claims
+
+
+@pytest.mark.parametrize(
+    ("body", "kept"),
+    [
+        # not a retraction: the claim stays (Codex round 6)
+        ("We must not import boto3. We will evaluate Redis later.", True),
+        ("We must not import boto3. Since then, we now use Redis.", True),  # other technology
+        ("We must not import boto3. Later we may add a cache.", True),
+        # an explicit retraction that refers to the claim: dropped
+        ("We must not import boto3. This was later overturned.", False),
+        ("We must not import boto3. Since then, boto3 has been allowed again.", False),
+        ("We must not import boto3. We now use boto3 in adapters/.", False),
+        ("We must not import boto3. That decision was superseded.", False),
+    ],
+)
+def test_r6_next_sentence_retraction_needs_a_retraction_and_a_reference(body, kept):
+    assert bool(_para_claims(body)) is kept, body

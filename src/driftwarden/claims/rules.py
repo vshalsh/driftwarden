@@ -200,6 +200,11 @@ Known limits (recall gaps, documented rather than guessed at):
   production", "for this project"), a possessive owner ("The platform's ORM layer consists
   solely of X"), "X duties are handled by X and nothing else" and "For every service, X is
   the cache" (no "only") yield no claim.
+* Disabled under the L-031 termination rule (Codex round 6): "None of our services use X"
+  and "No service in our codebase uses X" yield no claim (their generic-actor claim was
+  judged repo-wide). A next sentence drops a claim only when it explicitly retracts
+  ("reversed", "overturned", "superseded", "no longer", "now use", "but now", "since then")
+  and refers to the claim (one of its terms or "this / that / it / the decision").
 * Remaining inverted / descriptive phrasings: "Services do not communicate via REST",
   "Every service is deployed on Kubernetes", "All HTTP traffic goes through the gateway"
   (no modal; a 'go through' boundary is UNKNOWN for the offline judge anyway).
@@ -1614,12 +1619,11 @@ RULES: tuple[RulePattern, ...] = (
             rf"are allowed to|is permitted to)\s+(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}",
             # present tense (L-031): "No service uses MongoDB", "No module imports boto3"
             rf"\b(?:no|not\s+a\s+single|not\s+one)\s+(?!(?:longer|one|more|matter|doubt|other)\b)"
-            rf"(?P<pwho>{_CW}(?:\s+{_CW}){{0,3}}?){_IN_REPO}\s+(?:ever\s+)?"
+            rf"(?P<pwho>{_CW}(?:\s+{_CW}){{0,3}}?)\s+(?:ever\s+)?"
             rf"(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}",
-            # L-031 round 3: "None of our services use X", "None of the modules import X"
-            rf"\bnone\s+of\s+(?:our|the|its|these|those|their)\s+"
-            rf"(?P<pwho>{_CW}(?:\s+{_CW}){{0,3}}?){_IN_REPO}\s+(?:ever\s+)?"
-            rf"(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}",
+            # DISABLED (Codex round 6, termination rule): "None of our services use X" and
+            # "No service in our codebase uses X" gave a generic-actor claim the judge's
+            # _is_acting does not recognise (repo-wide false VIOLATED); documented limit
             # "Nobody / Nothing (here / in the codebase) uses X": the whole codebase
             rf"^(?P<anyone>nobody|nothing|no\s+one)(?:\s+(?:here|else){_IN_REPO_ALT})?{_IN_REPO}\s+"
             rf"(?:ever\s+)?(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}",
@@ -1630,7 +1634,6 @@ RULES: tuple[RulePattern, ...] = (
             "without a new ADR that supersedes this one.",
             "No module may import boto3 directly.",
             "No service uses MongoDB.",
-            "None of our services use Kafka.",
             "Nothing in the codebase depends on Django.",
         ),
         non_examples=(
@@ -2050,10 +2053,33 @@ class Match:
 # A reversal of an earlier decision (Codex round 5): the ban next to it is history.
 _REVERSAL = (
     r"\bbut\s+now\b|\bsince\s+then\b|\b(?:has|have|had)\s+since\b|\breversed\b|\brevisited\b|"
-    r"\bhowever,?\s+we\s+now\b|\bwe\s+have\s+now\b|\blater\b|\bthis\s+was\s+overturned\b|"
-    r"\boverturned\b|\bsuperseded\b"
+    r"\bhowever,?\s+we\s+now\b|\bwe\s+have\s+now\b|\boverturned\b|\bsuperseded\b"
 )
-_REVERSAL_RX = re.compile(_REVERSAL, _I)
+# The next sentence of the paragraph drops a claim only when it explicitly retracts
+# (Codex round 6: "We will evaluate Redis later." retracts nothing) and refers to the
+# claim -- by one of its terms or by an anaphor ("this", "that", "it", "the decision").
+_RETRACT_RX = re.compile(
+    r"\breversed\b|\boverturned\b|\bsuperseded\b|\bno\s+longer\b|\bnow\s+uses?\b|"
+    r"\bbut\s+now\b|\bsince\s+then\b",
+    _I,
+)
+_ANAPHOR_RX = re.compile(r"\b(?:this|that|it|the\s+(?:decision|rule|ban|ADR))\b", _I)
+
+
+def _retracts(next_sentence: str, matches: list[Match]) -> bool:
+    if not _RETRACT_RX.search(next_sentence):
+        return False
+    if _ANAPHOR_RX.search(next_sentence):
+        return True
+    low = next_sentence.lower()
+    for m in matches:
+        for k in ("forbid", "only", "target", "require"):
+            for t in m.rule.get(k) or []:
+                if isinstance(t, str) and t.lower() in low:
+                    return True
+    return False
+
+
 _NOT_A_DECISION = re.compile(
     # labels of drafts, proposals and alternatives
     r"^(?:rejected|dropped|discarded|abandoned|withdrawn|superseded|deprecated|"
@@ -2956,7 +2982,7 @@ def extract_rule_claims(decision: Decision, text: str | None = None) -> RuleResu
             continue
         if k + 1 < len(spans):
             ns, ne = spans[k + 1]
-            if "\n\n" not in body[e:ns] and _REVERSAL_RX.search(masked[ns:ne]):
+            if "\n\n" not in body[e:ns] and _retracts(masked[ns:ne], matches):
                 # "We decided not to use Redis. Since then, we use Redis.": the next
                 # sentence of the paragraph reverses it -- history, no claim (Codex round 5)
                 continue

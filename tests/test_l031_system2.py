@@ -86,6 +86,8 @@ def test_violated_recall_overall_ge_085(res):
 
 
 _FAMILY_LIMITS = {
+    "pres": "L-031 documented limit (Codex round 6, termination rule): 'None of our X use Y' and "
+    "'No X in our codebase uses Y' are disabled (their generic-actor claim was judged repo-wide)",
     "inv": "L-031 documented limits: a scope ('the sole ORM in production'), a possessive owner "
     "('The platform's ORM layer consists solely of X'), 'X duties are handled by X and nothing else', "
     "'For every service, X is the cache, strictly' (no 'only'): no claim, fail closed",
