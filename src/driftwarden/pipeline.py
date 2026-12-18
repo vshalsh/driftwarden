@@ -22,7 +22,17 @@
 6. Optionally draft ADRs for the verified records (``undocumented.draft.draft_adr``
    with ``write=False``: drafts are returned, never written into the repository;
    always the deterministic template, the LLM polish is not used here).
-7. Assemble the Report.
+7. Drift timeline (L-034, ``timeline.build_timeline``): for every VERIFIED VIOLATED
+   claim, the commit where its current violation started (first-parent history of
+   the judged commit, offline judge, never an LLM). Every entry is re-checked by G4
+   (``verify_first_violation``) and its rows go to the ledger; an entry that fails G4
+   is UNKNOWN / MISMATCH and listed under *Could not verify* (check G4), never shown
+   as a fact. Search per Fable's L-011 decision: exhaustive for windows of at most
+   ``EXHAUSTIVE_MAX_COMMITS`` (300) commits; a longer history is searched over the
+   newest ``timeline_max_commits`` (default 500) commits, sampled and bisected, and
+   the report notes it. Needs a commit (skipped, noted, for WORKTREE); off with
+   ``timeline=False``.
+8. Assemble the Report.
 
 The repository is indexed once: the same Snapshot serves the judge and the
 detector. Every verifier result of every stage goes to ``ledger``, and the
@@ -99,6 +109,13 @@ from driftwarden.report.model import (
     Summary,
     UnverifiedItem,
     natural_key,
+)
+from driftwarden.report.view import undated_reason
+from driftwarden.timeline.bisect import (
+    DEFAULT_MAX_COMMITS,
+    EXHAUSTIVE_MAX_COMMITS,
+    TimelineEntry,
+    build_timeline,
 )
 from driftwarden.undocumented.detect import detect_undocumented
 from driftwarden.undocumented.draft import DraftADR, draft_adr
@@ -314,6 +331,32 @@ def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _timeline_notes(entries: list[TimelineEntry], max_commits: int) -> list[str]:
+    """Report notes for timeline searches that were not exhaustive or not complete (the
+    Fable decision: exhaustive up to EXHAUSTIVE_MAX_COMMITS commits, bounded beyond)."""
+    out: list[str] = []
+    for e in entries:
+        if e.grounding != "VERIFIED":
+            continue
+        if e.search == "sampled":
+            out.append(
+                f"{e.claim_id}: drift timeline sampled (window of {e.commits_in_window} "
+                f"commits > {EXHAUSTIVE_MAX_COMMITS}; {e.commits_judged} judged); the first "
+                "violating commit is a real transition but may not be the latest one"
+            )
+        if e.truncated_by == "max_commits":
+            out.append(
+                f"{e.claim_id}: drift timeline bounded to the newest {max_commits} "
+                "first-parent commits; older history was not searched"
+            )
+        elif e.truncated_by == "shallow":
+            out.append(
+                f"{e.claim_id}: drift timeline stops at a shallow-clone boundary; older "
+                "history is not available"
+            )
+    return out
+
+
 # --------------------------------------------------------------------------- run_scan
 
 
@@ -329,6 +372,8 @@ def run_scan(
     changed_paths: list[str] | None = None,
     adrs: AdrScan | None = None,
     runs: int = DEFAULT_RUNS,
+    timeline: bool = True,
+    timeline_max_commits: int = DEFAULT_MAX_COMMITS,
 ) -> Report:
     """Run the whole pipeline on ``repo`` at ``commit`` and return the Report.
 
@@ -336,7 +381,8 @@ def run_scan(
     non-offline provider; see ``claims.structure.resolve_mode``). ``llm`` needs a
     ``provider``. ``adrs`` is an ADR scan the caller already made (the CLI prints
     its warnings first); by default the ADRs are discovered here. ``runs`` is the
-    number of consistency runs per claim in llm mode.
+    number of consistency runs per claim in llm mode. ``timeline`` turns the drift
+    timeline (step 7) on or off; ``timeline_max_commits`` bounds its window.
 
     Raises git.GitError when ``repo`` is not a git repository or ``commit`` does
     not name a commit; ValueError for ``mode="llm"`` without a provider.
@@ -461,7 +507,33 @@ def run_scan(
             if not d.could_not_verify and d.path:
                 reserved.append(d.path)
 
-    # 7. Assemble.
+    # 7. Drift timeline (G4), for the VERIFIED VIOLATED claims only.
+    entries: list[TimelineEntry] = []
+    violated = [
+        cr.verdict
+        for cr in results
+        if cr.verdict is not None
+        and cr.verdict.status == "VIOLATED"
+        and cr.verdict.grounding == "VERIFIED"
+    ]
+    if not timeline:
+        if violated:
+            notes.append("drift timeline not computed (turned off)")
+    elif violated and snap.commit == WORKTREE:
+        notes.append("drift timeline skipped: it needs a commit")
+    elif violated:
+        entries = build_timeline(
+            root,
+            claims,
+            violated,
+            head=snap.commit,
+            config=config,
+            max_commits=timeline_max_commits,
+            ledger=ledger,
+        )
+        notes.extend(_timeline_notes(entries, timeline_max_commits))
+
+    # 8. Assemble.
     items: list[UnverifiedItem] = []
     for dec in decisions:
         gr = g1s[dec.id]
@@ -484,6 +556,25 @@ def run_scan(
         items.append(UnverifiedItem(kind="undocumented", id=rec.id, reasons=list(rec.reasons)))
     for d in failed_drafts:
         items.append(UnverifiedItem(kind="draft", id=d.record_id, reasons=list(d.reasons)))
+    by_claim = {c.id: c for c in claims}
+    for e in entries:
+        # Every VIOLATED claim gets a dated first violating commit shown as fact, or a
+        # Could not verify item: G4 MISMATCH (check G4), or VERIFIED but undated.
+        undated = undated_reason(e) if e.grounding == "VERIFIED" else None
+        if e.grounding == "VERIFIED" and undated is None:
+            continue
+        claim = by_claim.get(e.claim_id)
+        items.append(
+            UnverifiedItem(
+                kind="check",
+                id=f"{e.claim_id}/timeline",
+                check_id=None if undated else "G4",
+                reasons=[undated] if undated else list(e.reasons) or ["timeline not VERIFIED"],
+                decision_id=claim.decision_id if claim else None,
+                claim_id=e.claim_id,
+                provenance=claim.source if claim else None,
+            )
+        )
 
     # Catch-all (D1): a failed ledger row is "already reported" only when that exact row,
     # (check_id, subject, reason), is one of the verifier results behind an item above.
@@ -494,6 +585,7 @@ def run_scan(
                  for c in cr.verdict.checks]  # fmt: skip
     reported += [c for rec in undoc_cnv for c in rec.checks]
     reported += [c for d in failed_drafts for c in d.checks]
+    reported += [c for e in entries if e.grounding != "VERIFIED" for c in e.checks]
     seen: set[tuple] = {
         (g.check_id, g.subject or "", g.reason) for g in reported if g.status != "VERIFIED"
     }
@@ -576,7 +668,7 @@ def run_scan(
         could_not_verify=items,
         undocumented=found,
         drafts=sorted(drafts, key=lambda d: natural_key(d.record_id)),
-        timeline=[],
+        timeline=entries,
         grounding_summary=grounding_summary(rows),
         summary=Summary(
             decisions=len(decisions),

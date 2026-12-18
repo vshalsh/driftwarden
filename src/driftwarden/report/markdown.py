@@ -38,6 +38,7 @@ from driftwarden.report.model import Report, rule_text
 from driftwarden.report.view import (
     Finding,
     ReportView,
+    TimelineRow,
     Undocumented,
     Unverified,
     build_view,
@@ -46,6 +47,7 @@ from driftwarden.report.view import (
     short_sha,
     view_stats,
 )
+from driftwarden.timeline.bisect import EXHAUSTIVE_MAX_COMMITS
 
 PR_COMMENT_MARKER = "<!-- driftwarden-report -->"
 GITHUB_COMMENT_LIMIT = 65_536
@@ -330,6 +332,8 @@ def _finding(f: Finding, ctx: _Ctx) -> list[str]:
     ]
     if v.rationale:
         out.append(f"  - Why: {esc(v.rationale, limit=t)}")
+    if v.status == "VIOLATED" and (row := ctx.view.since(c.id)) is not None:
+        out.append(f"  - Since: {_since(row, t)}")
     if v.status == "UNKNOWN":
         reasons, more = _take(list(v.reasons), ctx.lim.reasons)
         out.extend(f"  - Reason: {esc(r, limit=t)}" for r in reasons)
@@ -535,8 +539,22 @@ def _grounding_section(ctx: _Ctx) -> list[str]:
     return out + [""]
 
 
+def _since(row: TimelineRow, limit: int) -> str:
+    """One timeline row as Markdown: the commit only when the row is a verified fact."""
+    if not row.known:
+        return esc(row.text, limit=limit)
+    out = f"first violated at commit {code(short_sha(row.commit))}"
+    if row.date:
+        out += f" ({esc(row.date)})"
+    if row.subject:
+        out += f": {esc(row.subject, limit=limit)}"
+    if row.root:
+        out += "; violated since the first commit"
+    return out
+
+
 def _timeline_section(ctx: _Ctx) -> list[str]:
-    tl = ctx.view.report.timeline
+    tl = ctx.view.timeline
     if not tl:
         return []
     out = [
@@ -547,16 +565,32 @@ def _timeline_section(ctx: _Ctx) -> list[str]:
     ]
     shown, more = _take(list(tl), ctx.lim.findings)
     for e in shown:
-        ok = e.grounding == "VERIFIED" and e.first_violating_commit
-        first = code(short_sha(e.first_violating_commit)) if ok else "first seen: unknown"
-        parent = code(short_sha(e.parent)) if ok and e.parent else ""
-        out.append(
-            f"| {esc(e.claim_id)} | {first} | {parent} | {esc(e.date or '') if ok else ''} | "
-            f"{esc(e.subject or '', limit=ctx.lim.text) if ok else ''} | "
-            f"{esc(e.grounding or 'n/a')} |"
-        )
+        if e.known:
+            first = code(short_sha(e.commit))
+            parent = code(short_sha(e.parent)) if e.parent else "root commit"
+            date = esc(e.date or "")
+            subject = esc(e.subject or "", limit=ctx.lim.text)
+            grounding = "VERIFIED (G4)"
+        else:
+            first = esc(e.text, limit=ctx.lim.text)
+            parent = date = subject = ""
+            grounding = "Could not verify"
+        out.append(f"| {esc(e.claim_id)} | {first} | {parent} | {date} | {subject} | {grounding} |")
     if more:
         out.append(f"| … and {more} more | | | | | |")
+    sampled = sum(1 for e in tl if e.known and e.search == "sampled")
+    out += [
+        "",
+        "The first violating commit is where the current violation started on the "
+        "first-parent history, re-checked by the G4 verifier. History of up to "
+        f"{EXHAUSTIVE_MAX_COMMITS} commits is searched exhaustively"
+        + (
+            f"; {sampled} longer histor{'y was' if sampled == 1 else 'ies were'} sampled "
+            "(bounded, see Notes)."
+            if sampled
+            else "."
+        ),
+    ]
     return out + [""]
 
 

@@ -9,6 +9,7 @@
   - Rule: `only(datastore) = [PostgreSQL]`
   - ADR: docs/adr/0001-postgresql-only.md\#L13 @ `c80cc5a`: PostgreSQL is the only datastore.
   - Why: other datastore mongodb used (e1, e2)
+  - Since: first violated at commit `c80cc5a` (2026-01-01): fixture; violated since the first commit
   - Evidence:
     - `requirements.txt:2` @ `c80cc5a` declares pymongo ==4.6.1: `pymongo==4.6.1`
     - `src/shop/legacy/catalog.py:3` @ `c80cc5a` imports pymongo: `from pymongo import MongoClient`
@@ -16,12 +17,14 @@
   - Rule: `boundary [cloud SDK] allowed_in [adapters/]`
   - ADR: docs/adr/0002-cloud-sdk-in-adapters.md\#L13 @ `c80cc5a`: No cloud SDK outside adapters/.
   - Why: aws-sdk imported outside the allowed paths (e1)
+  - Since: first violated at commit `c80cc5a` (2026-01-01): fixture; violated since the first commit
   - Evidence:
     - `src/shop/reports.py:5` @ `c80cc5a` imports boto3: `import boto3 # TODO: move behind the storage adapter`
 - **ADR-0005.c1** (ADR-0005: Message broker)
   - Rule: `require [RabbitMQ]`
   - ADR: docs/adr/0005-message-broker.md\#L13 @ `c80cc5a`: We will use RabbitMQ as the message broker.
   - Why: required technology not found; queue kafka used instead
+  - Since: first violated at commit `c80cc5a` (2026-01-01): fixture; violated since the first commit
   - Evidence:
     - `requirements.txt:6` @ `c80cc5a` declares kafka-python ==2.0.2: `kafka-python==2.0.2`
     - `src/shop/events.py:1` @ `c80cc5a` imports kafka: `from kafka import KafkaProducer`
@@ -101,10 +104,20 @@ Draft ADRs are left out of this compact view; see the full report.
 | G1 | 13 | 12 | 92.3% |
 | G2 | 51 | 49 | 96.1% |
 | G3 | 13 | 13 | 100.0% |
-| G4 | 0 | 0 | n/a |
+| G4 | 35 | 35 | 100.0% |
 | G5 | 29 | 29 | 100.0% |
 | G6 | 0 | 0 | n/a |
-| **All** | 106 | 103 | 97.2% |
+| **All** | 141 | 138 | 97.9% |
+
+### Drift timeline
+
+| Claim | First violating commit | Parent | Date | Subject | Grounding |
+|---|---|---|---|---|---|
+| ADR-0001.c1 | `c80cc5a` | root commit | 2026-01-01 | fixture | VERIFIED (G4) |
+| ADR-0002.c1 | `c80cc5a` | root commit | 2026-01-01 | fixture | VERIFIED (G4) |
+| ADR-0005.c1 | `c80cc5a` | root commit | 2026-01-01 | fixture | VERIFIED (G4) |
+
+The first violating commit is where the current violation started on the first-parent history, re-checked by the G4 verifier. History of up to 300 commits is searched exhaustively.
 
 ---
 

@@ -9,6 +9,9 @@ Grounding rules the model carries (see README "Grounding & traceability"):
 * ``could_not_verify`` lists every decision, claim, verdict, evidence item,
   undocumented record, draft and any other verifier row of this run that failed
   grounding, each with its reasons. Nothing is dropped silently.
+* ``timeline`` holds one entry per VERIFIED VIOLATED claim (``timeline.bisect.TimelineEntry``,
+  re-checked by G4). An entry whose grounding is not VERIFIED is *Could not verify* (it is
+  also in ``could_not_verify``); its commit is never shown as a fact.
 * ``grounding_summary`` is computed from the ledger rows this run wrote, not
   from counters kept on the side.
 
@@ -43,7 +46,6 @@ from driftwarden.models import (
     Claim,
     DependencyRef,
     GroundingResult,
-    GroundingStatus,
     Provenance,
     Status,
     UndocumentedDecision,
@@ -51,6 +53,7 @@ from driftwarden.models import (
     Verdict,
     VerdictStatus,
 )
+from driftwarden.timeline.bisect import TimelineEntry
 from driftwarden.undocumented.draft import DraftADR
 
 REPORT_SCHEMA_VERSION = 1
@@ -152,17 +155,6 @@ class UnverifiedItem(BaseModel):
     proposed_status: VerdictStatus | None = None
 
 
-class TimelineEntry(BaseModel):
-    """Reserved for L-011 (drift timeline, G4). Not produced yet."""
-
-    claim_id: str
-    first_violating_commit: str | None = None
-    parent: str | None = None
-    date: str | None = None
-    subject: str | None = None
-    grounding: GroundingStatus | None = None
-
-
 class CheckSummary(BaseModel):
     total: int = 0
     verified: int = 0
@@ -207,7 +199,9 @@ class Report(BaseModel):
         default_factory=list, description="VERIFIED ADR drafts (never written to the repo)."
     )
     timeline: list[TimelineEntry] = Field(
-        default_factory=list, description="Reserved for L-011; empty until then."
+        default_factory=list,
+        description="Drift timeline (L-034): one G4-checked entry per VERIFIED VIOLATED claim, "
+        "in claim order. Only entries that pass ``view.build_view`` are shown as facts.",
     )
     grounding_summary: GroundingSummary = Field(default_factory=GroundingSummary)
     summary: Summary = Field(default_factory=Summary)

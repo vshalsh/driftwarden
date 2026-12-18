@@ -35,15 +35,16 @@ from driftwarden.report.model import (
     Metadata,
     Report,
     Summary,
-    TimelineEntry,
     UnverifiedItem,
 )
 from driftwarden.undocumented.draft import DraftADR
+from timeline_fixtures import mismatch_entry, verified_entry
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = Path(__file__).parent / "artifacts"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 SHA2 = "fedcba9876543210fedcba9876543210fedcba98"
+SHA3 = "abcdef0123456789abcdef0123456789abcdef01"
 
 HOSTILE = (
     '<script>alert(1)</script>"><img src=x onerror=alert(2)>'
@@ -267,15 +268,15 @@ def full_report(text="import pymongo", title="PostgreSQL is the only datastore")
         undocumented=[rec],
         drafts=[draft(rec)],
         timeline=[
-            TimelineEntry(
-                claim_id="ADR-0001.c1",
-                first_violating_commit=SHA2,
-                parent=SHA,
-                date="2026-10-01",
+            verified_entry(
+                "ADR-0001.c1",
+                SHA2,
+                SHA3,
+                head=SHA,
+                date="2026-10-01T00:00:00+00:00",
                 subject="add mongo cache",
-                grounding="VERIFIED",
             ),
-            TimelineEntry(claim_id="ADR-0001.c2", grounding="MISMATCH"),
+            mismatch_entry("ADR-0001.c2"),
         ],
         grounding_summary=gsummary(),
         summary=Summary(
@@ -332,11 +333,7 @@ def hostile_report() -> Report:
         ],
         undocumented=[rec],
         drafts=[draft(rec, markdown=H)],
-        timeline=[
-            TimelineEntry(
-                claim_id=c.id, first_violating_commit=SHA2, date=H, subject=H, grounding="VERIFIED"
-            )
-        ],
+        timeline=[verified_entry(c.id, SHA2, None, head=SHA, date=H, subject=H)],
         notes=[H],
     )
 
@@ -471,7 +468,9 @@ def test_unverified_is_violet_and_never_a_violation():
     v = section(html, "violated")
     assert "ADR-0002.c1" not in v
     c = section(html, "could-not-verify")
-    assert c.count("dw-card--unverified") == 3
+    # 3 listed items + the G4 MISMATCH timeline entry, which the view lists (L-034)
+    assert c.count("dw-card--unverified") == 4
+    assert "ADR-0001.c2/timeline" in c
     assert "dw-badge--violated" not in c and "dw-card--violated" not in c
     assert "dw-badge--unverified" in c and "#dw-i-unverified" in c
     assert "quote not found in range" in c and "manifest does not declare redis" in c
@@ -483,7 +482,7 @@ def test_unverified_is_violet_and_never_a_violation():
 def test_could_not_verify_always_visible_with_empty_state():
     r = full_report()
     claims = [c for c in r.claims if c.id != "ADR-0002.c1"]  # the MISMATCH verdict
-    r = r.model_copy(update={"could_not_verify": [], "claims": claims})
+    r = r.model_copy(update={"could_not_verify": [], "claims": claims, "timeline": []})
     c = section(render_html(r), "could-not-verify")
     assert "Nothing here" in c and "<details" not in c
 

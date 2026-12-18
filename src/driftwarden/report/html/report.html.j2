@@ -44,7 +44,7 @@
 <dt>Claim</dt><dd><code class="dw-mono">{{ f["id"] }}</code> <code class="dw-rule">{{ f["rule"] }}</code></dd>
 <dt>Quote</dt><dd><q>{{ f["quote"] }}</q></dd>
 {% if f["rationale"] %}<dt>Why</dt><dd>{{ f["rationale"] }}</dd>{% endif %}
-{% if f["since"] %}<dt>Since</dt><dd>{% if f["since"]["known"] %}first violated at commit <code class="dw-mono" title="{{ f["since"]["full"] }}">{{ f["since"]["commit"] }}</code>{% if f["since"]["date"] %} ({{ f["since"]["date"] }}){% endif %}{% if f["since"]["subject"] %} <q>{{ f["since"]["subject"] }}</q>{% endif %}{% else %}first seen: unknown (the timeline entry did not pass G4){% endif %}</dd>{% endif %}
+{% if f["since"] %}<dt>Since</dt><dd>{% if f["since"]["known"] %}first violated at commit <code class="dw-mono" title="{{ f["since"]["full"] }}">{{ f["since"]["commit"] }}</code>{% if f["since"]["date"] %} ({{ f["since"]["date"] }}){% endif %}{% if f["since"]["subject"] %} <q>{{ f["since"]["subject"] }}</q>{% endif %}{% if f["since"]["root"] %}; violated since the first commit{% endif %}{% else %}{{ f["since"]["text"] }}{% endif %}</dd>{% endif %}
 {% for n in f["notes"] %}<dt>Note</dt><dd>{{ n }}</dd>{% endfor %}
 </dl>
 <h4 class="dw-sub">Evidence ({{ f["evidence"]|length }})</h4>
@@ -260,7 +260,7 @@
 {% for t in v.timeline %}
 <tr class="dw-filterable"><th scope="row"><code class="dw-mono">{{ t["claim_id"] }}</code></th>
 {% if t["verified"] %}<td><code class="dw-mono" title="{{ t["full"] }}">{{ t["commit"] }}</code></td><td>{% if t["parent"] %}<code class="dw-mono">{{ t["parent"] }}</code>{% endif %}</td><td>{{ t["date"] }}</td><td>{{ t["subject"] }}</td><td>{{ badge("VERIFIED") }}</td>
-{% else %}<td colspan="4">first seen: unknown</td><td>{{ badge("UNVERIFIED") }}</td>{% endif %}</tr>
+{% else %}<td colspan="4">{{ t["text"] }}</td><td>{{ badge("UNVERIFIED") }}</td>{% endif %}</tr>
 {% endfor %}
 </tbody>
 </table>

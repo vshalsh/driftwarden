@@ -1169,7 +1169,8 @@ def test_constructed_reports_round_trip():
     r = Report.model_validate(
         {"metadata": meta, "could_not_verify": items,
          "summary": {"drift_score": 0.25, "exit_code": 3},
-         "timeline": [{"claim_id": "ADR-1.c1", "grounding": "MISMATCH"}], "notes": ["n"]}
+         "timeline": [{"claim_id": "ADR-1.c1", "status": "UNKNOWN", "grounding": "MISMATCH",
+                       "reasons": ["G4: no result"]}], "notes": ["n"]}
     )  # fmt: skip
     assert Report.model_validate_json(r.model_dump_json()) == r
     with pytest.raises(ValidationError):

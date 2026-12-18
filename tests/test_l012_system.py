@@ -577,16 +577,11 @@ def inject(payload: str) -> dict:
     for dr in d["drafts"]:
         dr["markdown"] = payload + "\n\n```\n" + payload + "\n```\n"
         dr["title"] = payload
-    d["timeline"] = [
-        {
-            "claim_id": payload,
-            "first_violating_commit": "a" * 40,
-            "parent": "b" * 40,
-            "date": payload,
-            "subject": payload,
-            "grounding": "VERIFIED",
-        }
-    ]
+    for t in d["timeline"]:  # the fixture's real, G4-verified entries (L-034)
+        t["subject"] = payload
+    d["timeline"].append(
+        {"claim_id": payload, "status": "UNKNOWN", "grounding": "MISMATCH", "reasons": [payload]}
+    )
     d["grounding_summary"]["by_check"][payload] = {
         "total": 1,
         "verified": 1,

@@ -34,7 +34,7 @@ from driftwarden.report import (
 )
 from driftwarden.report.markdown import NO_LINKS
 from driftwarden.report.model import REPORT_SCHEMA_VERSION, Report, rule_text
-from driftwarden.report.view import regate
+from driftwarden.report.view import build_view, regate
 
 app = typer.Typer(
     name="driftwarden",
@@ -263,6 +263,28 @@ def _detail(ev) -> str:
     return rest if rest and head.startswith(f"{ev.ref.path}:") else ev.detail
 
 
+def _print_timeline(report: Report) -> None:
+    """The drift timeline from the verified view: a commit only for rows that passed G4
+    and the report check; every other row says why its first commit is not known."""
+    rows = build_view(report).timeline
+    if not rows:
+        return
+    console.print(
+        f"Drift timeline ({safe(len(rows))}), first violating commit per VIOLATED claim (G4)"
+    )
+    for t in rows:
+        if t.known:
+            line = f"  {safe(t.claim_id)}  {safe(t.text)}"
+            if t.subject:
+                line += f"  {safe(t.subject)}"
+            console.print(line, highlight=False)
+        else:
+            console.print(
+                f"  {safe(t.claim_id)}  [red]Could not verify[/red] {safe(t.text)}",
+                highlight=False,
+            )
+
+
 def _print_report(report: Report) -> None:
     by = report.summary.by_status
     judged = [c for c in report.claims if c.judged and c.verdict is not None]
@@ -296,6 +318,7 @@ def _print_report(report: Report) -> None:
                     f"  {safe(_detail(ev))}",
                     highlight=False,
                 )
+    _print_timeline(report)
     skipped = [c for c in report.claims if not c.judged]
     for cr in skipped:
         console.print(
@@ -521,8 +544,6 @@ def scan(
         console.print(f"Report JSON: {safe(json_out)}", highlight=False, soft_wrap=True)
     if fmts:
         _write_reports(report, fmts, ledger_base, repo_root=root)
-    if not report.timeline:
-        console.print("[dim]Not yet implemented: drift timeline (L-011).[/dim]", highlight=False)
     raise typer.Exit(report.summary.exit_code)
 
 

@@ -78,16 +78,17 @@ def rich_dict() -> dict:
     for item in d["could_not_verify"][:2]:
         item["in_change"] = True
     d["notes"] = ["Scan note one.", "Scan note two with `code` and a long tail " + "word " * 30]
+    # the fixture's real G4-verified entry for ADR-0001.c1, and a G4 MISMATCH (L-034)
+    first = next(t for t in d["timeline"] if t["claim_id"] == "ADR-0001.c1")
+    first["subject"] = "Add pymongo for the legacy catalog"
     d["timeline"] = [
+        first,
         {
-            "claim_id": "ADR-0001.c1",
-            "first_violating_commit": "a" * 40,
-            "parent": "b" * 40,
-            "date": "2026-02-03",
-            "subject": "Add pymongo for the legacy catalog",
-            "grounding": "VERIFIED",
+            "claim_id": "ADR-0005.c1",
+            "status": "UNKNOWN",
+            "grounding": "MISMATCH",
+            "reasons": ["G4: the entry did not re-verify"],
         },
-        {"claim_id": "ADR-0005.c1", "grounding": "MISMATCH"},
     ]
     # a not-judged claim
     nj = clone_claim(claim_of(d, "ADR-0004.c1"), "ADR-0004.c9")
