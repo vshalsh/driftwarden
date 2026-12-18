@@ -617,11 +617,17 @@ def _b_standardise(g: dict) -> Built:
 _MODAL_IN_TERM = re.compile(r"\b(?:may|must|shall|can|cannot|should|will|is|are)\b", _I)
 
 
+def _verb_outside_paths(text: str) -> bool:
+    """A clause verb in ``text`` outside its path tokens: "storage/ was reviewed" has one;
+    "vendor/", "src/access/", "lib/run/" do not (a path segment is not a verb; Codex P2)."""
+    return bool(_CLAUSE_VERB.search(re.sub(r"\S*/\S*", " ", text)))
+
+
 def _b_no_outside(g: dict) -> Built:
     y, z = clean_term(g["y"]), _paths(g["z"])
     if not y or not z or _MODAL_IN_TERM.search(y):
         return None  # "No module may import boto3 outside ...": a clause, not a term
-    if _CLAUSE_VERB.search(g["z"] or ""):
+    if _verb_outside_paths(g["z"] or ""):
         # "No code outside storage/ was reviewed", "No module outside infra/ can import X":
         # the location list runs into a verb, so the sentence is not "No Y outside Z"
         return None
@@ -669,7 +675,7 @@ def _b_nothing_outside(g: dict) -> Built:
     """ "Nothing / No code outside Z may import Y": Y is allowed only inside Z. ``Z`` is an
     exclusion, so "outside A or B" and "outside A and B" both allow A and B."""
     y, raw_z = clean_term(g["y"]), g["out"] or ""
-    if not y or _MODAL_IN_TERM.search(y) or _CLAUSE_VERB.search(raw_z):
+    if not y or _MODAL_IN_TERM.search(y) or _verb_outside_paths(raw_z):
         return None
     if _NOT_ONE_TERM.search(y):
         return None  # "may import X or Y": the forbidden side is a list, not one target
@@ -745,13 +751,30 @@ def _forbid(who: str | None, items: list[str], **extra: Any) -> Built:
     return (who.lower() if who else "codebase"), rule
 
 
+# Subjects that name the whole codebase (or a generic group the judge already scopes,
+# L-026), never a part of the repository to restrict a present-tense ban to.
+_GENERIC_ACTORS = frozenset(
+    """code codebase module modules package packages file files component components
+    project repository repo application applications app apps system systems service
+    services microservice microservices team teams developer developers engineer
+    engineers""".split()
+)
+
+
 def _b_no_actor_may(g: dict) -> Built:
-    who = _strip_lead(g["who"])
+    present = g.get("pwho")
+    who = _strip_lead(present if present is not None else g.get("who"))
     if not who:
         return None
     if _ANAPHORIC.match(g["y"] or ""):
         return None  # "No decision uses this format": names nothing testable
-    return _forbid(who, split_list(g["y"]), action=_base_verb(g["v"]))
+    extra: dict[str, Any] = {}
+    if present is not None and who.lower() not in _GENERIC_ACTORS:
+        # "No handler imports boto3" (L-031, Codex P1): the ban is on the handlers' code.
+        # The actor is carried explicitly, so the judge restricts the evidence to it, or
+        # answers UNKNOWN when no directory / module is named like it -- never repo-wide.
+        extra["actor"] = [who]
+    return _forbid(who, split_list(g["y"]), action=_base_verb(g["v"]), **extra)
 
 
 # "this format", "that library", "such tools": a reference back, not a technology name
@@ -1177,7 +1200,7 @@ RULES: tuple[RulePattern, ...] = (
             rf"are allowed to|is permitted to)\s+(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}",
             # present tense (L-031): "No service uses MongoDB", "No module imports boto3"
             rf"\bno\s+(?!(?:longer|one|more|matter|doubt|other)\b)"
-            rf"(?P<who>{_CW}(?:\s+{_CW}){{0,3}}?)\s+(?:ever\s+)?"
+            rf"(?P<pwho>{_CW}(?:\s+{_CW}){{0,3}}?)\s+(?:ever\s+)?"
             rf"(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}",
         ),
         _b_no_actor_may,

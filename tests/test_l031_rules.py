@@ -120,3 +120,93 @@ def test_new_shapes_are_g1_verified_and_judged_on_existing_paths(make_repo, text
     assert v.status == status, (text, v.rationale)
     if status == "VIOLATED":
         assert any(e.ref.path == "app/handlers.py" for e in v.evidence), v.evidence
+
+
+# ------------------------------------------------------------------ Codex round 1 (PR #36)
+
+P1_FILES = {
+    "requirements.txt": "boto3==1.34.0\n",
+    "adapters/s3.py": "import boto3\n",
+    "handlers/api.py": "import os\n",
+}
+
+
+def _judge(make_repo, files: dict[str, str], text: str):
+    repo = make_repo({**files, "docs/adr/0001-rules.md": ADR.format(text=text)})
+    scan = scan_adrs(str(repo))
+    accepted = [d for d in scan.decisions if d.status == "accepted"]
+    claims = [c for s in structure_scan(accepted, str(repo), mode="offline") for c in s.claims]
+    return str(repo), claims
+
+
+def test_p1_present_tense_actor_is_not_widened_to_the_whole_repo(make_repo):
+    """Codex P1: clean handlers/ + legitimate boto3 in adapters/ was a false VIOLATED."""
+    repo, claims = _judge(make_repo, P1_FILES, "No handler imports boto3.")
+    (c,) = claims
+    assert c.rule.get("actor") == ["handler"]
+    (v,) = judge_claims(repo, claims, mode="offline")
+    assert v.status == "HOLDING", v.rationale
+
+
+def test_p1_judge_scopes_a_present_tense_subject_without_an_explicit_actor(make_repo):
+    """Judge side: a claim that carries only the subject is still scoped to it."""
+    repo, claims = _judge(make_repo, P1_FILES, "No handler imports boto3.")
+    (c,) = claims
+    bare = c.model_copy(update={"rule": {k: v for k, v in c.rule.items() if k != "actor"}})
+    (v,) = judge_claims(repo, [bare], mode="offline")
+    assert v.status == "HOLDING", v.rationale
+
+
+_DIRTY = {**P1_FILES, "handlers/api.py": "import os\nimport boto3\n"}
+_NO_ACTOR_DIR = {k: v for k, v in P1_FILES.items() if not k.startswith("handlers/")}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "No handler imports boto3.",
+        "No handlers import boto3.",
+        "No handler uses boto3.",
+        "No handler depends on boto3.",
+        "No handler ever imports boto3.",
+        "No handler references boto3.",
+    ],
+)
+@pytest.mark.parametrize(
+    ("files", "status"),
+    [(P1_FILES, "HOLDING"), (_DIRTY, "VIOLATED"), (_NO_ACTOR_DIR, "UNKNOWN")],
+    ids=["clean-actor", "dirty-actor", "actor-not-in-repo"],
+)
+def test_p1_sweep_present_tense_bans_over_actor_repos(make_repo, text, files, status):
+    repo, claims = _judge(make_repo, files, text)
+    assert len(claims) == 1, claims
+    (v,) = judge_claims(repo, claims, mode="offline")
+    assert v.status == status, (text, v.rationale)
+    if status == "VIOLATED":
+        assert all(e.ref.path.startswith("handlers/") for e in v.evidence), v.evidence
+
+
+def test_p1_call_site_action_stays_unknown(make_repo):
+    repo, claims = _judge(make_repo, _DIRTY, "No handler calls boto3.")
+    (v,) = judge_claims(repo, claims, mode="offline")
+    assert v.status == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    ("sentence", "target", "allowed"),
+    [
+        ("No boto3 outside vendor/.", "boto3", "vendor/"),
+        ("No SQL outside src/access/.", "SQL", "src/access/"),
+        ("No pandas imports outside lib/use/.", "pandas", "lib/use/"),
+        ("No psycopg outside db/import/.", "psycopg", "db/import/"),
+        ("Nothing outside pkg/call/ may import grpc.", "grpc", "pkg/call/"),
+        ("Nothing outside app/load/ may import yaml.", "yaml", "app/load/"),
+        ("No code outside tools/run/ may use docker.", "docker", "tools/run/"),
+        ("No module outside x/depend/ imports attrs.", "attrs", "x/depend/"),
+    ],
+)
+def test_p2_verb_like_path_segments_keep_the_boundary(sentence, target, allowed):
+    """Codex P2: a path segment that looks like a verb is not a clause verb."""
+    m = _one(sentence)
+    assert m.kind == "boundary"
+    assert m.rule["target"] == [target] and m.rule["allowed_in"] == [allowed]

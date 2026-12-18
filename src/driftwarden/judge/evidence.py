@@ -1004,6 +1004,14 @@ _ACTING_VERBS = (
 )
 
 
+_PRESENT_VERBS = (
+    r"(?:use|uses|import|imports|depend\s+on|depends\s+on|call|calls|access|accesses|"
+    r"reference|references|include|includes|add|adds|introduce|introduces|bundle|bundles|"
+    r"install|installs|vendor|vendors|adopt|adopts|run|runs|deploy|deploys|instantiate|"
+    r"instantiates)"
+)
+
+
 def _is_acting(bare: str, claim: Claim) -> bool:
     """The decision sentence uses ``bare`` as its acting subject."""
     quote = " ".join(claim.source.quote.lower().split())
@@ -1011,7 +1019,9 @@ def _is_acting(bare: str, claim: Claim) -> bool:
     return bool(
         re.search(
             rf"(?<![\w-]){word}s?\s+{_ACTING_VERBS}(?![\w-])"
-            rf"|\bno\s+{word}s?\s+(?:may|shall|can|must|should|will)\b",
+            rf"|\bno\s+{word}s?\s+(?:may|shall|can|must|should|will)\b"
+            # present tense (L-031, Codex P1): "No handler imports boto3"
+            rf"|\bno\s+{word}s?\s+(?:ever\s+)?{_PRESENT_VERBS}(?![\w-])",
             quote,
         )
     )

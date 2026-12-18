@@ -216,7 +216,9 @@ F4_DECIDED_NOT_TO: list[tuple[str, str]] = [
     ("Rejected: we decided not to use {t}.", "-"),
 ]
 
-# F5: present-tense ban -- "No <actor> uses Y"
+# F5: present-tense ban -- "No <actor> uses Y". Labels for a non-generic actor ("No job
+# runs Y") name the actor since Codex P1 on PR #36: an unscoped forbid there was a false
+# VIOLATED (repo-wide), so the earlier unscoped labels were wrong.
 F5_NO_ACTOR_USES: list[tuple[str, str]] = [
     ("No service uses {t}.", "forbid {t}"),
     ("No module imports {t}.", "forbid {t}"),
@@ -225,12 +227,12 @@ F5_NO_ACTOR_USES: list[tuple[str, str]] = [
     ("No service uses {t} or {t2}.", "forbid {t},{t2}"),
     ("No team adopts {t}.", "forbid {t}"),
     ("No application bundles {t}.", "forbid {t}"),
-    ("No job runs {t}.", "forbid {t}"),
+    ("No job runs {t}.", "forbid {t} | actor=job"),
     ("Going forward, no service uses {t}.", "forbid {t}"),
     ("No service uses {t}, for security reasons.", "forbid {t}"),
     ("No service installs {t}.", "forbid {t}"),
     ("No service ever uses {t}.", "forbid {t}"),
-    ("No library imports {t}.", "forbid {t}"),
+    ("No library imports {t}.", "forbid {t} | actor=library"),
     ("No package vendors {t}.", "forbid {t}"),
     ("No service introduces {t}.", "forbid {t}"),
     ("No service uses {t} (see ADR-0009).", "forbid {t}"),
@@ -502,11 +504,11 @@ BLIND: dict[str, list[tuple[str, str]]] = {
         ("We are not going to use {t} this quarter.", "-"),
     ],
     "F5": [
-        ("No worker uses {t}.", "forbid {t}"),
+        ("No worker uses {t}.", "forbid {t} | actor=worker"),
         ("No service calls {t}.", "forbid {t}"),
-        ("No handler imports {t} or {t2}.", "forbid {t},{t2}"),
-        ("No container runs {t}.", "forbid {t}"),
-        ("No frontend bundles {t}.", "forbid {t}"),
+        ("No handler imports {t} or {t2}.", "forbid {t},{t2} | actor=handler"),
+        ("No container runs {t}.", "forbid {t} | actor=container"),
+        ("No frontend bundles {t}.", "forbid {t} | actor=frontend"),
         ("No service depends on {t}, to keep the stack small.", "forbid {t}"),
         ("No service uses {t} in the EU region.", "-"),
         ("No service uses {t} anymore except reporting.", "-"),
