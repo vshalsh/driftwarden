@@ -269,6 +269,30 @@ def is_ancestor(repo: str | Path, ancestor: str, descendant: str) -> bool:
         return False
 
 
+def changed_paths(repo: str | Path, base: str, head: str = "HEAD") -> list[str]:
+    """Repo-relative POSIX paths a change touches: ``git diff base...head`` (from the
+    merge base, as GitHub shows a PR), renames split into a delete and an add, so the old
+    name is listed too. NUL-separated output, so no path is quoted or cut. Raises GitError
+    when either revision is not a commit or the two share no history."""
+    for rev in (base, head):
+        if not rev or rev.startswith("-") or not commit_exists(repo, rev):
+            raise GitError(f"not a commit in this repository: {rev!r} (fetch it first?)")
+    try:
+        mb = _run(["merge-base", f"{base}^{{commit}}", f"{head}^{{commit}}"], repo).strip()
+    except NotAGitRepoError:
+        raise
+    except GitError as exc:
+        raise GitError(
+            f"{base!r} and {head!r} have no merge base (shallow clone? fetch more history)"
+        ) from exc
+    out = _run_bytes(
+        ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", mb, f"{head}^{{commit}}"],
+        repo,
+    )
+    paths = [p.decode("utf-8", "replace") for p in out.split(b"\0") if p]
+    return sorted(dict.fromkeys(paths))
+
+
 def rev_list_topo(repo: str | Path, tip: str) -> list[str]:
     """Every commit reachable from ``tip``, in topological order, ancestors first."""
     out = _run(["rev-list", "--topo-order", "--reverse", f"{tip}^{{commit}}"], repo)

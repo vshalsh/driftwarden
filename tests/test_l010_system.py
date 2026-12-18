@@ -14,6 +14,7 @@ import os
 import random
 import re
 import subprocess
+import zlib
 from pathlib import Path
 
 import pytest
@@ -413,7 +414,9 @@ def test_hostile_source_paths(tmp_path, path):
         "client = redis.Redis()  # a.py:7",
         "client = redis.Redis()  # ## Heading",
     ],
-    ids=lambda s: f"q{abs(hash(s)) % 10000}",
+    # Content-derived but process-independent ids (L-035): str hash() is salted per process,
+    # so pytest-xdist workers collected different ids and refused to run.
+    ids=lambda s: f"q{zlib.crc32(s.encode()):08x}",
 )
 def test_hostile_quote_content(tmp_path, quote_line):
     repo = init(tmp_path / "r")
@@ -716,10 +719,8 @@ def test_numbering_tied_dirs_deterministic(tmp_path):
 def test_numbering_date_prefixed_names_do_not_explode(tmp_path):
     """Date-prefixed ADR files (2026-01-11-x.md / 20260111-x.md) are common; the next
     number must not become the year or an 8-digit date."""
-    for existing in (["docs/adr/2026-01-11-a.md"], ["docs/adr/20260111-a.md"]):
-        repo = _adr_repo(
-            tmp_path, {p: "" for p in existing}, name="d" + str(abs(hash(existing[0])) % 999)
-        )
+    for n, existing in enumerate((["docs/adr/2026-01-11-a.md"], ["docs/adr/20260111-a.md"])):
+        repo = _adr_repo(tmp_path, {p: "" for p in existing}, name=f"d{n}")
         _, d = draft_one(repo)
         assert d.number is not None and d.number < 1000, (existing, d.number, d.path)
 
