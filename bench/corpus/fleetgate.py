@@ -180,14 +180,13 @@ def build(out: Path) -> Repo:
         "Redis imports are restricted to internal/cache/.",
         truth="VIOLATED",
         terms=("go-redis",),
-        offline="UNKNOWN_OR_SKIPPED",
         phrasing="restricted-to",
         kind="boundary",
         style="nygard",
         adr_dir=D,
         violation=[("internal/handlers/session.go", "go-redis/redis", "import")],
         decoys=[("internal/cache/cache.go", "go-redis/redis", "allowed-location")],
-        tags=("unsupported-phrasing", "violated"),
+        tags=("supported", "violated"),
     )
     r.decision(
         10,

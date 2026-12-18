@@ -338,7 +338,13 @@ EXPECTED_OFFLINE = {
         ("only", {"only": ["event bus"], "between": "Services"}),
         ("forbid", {"forbid": ["Synchronous service-to-service HTTP calls"]}),
     ],
-    "ADR-0004": [("boundary", {"target": ["Cloud provider SDKs"], "allowed_in": ["adapters/"]})],
+    # L-031 (Codex round 4): the passive verb is kept as the boundary's action
+    "ADR-0004": [
+        (
+            "boundary",
+            {"target": ["Cloud provider SDKs"], "allowed_in": ["adapters/"], "action": "import"},
+        )
+    ],
     "ADR-0005": [("require", {"require": ["FastAPI"]})],
     "ADR-0006": [("require", {"require": ["structlog"]})],
     "ADR-0007": [("require", {"require": ["server-rendered templates"]})],
@@ -1075,20 +1081,31 @@ def test_allowed_alternatives_are_not_cut_short(sentence):
             [
                 (
                     "boundary",
-                    {"target": ["boto3"], "allowed_in": ["adapters/"], "actor": ["Services"]},
+                    # L-031 (Codex round 5): the restricted verb is carried as the action
+                    {
+                        "target": ["boto3"],
+                        "allowed_in": ["adapters/"],
+                        "action": "import",
+                        "actor": ["Services"],
+                    },
                 )
             ],
         ),
         (
             "Never use boto3 outside of `adapters/`.",
-            [("boundary", {"target": ["boto3"], "allowed_in": ["adapters/"]})],
+            [("boundary", {"target": ["boto3"], "allowed_in": ["adapters/"], "action": "use"})],
         ),
         (
             "No module may import boto3 outside adapters/.",
             [
                 (
                     "boundary",
-                    {"target": ["boto3"], "allowed_in": ["adapters/"], "actor": ["module"]},
+                    {
+                        "target": ["boto3"],
+                        "allowed_in": ["adapters/"],
+                        "action": "import",
+                        "actor": ["module"],
+                    },
                 )
             ],
         ),
@@ -1272,7 +1289,9 @@ def test_allowed_list_kept_whole_when_captured_whole():
 
 
 def test_cross_origin_dedup_needs_the_same_sentence_not_just_the_same_line(make_repo):
-    line = "Services must not use Redis in domain/. Redis is off limits for all code."
+    # L-031: "Redis is off limits for all code." is now a rule claim of its own, so the
+    # LLM-only sentence is one the rule library still does not read
+    line = "Services must not use Redis in domain/. Nobody should ever reach for Redis."
     repo = make_repo({"docs/adr/0001-x.md": f"# 1. X\n\n## Decision\n\n{line}\n"})
     (d,) = scan_adrs(repo).decisions
     s = d.source.line_start
@@ -1282,20 +1301,22 @@ def test_cross_origin_dedup_needs_the_same_sentence_not_just_the_same_line(make_
                 "line_start": s, "line_end": s}  # fmt: skip
 
     props = [
-        lc({"forbid": ["redis"]}, "Redis is off limits for all code."),  # broader, own sentence
+        lc({"forbid": ["redis"]}, "Nobody should ever reach for Redis."),  # broader, own sentence
         lc({"forbid": ["redis"]}, "Services must not use Redis in domain/."),  # restatement
     ]
     cs = structure_decision(d, repo, mode="llm", provider=scripted(lambda a, r: props))
     llm = [c for c in cs.claims if c.origin == "llm"]
-    assert [c.source.quote for c in llm] == ["Redis is off limits for all code."]
+    assert [c.source.quote for c in llm] == ["Nobody should ever reach for Redis."]
     assert "1 duplicate claim(s) merged" in cs.notes
 
 
 def test_leading_manner_adverb_is_captured():
+    # L-031 V1: a named subject is carried as the actor
+    want = {"forbid": ["database"], "action": "call", "manner": "directly", "actor": ["Handlers"]}
     (m,) = match_sentence("Handlers must not directly call the database.")
-    assert m.rule == {"forbid": ["database"], "action": "call", "manner": "directly"}
+    assert m.rule == want
     (m,) = match_sentence("Handlers must not call the database directly.")
-    assert m.rule == {"forbid": ["database"], "action": "call", "manner": "directly"}
+    assert m.rule == want
 
 
 @pytest.mark.parametrize(
@@ -1359,6 +1380,7 @@ def test_negative_boundary_keeps_the_no_actor():
     assert m.rule == {
         "target": ["boto3"],
         "allowed_in": ["adapters/"],
+        "action": "import",
         "actor": ["request handler"],
     }
 

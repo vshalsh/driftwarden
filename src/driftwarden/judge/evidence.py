@@ -497,6 +497,14 @@ def _dirs_ci(directory: str, snap: Snapshot) -> list[str]:
     return sorted(out)
 
 
+_DIR_PHRASE = re.compile(
+    r"^(?:(?:the|our)\s+)?(?:(?:code|modules?|files?|packages?)\s+(?:in|under|inside|within)\s+"
+    r"(?:the\s+|our\s+)?)?(?P<head>[\w.@-]+(?:/[\w.@-]*)*)"
+    r"(?:\s+(?:packages?|modules?|layers?|director(?:y|ies)|folders?|tree|namespace))?$",
+    re.IGNORECASE,
+)
+
+
 def resolve_dir(raw: str, snap: Snapshot) -> str | None:
     """A repository directory named by ``raw``, or None.
 
@@ -511,6 +519,14 @@ def resolve_dir(raw: str, snap: Snapshot) -> str | None:
     spellings (``Payments/`` and ``payments/``) are ambiguous: the explicit form
     is then kept as written and a bare name resolves to nothing."""
     t = raw.strip().strip("`'\"")
+    if " " in t:
+        # "the storage module", "code in the infra layer" (L-031 V3): the directory head
+        # of a phrase with a generic location noun -- resolved like a bare name, so only
+        # an existing directory (one spelling) counts; otherwise None (fail closed)
+        m = _DIR_PHRASE.match(" ".join(t.split()))
+        if m is None:
+            return None
+        return resolve_dir(m.group("head").rstrip("/"), snap)
     explicit = t.endswith("/") or t.startswith("./")
     while t.startswith("./"):
         t = t[2:]
@@ -919,10 +935,17 @@ def _not_matching(techs: list[Technology]):
 _WHOLE_REPO_ACTORS = frozenset(
     """code codebase module modules package packages file files component components
     anyone anything nobody everyone project repository repo application app we they
-    everything""".split()
+    everything projects repositories repos applications apps""".split()
 )
 
 
+# Product nouns that never name a directory on their own when qualified ("the mobile
+# app", "our CLI tool", "the admin site"): the bare noun is a different part of the repo.
+_PRODUCT_NOUNS = frozenset(
+    """app apps application applications tool tools cli system systems project projects
+    product products platform site sites server servers client clients ui frontend backend
+    api apis""".split()
+)
 _ACTOR_TAILS = frozenset(
     """layer layers module modules package packages code service services component
     components""".split()
@@ -947,7 +970,10 @@ def _actor_variants(actor: str) -> set[str]:
     out = forms(words) | {actor.strip().lower()}
     if len(words) > 1 and words[-1] in _ACTOR_TAILS:
         out |= forms(words[:-1])  # "billing service" -> billing as well
-    out.add(words[-1] if words[-1] not in _ACTOR_TAILS else words[0])
+    last = words[-1] if words[-1] not in _ACTOR_TAILS else words[0]
+    if not (len(words) > 1 and last in _PRODUCT_NOUNS):
+        # "request handlers" -> handlers; but "the mobile app" is not app/ (L-031 V1)
+        out.add(last)
     for v in list(out):
         if v.endswith("s") and len(v) > 3:
             out.add(v[:-1])
@@ -960,6 +986,11 @@ _GENERIC_SUBJECTS = frozenset(
     """codebase technology chosen option communication service services microservice
     microservices system systems team teams developer developers engineer engineers""".split()
 ) | {"chosen option"}
+
+
+_WHOLE_REPO_QUALIFIERS = frozenset(
+    "application production python java go typescript javascript kotlin source".split()
+)
 
 
 def subject_actor(claim: Claim) -> list[str]:
@@ -979,6 +1010,13 @@ def subject_actor(claim: Claim) -> list[str]:
     if re.match(r"^[a-z]+:", subj):
         return []  # module:/package:/service:... is a label, not an actor
     bare = re.sub(r"^(?:the|all|every|each|any|our|no)\s+", "", subj)
+    words = bare.split()
+    if (
+        len(words) > 1
+        and words[-1] in _WHOLE_REPO_ACTORS
+        and all(w in _WHOLE_REPO_QUALIFIERS for w in words[:-1])
+    ):
+        return []  # "application code", "Python modules": the whole codebase (L-031)
     if (
         not bare
         or bare in _GENERIC_SUBJECTS
@@ -1004,6 +1042,20 @@ _ACTING_VERBS = (
 )
 
 
+_PRESENT_VERBS = (
+    r"(?:use|uses|import|imports|depend\s+on|depends\s+on|call|calls|access|accesses|"
+    r"reference|references|include|includes|add|adds|introduce|introduces|bundle|bundles|"
+    r"install|installs|vendor|vendors|adopt|adopts|run|runs|deploy|deploys|instantiate|"
+    r"instantiates)"
+)
+
+
+_LEXICAL_VERBS = (
+    r"(?:carry|carries|declare|declares|take|takes|contain|contains|make|makes|ship|ships|"
+    r"pull\s+in|pulls\s+in|rely\s+on|relies\s+on|talk\s+to|talks\s+to|connect\s+to|connects\s+to)"
+)
+
+
 def _is_acting(bare: str, claim: Claim) -> bool:
     """The decision sentence uses ``bare`` as its acting subject."""
     quote = " ".join(claim.source.quote.lower().split())
@@ -1011,7 +1063,12 @@ def _is_acting(bare: str, claim: Claim) -> bool:
     return bool(
         re.search(
             rf"(?<![\w-]){word}s?\s+{_ACTING_VERBS}(?![\w-])"
-            rf"|\bno\s+{word}s?\s+(?:may|shall|can|must|should|will)\b",
+            rf"|\bno\s+{word}s?\s+(?:may|shall|can|must|should|will)\b"
+            # present tense (L-031, Codex P1): "No handler imports boto3"
+            rf"|\bno\s+{word}s?\s+(?:ever\s+)?{_PRESENT_VERBS}(?![\w-])"
+            # a lexical present-tense verb after the subject (Codex round 3): "Handlers carry
+            # no dependencies on boto3", "Handlers use neither X nor Y"
+            rf"|(?<![\w-]){word}s?\s+(?:{_PRESENT_VERBS}|{_LEXICAL_VERBS})(?![\w-])",
             quote,
         )
     )

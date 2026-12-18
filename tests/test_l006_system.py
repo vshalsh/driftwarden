@@ -120,6 +120,33 @@ def assert_all_verified(repo, cs):
 
 # Independent positive / negative paraphrases per pattern id (not the library's own).
 POS: dict[str, list[str]] = {
+    # L-031 families
+    "boundary-nothing-outside": [
+        "Nothing outside gateway/ may call the vendor SDK.",
+        "No code outside persistence/ imports SQLAlchemy.",
+    ],
+    "boundary-restricted-to": [
+        "Kafka client usage is confined to events/.",
+        "The Stripe SDK is only allowed in billing/.",
+    ],
+    "only-category-inverted": [
+        "The sole frontend framework is Svelte.",
+        "Our only cache will be Memcached.",
+    ],
+    "boundary-only-place": [
+        "lib/payments/ is the only package allowed to import Stripe.",
+        "The only module that may import PyYAML is config/.",
+    ],
+    "forbid-we-forbid": ["We prohibit imports of PyYAML.", "We ban any use of Moment."],
+    "forbid-absent": ["PyYAML is not imported anywhere.", "Moment does not appear in our code."],
+    "forbid-dependency-ban": [
+        "No PyYAML dependency may be added.",
+        "Moment must not be listed in our requirements.",
+    ],
+    "forbid-no-dependency": [
+        "The domain package must not take a dependency on Spring.",
+        "Workers have no dependency on Celery.",
+    ],
     "boundary-no-outside": [
         "No cloud SDK outside adapters/.",
         "No SQL is permitted outside the repository layer.",
@@ -214,6 +241,32 @@ POS: dict[str, list[str]] = {
     ],
 }
 NEG: dict[str, list[str]] = {
+    "boundary-nothing-outside": [
+        "Nothing outside gateway/ was changed.",
+        "No code outside persistence/ may import SQLAlchemy in tests.",
+    ],
+    "boundary-restricted-to": [
+        "Kafka client usage is limited to 3 partitions.",
+        "The Stripe SDK is only allowed in sandbox mode.",
+    ],
+    "only-category-inverted": [
+        "The sole frontend framework is not Svelte.",
+        "The only concern is cost.",
+    ],
+    "boundary-only-place": [
+        "lib/payments/ is the only package we reviewed.",
+        "The only module that may import PyYAML is the config loader.",
+    ],
+    "forbid-we-forbid": ["We never forbid PyYAML.", "We forbid this."],
+    "forbid-absent": ["PyYAML is not imported by the CLI yet.", "Moment does not appear to help."],
+    "forbid-dependency-ban": [
+        "No new dependency may be added.",
+        "Moment is an allowed dependency.",
+    ],
+    "forbid-no-dependency": [
+        "Workers have a dependency on Celery.",
+        "Workers have no dependency on Celery yet.",
+    ],
     "boundary-no-outside": ["There is no outside contractor.", "No decision was made outside."],
     "boundary-not-outside": [
         "Cloud SDKs must not be used.",
@@ -513,10 +566,9 @@ def test_D12_dedup_does_not_merge_claims_that_differ_in_scope_for_category_subje
 @pytest.mark.parametrize(
     "sentence",
     [
-        "The only datastore is PostgreSQL.",
-        "Nothing outside adapters/ may import boto3.",
-        "boto3 imports are restricted to adapters/.",
-        "No service uses MongoDB.",
+        # L-031 closed: "The only datastore is PostgreSQL.", "Nothing outside adapters/
+        # may import boto3.", "boto3 imports are restricted to adapters/.", "No service
+        # uses MongoDB." (see test_l031_recall_gaps_closed)
         "Services do not communicate via REST.",
         "Every service is deployed on Kubernetes.",
         "All HTTP traffic goes through the gateway.",
@@ -525,6 +577,20 @@ def test_D12_dedup_does_not_merge_claims_that_differ_in_scope_for_category_subje
     ],
 )
 def test_recall_observations(sentence):
+    assert match_sentence(sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The only datastore is PostgreSQL.",
+        "Nothing outside adapters/ may import boto3.",
+        "boto3 imports are restricted to adapters/.",
+        "No service uses MongoDB.",
+    ],
+)
+def test_l031_recall_gaps_closed(sentence):
+    """Were recall observations above; L-031 added these phrasing families."""
     assert match_sentence(sentence)
 
 

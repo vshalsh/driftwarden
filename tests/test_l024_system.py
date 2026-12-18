@@ -1433,6 +1433,7 @@ FIXTURE_CLAIMS = {
     ("basic", "ADR-0004", "boundary"): {
         "target": ["Cloud provider SDKs"],
         "allowed_in": ["adapters/"],
+        "action": "import",  # L-031 (Codex round 4): the passive verb is kept
     },
     ("basic", "ADR-0005", "require"): {"require": ["FastAPI"]},
     ("basic", "ADR-0006", "require"): {"require": ["structlog"]},
@@ -1535,9 +1536,14 @@ def test_decorated_sentences_inside_one_paragraph_keep_exact_provenance(make_rep
 
 
 def timed(fn, *a):
-    t = time.perf_counter()
+    # CPU time, not wall clock: shared CI runners make wall-clock budgets flaky (L-031)
+    t = time.process_time()
     fn(*a)
-    return time.perf_counter() - t
+    return time.process_time() - t
+
+
+def best_of(n, fn, *a):
+    return min(timed(fn, *a) for _ in range(n))
 
 
 K = 100_000
@@ -1581,6 +1587,20 @@ def test_perf_100kb_single_sentence_decorated(name, s, limit, perf_factor):
     dt = timed(match_sentence, s)
     print(f"\n{name}: {dt:.2f}s")
     assert dt < limit * perf_factor
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [", to reduce cost", ", in order to reduce ops cost", ", which keeps it simple", " to"],
+)
+def test_perf_rationale_markers_scale_linearly(unit):
+    """L-031 regression: a look-back over the whole prefix per rationale marker made
+    "..., to reduce cost" x 6600 quadratic (8 s vs 0.08 s on main). 4x input must stay far
+    below the 16x of a quadratic (best-of-3 CPU time; generous absolute ceiling)."""
+    a = best_of(3, match_sentence, "We will use Kafka" + unit * 1600 + ".")
+    b = best_of(3, match_sentence, "We will use Kafka" + unit * 6400 + ".")
+    assert b < max(a, 0.02) * 8, (a, b)
+    assert b < 5.0, b
 
 
 def test_perf_scaling_is_linear_for_the_worst_pattern():

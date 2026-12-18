@@ -304,7 +304,7 @@
       "adr_status": "Accepted",
       "adr_style": "nygard",
       "decision_id": "ADR-0009",
-      "expected_offline": "UNKNOWN_OR_SKIPPED",
+      "expected_offline": "VIOLATED",
       "id": "fleetgate:ADR-0009",
       "kind": "boundary",
       "note": "",
@@ -312,7 +312,7 @@
       "repo": "fleetgate",
       "status": "VIOLATED",
       "tags": [
-        "unsupported-phrasing",
+        "supported",
         "violated"
       ],
       "terms": [

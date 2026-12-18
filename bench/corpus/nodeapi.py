@@ -210,7 +210,6 @@ def build(out: Path) -> Repo:
         "The team decided not to use Sequelize.",
         truth="VIOLATED",
         terms=("sequelize",),
-        offline="UNKNOWN_OR_SKIPPED",
         phrasing="decided-not-to",
         kind="forbid",
         style="madr",
@@ -219,7 +218,7 @@ def build(out: Path) -> Repo:
             ("src/db/orm.ts", "from 'sequelize'", "import"),
             ("package.json", '"sequelize"', "dependency"),
         ],
-        tags=("unsupported-phrasing", "violated"),
+        tags=("supported", "violated"),
     )
     r.decision(
         10,

@@ -222,7 +222,6 @@ def build(out: Path) -> Repo:
         "The only message broker is Kafka.",
         truth="VIOLATED",
         terms=("pika",),
-        offline="UNKNOWN_OR_SKIPPED",
         phrasing="inverted-only",
         style="madr",
         kind="only",
@@ -230,7 +229,7 @@ def build(out: Path) -> Repo:
             ("src/shopfront/events.py", "import pika", "import"),
             ("requirements.txt", "pika", "dependency"),
         ],
-        tags=("unsupported-phrasing", "violated"),
+        tags=("supported", "violated"),
     )
     r.commit("docs: message broker decision")
     r.commit(
