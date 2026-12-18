@@ -6,14 +6,14 @@
   ],
   "commits": 16,
   "counts": {
-    "claim": 14,
+    "claim": 15,
     "evidence_decoy": 2,
-    "evidence_proof": 3,
+    "evidence_proof": 4,
     "evidence_violation": 9,
     "undocumented": 6
   },
   "ecosystem": "iac (terraform, compose, kubernetes)",
-  "head": "29090896395dba2814253b81e64371068fa0ea5f",
+  "head": "76d5546fadf3fa38995ce1256544a75c7023bef9",
   "layout": "single",
   "records": [
     {
@@ -338,7 +338,7 @@
     {
       "decision_id": "ADR-0010",
       "id": "cloudbase:ADR-0010:v:infra/monitoring/main.tf:4",
-      "introduced_commit": "e18d5c573789efc1fd8d199f44c50491a414f084",
+      "introduced_commit": "deabe2bb7d086ad149926d6cfd51dfa574e396d3",
       "kind": "infra",
       "line": 4,
       "path": "infra/monitoring/main.tf",
@@ -349,7 +349,7 @@
     {
       "decision_id": "ADR-0010",
       "id": "cloudbase:ADR-0010:v:infra/monitoring/main.tf:3",
-      "introduced_commit": "e18d5c573789efc1fd8d199f44c50491a414f084",
+      "introduced_commit": "deabe2bb7d086ad149926d6cfd51dfa574e396d3",
       "kind": "infra",
       "line": 3,
       "path": "infra/monitoring/main.tf",
@@ -360,7 +360,7 @@
     {
       "decision_id": "ADR-0010",
       "id": "cloudbase:ADR-0010:v:infra/monitoring/main.tf:10",
-      "introduced_commit": "e18d5c573789efc1fd8d199f44c50491a414f084",
+      "introduced_commit": "deabe2bb7d086ad149926d6cfd51dfa574e396d3",
       "kind": "infra",
       "line": 10,
       "path": "infra/monitoring/main.tf",
@@ -396,7 +396,7 @@
       "decision_id": "ADR-0011",
       "decoy_kind": "comment",
       "id": "cloudbase:ADR-0011:d:docker-compose.yml:10",
-      "introduced_commit": "821b975be0ff9d58cc7ff2110068b48e8d30f9ea",
+      "introduced_commit": "32abac57722c2b738e80fc923064ce51e5de9765",
       "line": 10,
       "path": "docker-compose.yml",
       "repo": "cloudbase",
@@ -428,7 +428,7 @@
     {
       "decision_id": "ADR-0012",
       "id": "cloudbase:ADR-0012:v:docker-compose.yml:12",
-      "introduced_commit": "df6411b5f265d9d20c8121be71435494cc81baba",
+      "introduced_commit": "36d822d9bec2471420fd0ddfae370e4b5ae79c8f",
       "kind": "infra",
       "line": 12,
       "path": "docker-compose.yml",
@@ -475,6 +475,38 @@
       "terms": [],
       "title": "Nomad",
       "type": "claim"
+    },
+    {
+      "adr_path": "docs/adr/0015-terraform-layout.md",
+      "adr_status": "Accepted",
+      "adr_style": "nygard",
+      "decision_id": "ADR-0015",
+      "expected_offline": "UNKNOWN_OR_SKIPPED",
+      "id": "cloudbase:ADR-0015",
+      "kind": null,
+      "note": "",
+      "phrasing": "descriptive-layout",
+      "repo": "cloudbase",
+      "status": "HOLDING",
+      "tags": [
+        "unsupported-phrasing",
+        "holding"
+      ],
+      "terms": [],
+      "title": "Terraform layout",
+      "type": "claim"
+    },
+    {
+      "decision_id": "ADR-0015",
+      "id": "cloudbase:ADR-0015:p:infra/core/main.tf:4",
+      "introduced_commit": "5b7e0b8978948454aad0a68c4fb598331931232f",
+      "kind": "terraform-module",
+      "line": 4,
+      "needle": "hashicorp/aws",
+      "path": "infra/core/main.tf",
+      "repo": "cloudbase",
+      "role": "proof",
+      "type": "evidence"
     },
     {
       "category": "datastore",
@@ -540,15 +572,15 @@
       "category": "iac-provider",
       "evidence": [
         {
-          "commit": "e18d5c573789efc1fd8d199f44c50491a414f084",
+          "commit": "deabe2bb7d086ad149926d6cfd51dfa574e396d3",
           "line": 4,
           "path": "infra/edge/main.tf"
         }
       ],
-      "first_commit": "e18d5c573789efc1fd8d199f44c50491a414f084",
+      "first_commit": "deabe2bb7d086ad149926d6cfd51dfa574e396d3",
       "id": "cloudbase:ud:cloudflare:positive",
       "introducing_commits": [
-        "e18d5c573789efc1fd8d199f44c50491a414f084"
+        "deabe2bb7d086ad149926d6cfd51dfa574e396d3"
       ],
       "reason": "",
       "repo": "cloudbase",
@@ -580,15 +612,15 @@
       "category": "iac-provider",
       "evidence": [
         {
-          "commit": "e18d5c573789efc1fd8d199f44c50491a414f084",
+          "commit": "deabe2bb7d086ad149926d6cfd51dfa574e396d3",
           "line": 4,
           "path": "infra/random/main.tf"
         }
       ],
-      "first_commit": "e18d5c573789efc1fd8d199f44c50491a414f084",
+      "first_commit": "deabe2bb7d086ad149926d6cfd51dfa574e396d3",
       "id": "cloudbase:ud:random:negative",
       "introducing_commits": [
-        "e18d5c573789efc1fd8d199f44c50491a414f084"
+        "deabe2bb7d086ad149926d6cfd51dfa574e396d3"
       ],
       "reason": "utility-provider",
       "repo": "cloudbase",

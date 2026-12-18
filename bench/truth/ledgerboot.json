@@ -373,7 +373,7 @@
       "adr_status": "Accepted",
       "adr_style": "adrtools",
       "decision_id": "ADR-0011",
-      "expected_offline": "UNKNOWN_OR_SKIPPED",
+      "expected_offline": "HOLDING",
       "id": "ledgerboot:ADR-0011",
       "kind": "forbid",
       "note": "",
@@ -381,7 +381,7 @@
       "repo": "ledgerboot",
       "status": "HOLDING",
       "tags": [
-        "unsupported-phrasing",
+        "supported",
         "holding"
       ],
       "terms": [

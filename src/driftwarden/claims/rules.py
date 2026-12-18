@@ -7,7 +7,11 @@ Two sources, both deterministic:
    whitespace collapsed, curly quotes straightened) and matched against typed
    patterns such as "X is the only datastore", "must not import Y",
    "no Y outside Z/", "all A must go through B", "we will use X",
-   "services communicate only via Q". Patterns are tried in priority order
+   "services communicate only via Q"; and (L-031) inverted and nominal forms: "the only
+   <category> is X", "Y imports are restricted to Z/", "Y is only allowed in Z/",
+   "nothing / no code outside Z/ may import Y", "we decided not to use Y", "we are not
+   going to use Y", "we (will) no longer use Y", "no service uses Y", "A has no
+   dependency on Y", "dependencies on Y are not allowed". Patterns are tried in priority order
    (boundary, only, forbid, require); once part of a sentence is claimed by a
    pattern, overlapping matches from later patterns are ignored, so one phrase
    yields one claim. Questions (sentences ending in ``?``) never yield claims.
@@ -158,13 +162,24 @@ Known limits (recall gaps, documented rather than guessed at):
   not modelled.
 * Curly-/guillemet-quoted terms ("We will use “Postgres”", "«Zürich-DB»") end the
   term at the quote mark and usually yield no claim.
-* Inverted phrasings: "The only datastore is PostgreSQL", "Nothing outside adapters/
-  may import boto3", "boto3 imports are restricted to adapters/", "No service uses
-  MongoDB" (present tense), "Services do not communicate via REST".
-* Passive / descriptive forms: "Every service is deployed on Kubernetes", "All HTTP
-  traffic goes through the gateway" (no modal).
-* "We decided not to use X", "We are not going to use X" and "We no longer use X"
-  yield no claim.
+* L-031 families stay fail-closed: "restricted / limited / confined to Z" and "only
+  allowed / used in Z" need Z to be a place (a path, or a phrase ending in package /
+  module / layer / directory / folder / namespace / crate): "restricted to caching / admins /
+  2 GB / staging / the billing service" yields no claim. "The only <category> is X" refuses
+  a category with a clause word or a participle ("The only broker we evaluated / used in
+  staging is X") and meta nouns ("The only exception / option / thing ..."). "decided
+  not to" / "decided against" / "not going to" need the deciding team as subject ("We",
+  "The (architecture) team / board / guild"); "Alice decided not to use X" yields no claim.
+  "No <actor> uses Y" refuses an anaphoric object ("this format"). A nominal ban whose
+  head has a modifier the pattern does not know ("New dependencies on X", "Direct
+  database access from controllers") yields no claim. "today" alone (not "from today" /
+  "as of today") is a time limit. An "or" list as the subject of "... are not allowed"
+  ("Dependencies on X or Y are banned") yields no claim. A time phrase after "in" on a
+  ban ("We decided not to use X in the first release") is captured as ``scope``, as for
+  every forbid pattern; the judge resolves no directory from it.
+* Remaining inverted / descriptive phrasings: "Services do not communicate via REST",
+  "Every service is deployed on Kubernetes", "All HTTP traffic goes through the gateway"
+  (no modal; a 'go through' boundary is UNKNOWN for the offline judge anyway).
 * A second verbal clause without its own subject ("Services must not use Redis and
   must use PostgreSQL") ends the first claim but yields no claim of its own.
 * An allowed channel or route given as alternatives ("only via Kafka or RabbitMQ",
@@ -284,6 +299,9 @@ _STOP_WORDS = (
     "due|owing|given|based|per|thanks|across|throughout|everywhere|between|whose|who|"
     + _MANNER_WORDS
 )
+# One word of a category noun phrase ("message broker", "HTTP client"): never a clause
+# word, so "The only broker we evaluated is X" has no category "broker we evaluated".
+_CW = rf"(?!(?:{_STOP_WORDS}|{_SUBJ_STOP}|allowed|permitted|approved|supported)\b)[\w.+#/@'-]+"
 # "in order to", "in line with": a rationale, never a location captured as ``scope``
 _NOT_SCOPE = (
     r"(?!(?:order|line|keeping|summary|short|practice|general|particular|addition|turn|"
@@ -547,6 +565,29 @@ def _b_only_category(g: dict) -> Built:
     return _only(_strip_lead(g["x"]), g["cat"])
 
 
+# Nouns that name a property of the decision, not a technology category: "The only
+# exception is ...", "The only option is to ...", "The only thing that matters is ...".
+_META_CATEGORY = frozenset(
+    """exception exceptions option options thing things way ways requirement requirements
+    difference differences change changes rule rules reason reasons problem problems issue
+    issues concern concerns constraint constraints question questions alternative
+    alternatives candidate candidates choice choices downside downsides drawback drawbacks
+    risk risks goal goals concession concessions caveat caveats case cases time person
+    people one ones remaining""".split()
+)
+
+
+def _b_only_inverted(g: dict) -> Built:
+    """ "The only <category> is X" (L-031)."""
+    cat, x = g["cat"] or "", g["x"] or ""
+    words = cat.lower().split()
+    if not words or words[-1] in _META_CATEGORY or any(w.endswith("ed") for w in words):
+        return None  # "The only option is ...", "The only broker evaluated is ..."
+    if _CHOICE_CLAUSE.search(x) or _NOT_A_NAME.search(x):
+        return None  # "The only option is to use X": a clause, not a name
+    return _only(x, cat)
+
+
 def _b_only_use_for(g: dict) -> Built:
     return _only(g["x"], g["cat"])
 
@@ -580,7 +621,81 @@ def _b_no_outside(g: dict) -> Built:
     y, z = clean_term(g["y"]), _paths(g["z"])
     if not y or not z or _MODAL_IN_TERM.search(y):
         return None  # "No module may import boto3 outside ...": a clause, not a term
+    if _CLAUSE_VERB.search(g["z"] or ""):
+        # "No code outside storage/ was reviewed", "No module outside infra/ can import X":
+        # the location list runs into a verb, so the sentence is not "No Y outside Z"
+        return None
     return y.lower(), {"target": [y], "allowed_in": z}
+
+
+# L-031: a container noun of the codebase ("No code / module / file outside Z may import
+# Y"): the restriction is on everything outside Z, not on an actor.
+_CODE_NOUNS = (
+    r"code|modules?|packages?|files?|components?|class(?:es)?|libraries|library|sources?|"
+    r"source\s+files?|directories|directory|folders?|layers?"
+)
+# A location an allowed_in list may name without a slash: "the persistence package".
+_LOCATION_NOUN = re.compile(
+    r"\b(?:package|packages|module|modules|layer|layers|directory|directories|folder|"
+    r"folders|dir|dirs|namespace|namespaces|crate|crates|subproject|subprojects|tree)$",
+    _I,
+)
+
+
+def _located(items: list[str]) -> bool:
+    """Every item names a place in the repository: a path ("internal/cache/") or a phrase
+    ending in a location noun ("the persistence package"). "caching", "admins", "2 GB",
+    "staging", "read-only queries" are not places (L-031: "restricted to" is also used
+    for purposes, people, sizes and environments)."""
+    return bool(items) and all("/" in t or _LOCATION_NOUN.search(t) for t in items)
+
+
+_NOMINAL_ACTION = (
+    ("import", "import"),
+    ("depend", "depend on"),
+    ("call", "call"),
+    ("referenc", "reference"),
+    ("access", "access"),
+)
+
+
+def _nominal_action(noun: str | None) -> str | None:
+    """The verb behind a nominal head ("imports of", "dependencies on", "calls to")."""
+    low = (noun or "").lower()
+    return next((v for p, v in _NOMINAL_ACTION if low.startswith(p)), None)
+
+
+def _b_nothing_outside(g: dict) -> Built:
+    """ "Nothing / No code outside Z may import Y": Y is allowed only inside Z. ``Z`` is an
+    exclusion, so "outside A or B" and "outside A and B" both allow A and B."""
+    y, raw_z = clean_term(g["y"]), g["out"] or ""
+    if not y or _MODAL_IN_TERM.search(y) or _CLAUSE_VERB.search(raw_z):
+        return None
+    if _NOT_ONE_TERM.search(y):
+        return None  # "may import X or Y": the forbidden side is a list, not one target
+    z = _paths(raw_z)
+    if not z:
+        return None
+    rule: dict[str, Any] = {"target": [y], "allowed_in": z, "action": _base_verb(g["v"])}
+    if g.get("manner"):
+        rule["manner"] = g["manner"].lower()
+    return y.lower(), rule
+
+
+def _b_restricted_to(g: dict) -> Built:
+    """ "Y imports are restricted to Z", "Use of Y is confined to Z", "Y is only allowed in
+    Z": a boundary, provided Z names places in the repository."""
+    y, z = _strip_lead(g["y"]), _paths(g["z"])
+    if not y or not _located(z) or _NOT_ONE_TERM.search(y) or _CLAUSE_VERB.search(y):
+        return None
+    action = _nominal_action(g.get("head") or g.get("noun"))
+    pv = g.get("pv") or g.get("pv2")
+    if not action and pv:
+        action = _base_verb(pv)
+    rule: dict[str, Any] = {"target": [y], "allowed_in": z}
+    if action:
+        rule["action"] = action
+    return y.lower(), rule
 
 
 def _b_not_outside(g: dict) -> Built:
@@ -623,8 +738,8 @@ def _b_through(g: dict) -> Built:
 
 
 def _forbid(who: str | None, items: list[str], **extra: Any) -> Built:
-    if not items:
-        return None
+    if not items or any(_NOMINAL_IN_TERM.search(t) for t in items):
+        return None  # "may add a dependency on X": a nominal phrase, not a name (L-031)
     rule: dict[str, Any] = {"forbid": items}
     rule.update({k: v for k, v in extra.items() if v})
     return (who.lower() if who else "codebase"), rule
@@ -634,12 +749,31 @@ def _b_no_actor_may(g: dict) -> Built:
     who = _strip_lead(g["who"])
     if not who:
         return None
+    if _ANAPHORIC.match(g["y"] or ""):
+        return None  # "No decision uses this format": names nothing testable
     return _forbid(who, split_list(g["y"]), action=_base_verb(g["v"]))
 
 
+# "this format", "that library", "such tools": a reference back, not a technology name
+_ANAPHORIC = re.compile(r"\s*(?:this|that|these|those|such)\b", _I)
+# The people who decide, not code: "The architecture team decided not to use X".
+_SPEAKER = re.compile(
+    r"^(?:we|i|(?:the|our)\s+(?:[\w-]+\s+){0,2}(?:team|teams|board|group|council|committee|"
+    r"guild|engineers|architects|organi[sz]ation|company))$",
+    _I,
+)
+
+
 def _b_must_not(g: dict) -> Built:
+    speaker = g.get("speaker")
+    if speaker is not None:
+        # "We / The team decided not to use X": only the deciding team speaks for the
+        # codebase; "Alice decided not to use X" reports one person's choice (L-031)
+        speaker = re.sub(r"'(?:re|m)$", "", " ".join(speaker.split()), flags=_I)
+        if not _SPEAKER.match(speaker):
+            return None
     raw_who = g.get("who")
-    if raw_who and raw_who.strip().lower() == "we":
+    if raw_who and _SPEAKER.match(" ".join(raw_who.split())):
         raw_who = None  # "We will not use X": the team speaking for the whole codebase
     who = _strip_lead(raw_who)
     if raw_who and who is None:
@@ -652,11 +786,34 @@ def _b_must_not(g: dict) -> Built:
     )
 
 
+# A nominal head left inside a term ("New dependencies on X", "Direct database access from
+# controllers"): the head was not one the pattern knows, so its modifier ("new", "from
+# controllers") would be lost -- no claim (L-031).
+_NOMINAL_IN_TERM = re.compile(
+    r"\b(?:dependenc(?:y|ies)\s+on|imports?\s+of|calls?\s+to|references?\s+to|"
+    r"(?:use|usage)\s+of|access\s+(?:from|to|of))\b",
+    _I,
+)
+
+
 def _b_not_allowed(g: dict) -> Built:
     y = _strip_lead(g["y"])
-    if not y:
+    if not y or _NOMINAL_IN_TERM.search(y):
         return None
-    return _forbid(None, [y], scope=_paths(g.get("scope")))
+    action = _nominal_action(g.get("head"))
+    manner = "directly" if g.get("direct") else None
+    return _forbid(None, [y], scope=_paths(g.get("scope")), action=action, manner=manner)
+
+
+def _b_no_dependency(g: dict) -> Built:
+    """ "A has no dependency on Y", "A must not take a dependency on Y"."""
+    built = _b_must_not({"who": g.get("who"), "y": g["y"], "v": "depend", "manner": None})
+    if built is None:
+        return None
+    subject, rule = built
+    if g.get("direct"):
+        rule = {**rule, "manner": "directly"}
+    return subject, rule
 
 
 def _b_not_be_used(g: dict) -> Built:
@@ -728,6 +885,30 @@ def _b_we_use(g: dict) -> Built:
 RULES: tuple[RulePattern, ...] = (
     # ---- boundary -------------------------------------------------------------
     RulePattern(
+        "boundary-nothing-outside",
+        "boundary",
+        '"Nothing / No code outside Z may import Y" (L-031): Y is allowed only inside Z.',
+        _rx(
+            rf"\b(?:nothing|no\s+(?:{_CODE_NOUNS}))\s+outside\s+(?:of\s+)?"
+            rf"(?P<out>{_LC}{{1,240}}?)\s+"
+            rf"(?:(?:may|can|shall|must|should|is allowed to|are allowed to|is permitted to|"
+            rf"are permitted to)\s+|ever\s+)?"
+            rf"(?:(?P<manner>{_MANNER_WORDS})\s+)?(?P<v>{_VERBS})\s+{_term('y')}{_STOP}"
+        ),
+        _b_nothing_outside,
+        examples=(
+            "Nothing outside adapters/ may import boto3.",
+            "No code outside the db/ package may use psycopg.",
+            "No module outside of infra/ imports the AWS SDK.",
+            "Nothing outside cache/ or store/ may import Redis.",
+        ),
+        non_examples=(
+            "No code outside storage/ was reviewed.",
+            "Nothing outside adapters/ needs boto3.",
+            "No other code outside adapters/ may import boto3.",
+        ),
+    ),
+    RulePattern(
         "boundary-no-outside",
         "boundary",
         '"No Y outside Z/": Y is allowed only inside Z.',
@@ -786,6 +967,39 @@ RULES: tuple[RulePattern, ...] = (
         non_examples=(
             "Cloud provider SDKs may be imported from anywhere.",
             "Cloud SDKs may only be discussed in meetings.",
+        ),
+    ),
+    RulePattern(
+        "boundary-restricted-to",
+        "boundary",
+        '"Y imports are restricted to Z", "Use of Y is confined to Z", "Y is only allowed in '
+        'Z" (L-031); Z must name a place (a path or "the X package / layer / module").',
+        _rx(
+            rf"(?:\b(?:the\s+)?(?P<head>use|usage|imports?|access|calls?|dependenc(?:y|ies))"
+            rf"\s+(?:of|to|on)\s+)?{_subj('y')}"
+            rf"(?:\s+(?P<noun>imports?|usage|use|access|calls?|dependenc(?:y|ies)))?\s+"
+            rf"(?:is|are|must\s+be|shall\s+be|will\s+be|should\s+be|has\s+to\s+be|"
+            rf"have\s+to\s+be|remains?)\s+(?:strictly\s+)?(?:restricted|limited|confined)\s+"
+            rf"to\s+{_list('z')}{_LSTOP}",
+            rf"(?:\b(?:the\s+)?(?P<head>use|usage|imports?|access|calls?|dependenc(?:y|ies))"
+            rf"\s+(?:of|to|on)\s+)?{_subj('y')}"
+            rf"(?:\s+(?P<noun>imports?|usage|use|access|calls?|dependenc(?:y|ies)))?\s+"
+            rf"(?:is|are)\s+(?:(?:only|exclusively|solely)\s+(?:allowed|permitted|(?P<pv>{_PASSIVE}))"
+            rf"|(?:allowed|permitted|(?P<pv2>{_PASSIVE}))\s+(?:only|exclusively|solely))\s+"
+            rf"(?:in|within|inside|from)\s+{_list('z')}{_LSTOP}",
+        ),
+        _b_restricted_to,
+        examples=(
+            "Redis imports are restricted to internal/cache/.",
+            "Use of boto3 is confined to the adapters package.",
+            "psycopg is only allowed in db/.",
+            "The ORM is used exclusively in persistence/.",
+        ),
+        non_examples=(
+            "Redis is restricted to caching.",
+            "Access is restricted to admins.",
+            "Redis is only allowed in staging.",
+            "Redis imports are not restricted to cache/.",
         ),
     ),
     RulePattern(
@@ -886,6 +1100,33 @@ RULES: tuple[RulePattern, ...] = (
         ),
     ),
     RulePattern(
+        "only-category-inverted",
+        "only",
+        '"The only <category> is X" (L-031).',
+        _rx(
+            rf"(?<!not\s)\b(?:the|our)\s+(?:only|sole|single|one and only|exclusive)\s+"
+            rf"(?:(?:allowed|permitted|approved|supported|sanctioned)\s+)?"
+            rf"(?P<cat>{_CW}(?:\s+{_CW}){{0,3}}?)"
+            rf"(?:\s+(?:allowed|permitted|approved|supported)|\s+(?:that\s+)?we\s+"
+            rf"(?:will\s+|shall\s+)?(?:use|allow|permit|support|run))?"
+            rf"\s+(?:is|are|will be|shall be|remains|remain|stays)\s+{_list('x')}{_LSTOP}"
+        ),
+        _b_only_inverted,
+        examples=(
+            "The only datastore is PostgreSQL.",
+            "Our sole message broker will be Kafka.",
+            "The only HTTP client we use is httpx.",
+            "The only datastores are PostgreSQL and Redis.",
+        ),
+        non_examples=(
+            "The only datastore is not PostgreSQL.",
+            "The only datastore in production is PostgreSQL.",
+            "The only broker we evaluated is Kafka.",
+            "The only option is to use Kafka.",
+            "The only exception is the reporting service.",
+        ),
+    ),
+    RulePattern(
         "only-standardise-on",
         "only",
         '"We standardise on X (for Y)".',
@@ -908,20 +1149,50 @@ RULES: tuple[RulePattern, ...] = (
     ),
     # ---- forbid ---------------------------------------------------------------
     RulePattern(
+        "forbid-no-dependency",
+        "forbid",
+        '"A has no dependency on Y", "A must not take a dependency on Y" (L-031).',
+        _rx(
+            rf"(?:{_subj('who')}\s+)?(?:(?:{_NEG_MODAL})\s+(?:have|take|introduce|add|create)\s+"
+            rf"(?:a|any)\s+|(?:(?:must|shall|should|will)\s+)?(?:have|has)\s+no\s+)"
+            rf"(?:(?P<direct>direct)\s+)?(?:dependency|dependencies)\s+on\s+{_list('y')}{_LSTOP}"
+        ),
+        _b_no_dependency,
+        examples=(
+            "The domain layer has no dependency on Django.",
+            "Controllers must not take a dependency on the ORM.",
+            "The core module must have no dependencies on Flask.",
+        ),
+        non_examples=(
+            "The domain layer has a dependency on Django.",
+            "The domain layer has hardly any dependency on Django.",
+        ),
+    ),
+    RulePattern(
         "forbid-no-actor-may",
         "forbid",
         '"No <actor> may add/use Y".',
         _rx(
             rf"\bno\s+{_term('who')}\s+(?:may|shall|can|must|should|will|is allowed to|"
-            rf"are allowed to|is permitted to)\s+(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}"
+            rf"are allowed to|is permitted to)\s+(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}",
+            # present tense (L-031): "No service uses MongoDB", "No module imports boto3"
+            rf"\bno\s+(?!(?:longer|one|more|matter|doubt|other)\b)"
+            rf"(?P<who>{_CW}(?:\s+{_CW}){{0,3}}?)\s+(?:ever\s+)?"
+            rf"(?P<v>{_VERBS})\s+{_list('y')}{_LSTOP}",
         ),
         _b_no_actor_may,
         examples=(
             "No service may add another database, cache-as-database or document store "
             "without a new ADR that supersedes this one.",
             "No module may import boto3 directly.",
+            "No service uses MongoDB.",
         ),
-        non_examples=("No decision was made on caching.", "No service has been migrated yet."),
+        non_examples=(
+            "No decision was made on caching.",
+            "No service has been migrated yet.",
+            "No decision uses this format.",
+            "No one uses MongoDB.",
+        ),
     ),
     RulePattern(
         "forbid-must-not",
@@ -939,6 +1210,22 @@ RULES: tuple[RulePattern, ...] = (
             rf"(?:^|\bwe\s+(?:will|shall|must|should)\s+)avoid\s+"
             rf"(?:(?P<v>using|importing|depending on|calling|adding|introducing)\s+)?"
             rf"{_list('y')}(?:\s+(?:in|from|within|inside)\s+{_NOT_SCOPE}{_term('scope')})?{_LSTOP}",
+            # decided against (L-031): "We decided not to use X", "The team chose not to
+            # adopt X", "We decided against (using) X", "We are not going to use X",
+            # "We (will) no longer use X"
+            rf"(?:{_subj('speaker')}\s+)?(?:(?:have|has|had)\s+)?(?:decided|agreed|chosen|chose|"
+            rf"opted|resolved|elected|voted)\s+not\s+to\s+(?:(?P<manner>{_MANNER_WORDS})\s+)?"
+            rf"(?P<v>{_VERBS})\s+{_list('y')}"
+            rf"(?:\s+(?:in|from|within|inside)\s+{_NOT_SCOPE}{_term('scope')})?{_LSTOP}",
+            rf"(?:{_subj('speaker')}\s+)?(?:(?:have|has|had)\s+)?(?:decided|ruled|voted)\s+against\s+"
+            rf"(?:(?P<v>using|importing|adopting|adding|introducing|depending on|calling|"
+            rf"running|deploying|installing|bundling|vendoring|including|referencing)\s+)?"
+            rf"{_list('y')}(?:\s+(?:in|from|within|inside)\s+{_NOT_SCOPE}{_term('scope')})?{_LSTOP}",
+            rf"(?:{_subj('speaker')}\s+)?(?:(?:am|is|are)\s+)?not\s+going\s+to\s+(?P<v>{_VERBS})\s+"
+            rf"{_list('y')}(?:\s+(?:in|from|within|inside)\s+{_NOT_SCOPE}{_term('scope')})?{_LSTOP}",
+            rf"(?:{_subj('speaker')}\s+)?(?:(?:will|shall|must|should|do|does)\s+)?no\s+longer\s+"
+            rf"(?P<v>{_VERBS})\s+{_list('y')}"
+            rf"(?:\s+(?:in|from|within|inside)\s+{_NOT_SCOPE}{_term('scope')})?{_LSTOP}",
         ),
         _b_must_not,
         examples=(
@@ -951,6 +1238,11 @@ RULES: tuple[RulePattern, ...] = (
             "Services must use neither MongoDB nor Redis.",
             "We will avoid MongoDB.",
             "Avoid importing pandas in request handlers.",
+            "We decided not to use Cassandra.",
+            "The team decided against MongoDB.",
+            "We are not going to use Redux.",
+            "We're not going to adopt Redux.",
+            "We will no longer use jQuery.",
         ),
         non_examples=(
             "Services must use the event bus.",
@@ -960,6 +1252,10 @@ RULES: tuple[RulePattern, ...] = (
             "Where possible, avoid MongoDB.",
             "We should try to avoid MongoDB.",
             "If we can, we will avoid Redis.",
+            "We decided not to delay the launch.",
+            "We have not decided whether to use Cassandra.",
+            "We decided against the proposal to use MongoDB.",
+            "Alice decided not to use MongoDB.",
         ),
     ),
     RulePattern(
@@ -982,7 +1278,9 @@ RULES: tuple[RulePattern, ...] = (
         "forbid",
         '"Y is not allowed / forbidden / prohibited".',
         _rx(
-            rf"(?:\b(?:the\s+)?(?:use|usage|imports?|adoption|introduction)\s+of\s+)?"
+            rf"(?:\b(?:(?:the|any|a)\s+)?(?:(?P<direct>direct)\s+)?"
+            rf"(?P<head>use|usage|imports?|adoption|introduction|dependenc(?:y|ies)|calls?|"
+            rf"references?)\s+(?:of|on|to)\s+)?"
             rf"{_subj('y')}\s+(?:is|are|will be|shall be|remain|remains)\s+"
             rf"(?:not\s+(?:allowed|permitted)|forbidden|prohibited|banned|disallowed)"
             rf"(?:\s+(?:in|within|inside|from)\s+{_NOT_SCOPE}{_term('scope')})?{_STOP}"
@@ -993,11 +1291,14 @@ RULES: tuple[RulePattern, ...] = (
             "Global mutable singletons are forbidden.",
             "Raw SQL is prohibited in controllers.",
             "Use of MongoDB is prohibited.",
+            "Dependencies on Django are not allowed.",
+            "Any dependency on Flask is prohibited.",
         ),
         non_examples=(
             "Exceptions are allowed with approval.",
             "This is not allowed.",
             "It is forbidden.",
+            "New dependencies on Django are not allowed.",
         ),
     ),
     RulePattern(
@@ -1296,6 +1597,9 @@ _NOT_A_DECISION = re.compile(
     r"until|till|before|after|once|pending|during|meanwhile|in the (?:short|interim|meantime)|"
     r"short[- ]term)\b"
     r"|\b(?:this|next|the coming) (?:week|sprint|month|quarter|year|release)\b"
+    # "today" on its own describes the present ("No service uses X today"); "from today" /
+    # "as of today" are standing-rule fillers (L-031)
+    r"|(?<!\bfrom )(?<!\bof )\b(?:today|nowadays)\b"
     r"|\bfor (?:\w+ )?(?:days?|weeks?|sprints?|months?|quarters?|years?)\b"
     # temporal / conditional subordinate clauses, leading or not (N1): "When running
     # locally, ...", "Whenever ...", "While ...", "... when running in CI", "Where
@@ -1354,7 +1658,8 @@ _LEAD_DECOR = re.compile(
     r"importantly\s+|"
     r"(?:the|our)\s+(?:team|architecture\s+team|engineering\s+team|"
     r"(?:architecture\s+)?(?:board|group|council|committee|guild))\s+"
-    r"(?:has\s+|have\s+)?(?:agreed|decided|concluded)\s+(?:that\s+)?|"
+    # not before "not to" / "against": that is the decision itself (L-031)
+    r"(?:has\s+|have\s+)?(?:agreed|decided|concluded)\s+(?:that\s+|(?!not\s+to\b|against\b))|"
     r"we\s+(?:have\s+)?(?:agreed|decided|concluded)\s+that\s+|"
     r"it\s+(?:was|has\s+been|is)\s+(?:agreed|decided)\s+that\s+|"
     r"this\s+(?:adr|decision)\s+(?:records|establishes)\s+that\s+)"

@@ -255,12 +255,11 @@ def build(out: Path) -> Repo:
         "We decided not to use Cassandra.",
         truth="HOLDING",
         terms=("cassandra",),
-        offline="UNKNOWN_OR_SKIPPED",
         phrasing="decided-not-to",
         kind="forbid",
         style="adrtools",
         adr_dir=D,
-        tags=("unsupported-phrasing", "holding"),
+        tags=("supported", "holding"),
     )
     r.decision(
         12,
