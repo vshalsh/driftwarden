@@ -286,3 +286,110 @@ def test_r2_present_tense_team_actor_is_explicit(make_repo, files, status):
     assert v.status in (status, "UNKNOWN"), v.rationale  # never a repo-wide VIOLATED
     if v.status == "VIOLATED":
         assert all(e.ref.path.startswith("frontend_team/") for e in v.evidence)
+
+
+# ------------------------------------------------------------------ Codex round 3 (PR #36)
+
+R3_CLEAN = {
+    "requirements.txt": "boto3==1.34.0\nrequests==2.31.0\n",
+    "adapters/s3.py": "import boto3\nimport requests\n",
+    "handlers/api.py": "import os\n",
+}
+R3_DIRTY = {**R3_CLEAN, "handlers/api.py": "import os\nimport boto3\nimport requests\n"}
+
+# every verb form the new present-tense / lexical patterns accept, with the handlers as subject
+_R3_FORMS = (
+    [f"Handlers {v} no dependencies on boto3." for v in ("have", "carry", "declare", "take")]
+    + [f"The handler {v} no dependency on boto3." for v in ("has", "carries", "declares", "takes")]
+    + [f"Handlers {v} neither boto3 nor requests." for v in ("use", "import", "reference")]
+    + [
+        f"No handler {v} boto3."
+        for v in (
+            "uses",
+            "imports",
+            "depends on",
+            "references",
+            "includes",
+            "adds",
+            "introduces",
+            "bundles",
+            "installs",
+            "vendors",
+            "adopts",
+            "relies on",
+            "calls",
+            "accesses",
+            "talks to",
+        )
+    ]
+    + [f"None of the handlers {v} boto3." for v in ("use", "import", "depend on", "rely on")]
+)
+
+
+@pytest.mark.parametrize("text", _R3_FORMS)
+def test_r3_lexical_verb_subject_is_never_widened_to_the_repo(make_repo, text):
+    """Codex round 3 P1: clean handlers/ + boto3 in adapters/ must never be VIOLATED."""
+    repo, claims = _judge(make_repo, R3_CLEAN, text)
+    assert claims, text
+    for v in judge_claims(repo, claims, mode="offline"):
+        assert v.status != "VIOLATED", (text, v.rationale)
+
+
+@pytest.mark.parametrize("text", _R3_FORMS)
+def test_r3_lexical_verb_subject_dirty_actor_cites_only_the_actor(make_repo, text):
+    repo, claims = _judge(make_repo, R3_DIRTY, text)
+    for v in judge_claims(repo, claims, mode="offline"):
+        assert v.status in ("VIOLATED", "UNKNOWN"), (text, v.rationale)
+        if v.status == "VIOLATED":
+            assert all(e.ref.path.startswith("handlers/") for e in v.evidence), v.evidence
+
+
+@pytest.mark.parametrize(
+    ("text", "terms"),
+    [
+        ("We must not use both Redis and Memcached.", None),  # joint use: not two bans
+        ("We decided not to use both Redis and Memcached.", None),
+        ("We will not use both Redis and Memcached.", None),
+        ("We must not use Redis and Memcached together.", None),
+        ("We must not use Redis and Memcached at the same time.", None),
+        ("Services must not use Redis and Memcached in combination.", None),
+        ("Services must not use Redis and Memcached simultaneously.", None),
+        ("Services must use neither Redis nor Memcached.", ["Redis", "Memcached"]),
+        ("We decided not to use either Redis or Memcached.", ["Redis", "Memcached"]),
+        ("We will not use Redis or Memcached.", ["Redis", "Memcached"]),
+        ("We will not use Redis and Memcached.", ["Redis", "Memcached"]),  # as on main
+    ],
+)
+def test_r3_quantifier_forms(text, terms):
+    """Codex round 3 P2: 'both X and Y' / 'together' ban the combination (no claim);
+    'neither ... nor', 'either ... or', plain lists ban each member."""
+    ms = match_sentence(text)
+    if terms is None:
+        assert ms == [], ms
+    else:
+        (m,) = ms
+        assert m.kind == "forbid" and m.rule["forbid"] == terms
+
+
+@pytest.mark.parametrize(
+    ("text", "kinds"),
+    [
+        ("No boto3 outside adapters/, and we must not use Redis.", ["boundary", "forbid"]),
+        ("No boto3 outside adapters/ and PostgreSQL is the only datastore.", ["boundary", "only"]),
+        ("Code outside adapters/ must not import boto3, and we must not use Redis.", ["forbid"]),
+        ("Code outside src/use/ must not import boto3.", ["boundary"]),  # path kept whole
+        ("Nothing outside lib/import/ may import yaml, and we must not use Redis.", None),
+    ],
+)
+def test_r3_exclusion_guard_is_per_clause(text, kinds):
+    """Codex round 3 P2: only the claim whose own clause holds an unrepresented exclusion is
+    dropped; independent clauses keep their claims; path tokens are never cut."""
+    ms = match_sentence(text)
+    if kinds is None:
+        assert ("boundary", ["lib/import/"]) in [(m.kind, m.rule.get("allowed_in")) for m in ms]
+        assert any(m.kind == "forbid" and m.rule["forbid"] == ["Redis"] for m in ms)
+        return
+    assert sorted(m.kind for m in ms) == sorted(kinds), ms
+    for m in ms:
+        if m.kind == "forbid":
+            assert m.rule["forbid"] == ["Redis"]

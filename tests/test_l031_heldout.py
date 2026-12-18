@@ -260,13 +260,15 @@ F5_NO_ACTOR_USES: list[tuple[str, str]] = [
     ("No service uses {t} directly in staging.", "-"),
 ]
 
+# F6: dependency nouns. Since Codex round 3 a dependency ban with a named subject carries
+# it as the actor (an unscoped ban was a repo-wide false VIOLATED), so those labels name it.
 # F6: dependency nouns -- "X has no dependency on Y", "Dependencies on Y are not allowed"
 F6_DEPENDENCY_NOUNS: list[tuple[str, str]] = [
-    ("The domain layer has no dependency on {t}.", "forbid {t}"),
-    ("The core module must have no dependencies on {t}.", "forbid {t}"),
-    ("The domain model must not have any dependency on {t}.", "forbid {t}"),
+    ("The domain layer has no dependency on {t}.", "forbid {t} | actor=domain layer"),
+    ("The core module must have no dependencies on {t}.", "forbid {t} | actor=core module"),
+    ("The domain model must not have any dependency on {t}.", "forbid {t} | actor=domain model"),
     ("Services shall not take a dependency on {t}.", "forbid {t}"),
-    ("Controllers must not have a dependency on {t}.", "forbid {t}"),
+    ("Controllers must not have a dependency on {t}.", "forbid {t} | actor=controllers"),
     ("Dependencies on {t} are not allowed.", "forbid {t}"),
     ("Imports of {t} are forbidden.", "forbid {t}"),
     ("Any dependency on {t} is prohibited.", "forbid {t}"),
@@ -277,7 +279,7 @@ F6_DEPENDENCY_NOUNS: list[tuple[str, str]] = [
     # an unqualified forbid would be stricter than the text
     ("New dependencies on {t} are not allowed.", "-"),
     ("We have no dependency on {t}.", "forbid {t}"),
-    ("The API layer must not introduce a dependency on {t}.", "forbid {t}"),
+    ("The API layer must not introduce a dependency on {t}.", "forbid {t} | actor=api layer"),
     ("Therefore, dependencies on {t} are prohibited.", "forbid {t}"),
     ("Dependencies on {t} are not allowed, to limit lock-in.", "forbid {t}"),
     ("Dependencies on {t} are disallowed.", "forbid {t}"),
@@ -522,9 +524,9 @@ BLIND: dict[str, list[tuple[str, str]]] = {
         ("No service uses it.", "-"),
     ],
     "F6": [
-        ("The kernel package has no dependencies on {t}.", "forbid {t}"),
-        ("Handlers must not take any dependency on {t}.", "forbid {t}"),
-        ("Workers shall have no dependency on {t}.", "forbid {t}"),
+        ("The kernel package has no dependencies on {t}.", "forbid {t} | actor=kernel package"),
+        ("Handlers must not take any dependency on {t}.", "forbid {t} | actor=handlers"),
+        ("Workers shall have no dependency on {t}.", "forbid {t} | actor=workers"),
         ("Calls to {t} are forbidden.", "forbid {t}"),
         ("Any dependency on {t} is banned.", "forbid {t}"),
         ("References to {t} are not permitted.", "forbid {t}"),

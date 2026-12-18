@@ -919,7 +919,7 @@ def _not_matching(techs: list[Technology]):
 _WHOLE_REPO_ACTORS = frozenset(
     """code codebase module modules package packages file files component components
     anyone anything nobody everyone project repository repo application app we they
-    everything""".split()
+    everything projects repositories repos applications apps""".split()
 )
 
 
@@ -1012,6 +1012,12 @@ _PRESENT_VERBS = (
 )
 
 
+_LEXICAL_VERBS = (
+    r"(?:carry|carries|declare|declares|take|takes|contain|contains|make|makes|ship|ships|"
+    r"pull\s+in|pulls\s+in|rely\s+on|relies\s+on|talk\s+to|talks\s+to|connect\s+to|connects\s+to)"
+)
+
+
 def _is_acting(bare: str, claim: Claim) -> bool:
     """The decision sentence uses ``bare`` as its acting subject."""
     quote = " ".join(claim.source.quote.lower().split())
@@ -1021,7 +1027,10 @@ def _is_acting(bare: str, claim: Claim) -> bool:
             rf"(?<![\w-]){word}s?\s+{_ACTING_VERBS}(?![\w-])"
             rf"|\bno\s+{word}s?\s+(?:may|shall|can|must|should|will)\b"
             # present tense (L-031, Codex P1): "No handler imports boto3"
-            rf"|\bno\s+{word}s?\s+(?:ever\s+)?{_PRESENT_VERBS}(?![\w-])",
+            rf"|\bno\s+{word}s?\s+(?:ever\s+)?{_PRESENT_VERBS}(?![\w-])"
+            # a lexical present-tense verb after the subject (Codex round 3): "Handlers carry
+            # no dependencies on boto3", "Handlers use neither X nor Y"
+            rf"|(?<![\w-]){word}s?\s+(?:{_PRESENT_VERBS}|{_LEXICAL_VERBS})(?![\w-])",
             quote,
         )
     )

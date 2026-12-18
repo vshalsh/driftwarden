@@ -325,7 +325,7 @@ _CW = (
 # "in order to", "in line with": a rationale, never a location captured as ``scope``
 _NOT_SCOPE = (
     r"(?!(?:order|line|keeping|summary|short|practice|general|particular|addition|turn|"
-    r"fact|effect|total|principle|future)\b)"
+    r"fact|effect|total|principle|future|combination|tandem|parallel)\b)"
 )
 # A comma followed by a rationale / purpose phrase ends a term list: "Do not use Redis,
 # given our expertise" lists one term, not two (N3); the tail is left to clause coverage.
@@ -487,13 +487,24 @@ _NOT_A_NAME = re.compile(
 )
 
 
+_JOINT = re.compile(
+    r"\b(?:together|simultaneously|jointly|in\s+combination|at\s+the\s+same\s+time|"
+    r"side\s+by\s+side|alongside\s+each\s+other)\b",
+    re.IGNORECASE,
+)
+
+
 def split_list(raw: str | None) -> list[str]:
     """``"another database, cache-as-database or document store"`` -> three terms."""
     if raw is None:
         return []
     # "either Redis or Memcached", "both Flask and Django": the quantifier is not part of
     # the first name (L-031 D3); "neither ... nor" has its own pattern
-    raw = re.sub(r"^\s*(?:either|both)\s+", "", raw, flags=re.IGNORECASE)
+    if re.match(r"\s*both\b", raw, re.IGNORECASE) or _JOINT.search(raw):
+        # "must not use both Redis and Memcached" bans the combination, not each one
+        # (Codex round 3): not representable as forbid claims -- no claim
+        return []
+    raw = re.sub(r"^\s*either\s+", "", raw, flags=re.IGNORECASE)
     parts = re.split(r"\s*,\s*(?:(?:and|or|nor)\s+)?|\s+(?:and|or|nor|and/or)\s+", raw)
     out: list[str] = []
     for k, p in enumerate(parts):
@@ -988,6 +999,10 @@ def _b_no_dependency(g: dict) -> Built:
     if built is None:
         return None
     subject, rule = built
+    if subject != "codebase" and "actor" not in rule and not _generic_actor(subject):
+        # "Handlers carry no dependencies on boto3" (Codex round 3): the subject is the
+        # actor; carried explicitly so the judge scopes it or answers UNKNOWN
+        rule = {**rule, "actor": [subject]}
     if g.get("direct"):
         rule = {**rule, "manner": "directly"}
     return subject, rule
@@ -2646,8 +2661,23 @@ def match_sentence(sentence: str, patterns: Iterable[RulePattern] = RULES) -> li
     out = _covered(clean, out)
     if _EXCLUSION_WORD.search(clean):
         # "Code outside adapters/ must not import boto3" that no exclusion form recognised:
-        # a ban without its exclusion would cite the allowed directory (L-031 D2)
-        out = [m for m in out if m.kind == "boundary" or m.rule.get("scope")]
+        # a ban without its exclusion would cite the allowed directory (L-031 D2). Checked
+        # per clause (Codex round 3): an independent clause's claim survives.
+        clauses = _clauses(clean)
+        starts = [a for a, _ in clauses]
+
+        def own_clause(m: Match) -> str:
+            k0 = bisect.bisect_right(starts, m.span[0]) - 1
+            k1 = bisect.bisect_right(starts, max(m.span[0], m.span[1] - 1)) - 1
+            return clean[clauses[k0][0] : clauses[k1][1]]
+
+        out = [
+            m
+            for m in out
+            if m.kind == "boundary"
+            or m.rule.get("scope")
+            or not _EXCLUSION_WORD.search(own_clause(m))
+        ]
     return out
 
 

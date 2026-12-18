@@ -249,7 +249,8 @@ def test_outside_z_with_modal_keeps_the_exclusion(s):
     "s",
     [
         "We decided not to use either Redis or Memcached.",
-        "We decided against both Flask and Django.",
+        # "We decided against both Flask and Django." moved: Codex round 3 rules "both X and Y"
+        # a joint-use ban (no claim), see test_l031_rules.test_r3_quantifier_forms
         "No service uses either MySQL or Cassandra.",
         "Import of requests anywhere but gateways/ is prohibited.",
         "Depending on Cassandra is not allowed.",
