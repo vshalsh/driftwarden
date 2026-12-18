@@ -32,9 +32,14 @@ from driftwarden.report import (
     render_json,
     renderer_available,
 )
-from driftwarden.report.markdown import NO_LINKS
+from driftwarden.report.markdown import (
+    NO_LINKS,
+    artifact_link,
+    github_blob_base,
+    render_pr_comment,
+)
 from driftwarden.report.model import REPORT_SCHEMA_VERSION, Report, rule_text
-from driftwarden.report.view import regate
+from driftwarden.report.view import build_view, regate, view_stats
 
 app = typer.Typer(
     name="driftwarden",
@@ -396,8 +401,17 @@ def scan(
         "--draft-adrs",
         help="Draft MADR files for undocumented decisions (shown, never written to the repo).",
     ),
+    base: str | None = typer.Option(
+        None,
+        "--base",
+        help="PR mode: the base commit or ref (e.g. the PR's base SHA). Every claim is still "
+        "judged; findings are tagged by whether `git diff BASE...HEAD` touches them.",
+    ),
 ) -> None:
     """Scan a repository against its architecture decisions.
+
+    PR mode (--base): judges exactly what a full scan judges (a change can never hide a
+    violation) and tags each finding "in this change" or "present before this change".
 
     Exit codes:
     0 = no VIOLATED claim and no G1 grounding mismatch;
@@ -428,6 +442,14 @@ def scan(
         err.print(f"[red]error:[/red] {safe(git_error)}")
         raise typer.Exit(2) from git_error
 
+    changed: list[str] | None = None
+    if base is not None:
+        try:
+            changed = git.changed_paths(root, base, "HEAD")
+        except git.GitError as exc:
+            err.print(f"[red]error:[/red] --base: {safe(str(exc))}")
+            raise typer.Exit(2) from exc
+
     requested = cfg.mode if mode is Mode.auto else mode.value
     resolved, provider = _resolve_provider(requested, cfg, root)
 
@@ -437,6 +459,10 @@ def scan(
         f"config={safe(cfg.source or 'defaults')}",
         highlight=False,
     )
+    if changed is not None:
+        console.print(
+            f"PR mode: {safe(len(changed))} changed path(s) since {safe(base)}", highlight=False
+        )
 
     result = scan_adrs(root, cfg)
     if result.head is None:
@@ -466,6 +492,7 @@ def scan(
             provider=provider,  # type: ignore[arg-type]
             ledger=ledger,
             draft_adrs=draft_adrs,
+            changed_paths=changed,
             adrs=result,
         )
     except git.GitError as exc:
@@ -542,6 +569,40 @@ def _default_repo(report: Report) -> Path | None:
     return root
 
 
+def _load_gated(report_json: Path) -> Report:
+    """Read a saved Report JSON and re-gate it once (``view.regate``); exit 2 when it
+    cannot be read, is not a Report, or is from a newer schema."""
+    try:
+        raw = report_json.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        err.print(f"[red]error:[/red] cannot read {safe(report_json)}: {safe(exc)}")
+        raise typer.Exit(2) from exc
+    try:
+        report = Report.model_validate_json(raw)
+    except ValueError as exc:
+        first = str(exc).splitlines()[0] if str(exc) else "invalid"
+        err.print(
+            f"[red]error:[/red] {safe(report_json)} is not a DriftWarden Report JSON: {safe(first)}"
+        )
+        raise typer.Exit(2) from exc
+    if report.metadata.schema_version > REPORT_SCHEMA_VERSION:
+        err.print(
+            f"[red]error:[/red] report schema version {safe(report.metadata.schema_version)} "
+            f"is newer than this build supports ({safe(REPORT_SCHEMA_VERSION)}); "
+            "upgrade driftwarden"
+        )
+        raise typer.Exit(2)
+    gated = regate(report)
+    demoted = len(gated.could_not_verify) - len(report.could_not_verify)
+    if demoted:
+        err.print(
+            f"[yellow]warning:[/yellow] {safe(demoted)} item(s) failed the re-render check and "
+            "are reported as Could not verify",
+            highlight=False,
+        )
+    return gated
+
+
 @app.command("report")
 def report_cmd(
     report_json: Path = typer.Argument(..., help="A Report JSON written by scan."),
@@ -579,34 +640,7 @@ def report_cmd(
         err.print("[red]error:[/red] --format needs at least one of json,md,sarif,html")
         raise typer.Exit(2)
     _require_renderers(fmts)
-    try:
-        raw = report_json.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        err.print(f"[red]error:[/red] cannot read {safe(report_json)}: {safe(exc)}")
-        raise typer.Exit(2) from exc
-    try:
-        report = Report.model_validate_json(raw)
-    except ValueError as exc:
-        first = str(exc).splitlines()[0] if str(exc) else "invalid"
-        err.print(
-            f"[red]error:[/red] {safe(report_json)} is not a DriftWarden Report JSON: {safe(first)}"
-        )
-        raise typer.Exit(2) from exc
-    if report.metadata.schema_version > REPORT_SCHEMA_VERSION:
-        err.print(
-            f"[red]error:[/red] report schema version {safe(report.metadata.schema_version)} "
-            f"is newer than this build supports ({safe(REPORT_SCHEMA_VERSION)}); "
-            "upgrade driftwarden"
-        )
-        raise typer.Exit(2)
-    gated = regate(report)
-    demoted = len(gated.could_not_verify) - len(report.could_not_verify)
-    if demoted:
-        err.print(
-            f"[yellow]warning:[/yellow] {safe(demoted)} item(s) failed the re-render check and "
-            "are reported as Could not verify",
-            highlight=False,
-        )
+    gated = _load_gated(report_json)
     if repo is not None and not repo.is_dir():
         err.print(f"[red]error:[/red] --repo is not a directory: {safe(repo)}")
         raise typer.Exit(2)
@@ -615,6 +649,118 @@ def report_cmd(
     _write_reports(gated, fmts, out_dir, repo_root=root)
     if exit_code:
         raise typer.Exit(gated.summary.exit_code)
+
+
+class FailOn(str, Enum):
+    verified_violation = "verified-violation"
+    none = "none"
+
+
+@app.command("pr-comment")
+def pr_comment_cmd(
+    report_json: Path = typer.Argument(..., help="A Report JSON written by scan."),
+    out: Path | None = typer.Option(
+        None, "--out", help="Write the comment to this file. Default: print it to stdout."
+    ),
+    artifact_url: str | None = typer.Option(
+        None,
+        "--artifact-url",
+        help="https:// URL of the uploaded full report; linked from the comment and from "
+        "any truncation note.",
+    ),
+    links: bool = typer.Option(
+        True,
+        "--links/--no-links",
+        help="Link ADR lines to GITHUB_SERVER_URL/GITHUB_REPOSITORY/blob/<commit> when those "
+        "variables are set (GitHub Actions); otherwise locations are plain text.",
+    ),
+) -> None:
+    """Render the sticky GitHub PR comment from a saved Report JSON.
+
+    The report is re-gated first (as `report` does), so only VERIFIED findings are shown
+    as facts; everything else is under Could not verify. The comment starts with the
+    hidden marker <!-- driftwarden-report -->, escapes every repo-derived value (no
+    HTML, links, @mentions or marker forgery) and stays under GitHub's 65,536-character
+    limit, truncating with a link to --artifact-url.
+    Exit codes: 0 = written; 2 = unreadable report or unwritable output.
+    """
+    gated = _load_gated(report_json)
+    link_base = github_blob_base(gated) if links else None
+    if artifact_url and artifact_link(artifact_url) is None:
+        err.print(
+            "[yellow]warning:[/yellow] --artifact-url is not a plain https:// URL; not linked",
+            highlight=False,
+        )
+    text = render_pr_comment(gated, link_base=link_base, artifact_url=artifact_url)
+    if out is None:
+        # Raw text on stdout (no rich markup or highlighting): the comment body itself.
+        typer.echo(text, nl=False)
+        return
+    try:
+        _atomic_write(out, text)
+    except OSError as exc:
+        err.print(f"[red]error:[/red] cannot write {safe(out)}: {safe(exc)}")
+        raise typer.Exit(2) from exc
+    console.print(f"Wrote PR comment: {safe(out)}", highlight=False, soft_wrap=True)
+
+
+def _output_value(value: object) -> str:
+    """One line, safe for a ``key=value`` line in ``$GITHUB_OUTPUT``."""
+    return re.sub(r"[\r\n]", " ", str(value))
+
+
+@app.command("gate")
+def gate_cmd(
+    report_json: Path = typer.Argument(..., help="A Report JSON written by scan."),
+    fail_on: FailOn = typer.Option(
+        FailOn.verified_violation,
+        "--fail-on",
+        help="verified-violation: exit 1 when any VERIFIED violation is shown; none: exit 0.",
+    ),
+    github_output: Path | None = typer.Option(
+        None,
+        "--github-output",
+        help="Append key=value outputs (violated, drifting, could-not-verify, in-change-"
+        "violated, exit-code, drift-score, failed) to this file, e.g. $GITHUB_OUTPUT.",
+    ),
+) -> None:
+    """Decide pass/fail for CI from a saved Report JSON (the Action's check).
+
+    Counts come from the re-gated, verified view (what every report shows), never from
+    the stored summary. Only VERIFIED violations can fail: Could not verify items, G1
+    mismatches and drifting claims never do.
+    Exit codes: 0 = pass; 1 = --fail-on verified-violation and at least one VERIFIED
+    violation; 2 = unreadable report or unwritable output file.
+    """
+    gated = _load_gated(report_json)
+    view = build_view(gated)
+    stats = view_stats(view)
+    violated = len(view.violated)
+    failed = fail_on is FailOn.verified_violation and violated > 0
+    values = {
+        "violated": violated,
+        "in-change-violated": sum(1 for f in view.violated if f.in_change),
+        "drifting": len(view.drifting),
+        "could-not-verify": len(view.could_not_verify),
+        "exit-code": stats.exit_code,
+        "drift-score": "" if stats.drift_score is None else f"{stats.drift_score:.4f}",
+        "failed": str(failed).lower(),
+    }
+    console.print(
+        f"DriftWarden gate (fail-on {safe(fail_on.value)}): {safe(violated)} verified "
+        f"violation(s), {safe(values['could-not-verify'])} could not verify, "
+        f"{safe(values['drifting'])} drifting" + (" -> FAIL" if failed else " -> pass"),
+        highlight=False,
+    )
+    if github_output is not None:
+        try:
+            with github_output.open("a", encoding="utf-8", newline="\n") as fh:
+                for k, v in values.items():
+                    fh.write(f"{k}={_output_value(v)}\n")
+        except OSError as exc:
+            err.print(f"[red]error:[/red] cannot write {safe(github_output)}: {safe(exc)}")
+            raise typer.Exit(2) from exc
+    raise typer.Exit(1 if failed else 0)
 
 
 @app.command()

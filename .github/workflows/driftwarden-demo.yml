@@ -1,0 +1,54 @@
+name: DriftWarden demo
+
+# Runs this repository's own GitHub Action (action.yml at the repo root) on its PRs: one
+# sticky PR comment and code-scanning alerts (S6). The demo config scans only the pyshop
+# test fixture inside this repository (this repo has no ADRs of its own), so the alerts
+# point at real files here. fail-on none: the demo never blocks a merge.
+#
+# Fork PRs get a read-only token: the action skips the comment and the SARIF upload and
+# still passes, with the report in the job summary and the artifact.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: driftwarden-demo-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  driftwarden:
+    name: DriftWarden (PR comment + SARIF)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      security-events: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0 # PR mode diffs against the base; history for undocumented decisions
+          persist-credentials: false
+      - name: Run DriftWarden
+        id: dw
+        uses: ./
+        with:
+          mode: auto # pr on pull_request, full on push
+          config: .github/driftwarden-demo.toml
+          fail-on: none
+          analysis: offline
+      - name: Outputs
+        shell: bash
+        env:
+          VIOLATED: ${{ steps.dw.outputs.violated }}
+          CNV: ${{ steps.dw.outputs.could-not-verify }}
+          COMMENT_URL: ${{ steps.dw.outputs.comment-url }}
+          ARTIFACT_URL: ${{ steps.dw.outputs.artifact-url }}
+        run: |
+          echo "verified violations: $VIOLATED; could not verify: $CNV"
+          echo "comment: ${COMMENT_URL:-none}; artifact: ${ARTIFACT_URL:-none}"

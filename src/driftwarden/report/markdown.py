@@ -634,17 +634,36 @@ def _comment(view: ReportView, lim: _Limits, link_base: str | None) -> str:
     return "\n".join(out).rstrip("\n") + "\n"
 
 
-def _fit(render, view: ReportView, link_base: str | None, budget: int) -> str:
+def size(text: str) -> int:
+    """Length as GitHub counts it for the comment limit: UTF-16 code units (an emoji or
+    other astral character is two), never fewer than Python's code points."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _cut(text: str, budget: int) -> str:
+    """The longest prefix of ``text`` within ``budget`` UTF-16 units, on a line boundary."""
+    lo, hi = 0, min(len(text), budget)
+    while lo < hi:  # largest prefix that fits
+        mid = (lo + hi + 1) // 2
+        if size(text[:mid]) <= budget:
+            lo = mid
+        else:
+            hi = mid - 1
+    cut = text[:lo]
+    return cut[: cut.rfind("\n")] if "\n" in cut else cut
+
+
+def _fit(
+    render, view: ReportView, link_base: str | None, budget: int, more: str = "see the full report"
+) -> str:
     text = ""
     for lim in _LADDER:
         text = render(view, lim, link_base)
-        if len(text) <= budget:
+        if size(text) <= budget:
             return text
     # Last resort (pathological sizes): cut on a line boundary and say so.
-    note = "\n\n_Report truncated to fit the GitHub comment limit; see the full report._\n"
-    cut = text[: budget - len(note)]
-    cut = cut[: cut.rfind("\n")] if "\n" in cut else cut
-    return cut + note
+    note = f"\n\n_Report truncated to fit the GitHub comment limit; {more}._\n"
+    return _cut(text, budget - size(note)) + note
 
 
 def render_markdown(
@@ -665,16 +684,35 @@ def render_markdown(
     return _fit(_full, view, link_base, COMPACT_BUDGET)
 
 
-def render_pr_comment(report: Report, *, link_base: str | None = None) -> str:
-    """Compact PR comment (for L-014): violations and could-not-verify first, with the
-    hidden marker ``<!-- driftwarden-report -->`` so the Action can find and update it.
+def artifact_link(url: str | None) -> str | None:
+    """``url`` when it is a plain ``https://`` URL that is safe as a Markdown link target
+    (no spaces, brackets, parentheses, quotes or query string), else None."""
+    if url and _HTTPS_BASE.match(url):
+        return url
+    return None
+
+
+def render_pr_comment(
+    report: Report, *, link_base: str | None = None, artifact_url: str | None = None
+) -> str:
+    """Compact PR comment (L-014): violations and could-not-verify first, with the hidden
+    marker ``<!-- driftwarden-report -->`` so the Action can find and update it.
 
     Relative links do not resolve in a PR comment, so ADR locations are links only when
     ``link_base`` is an ``https://`` blob URL (``github_blob_base(report)`` in Actions);
-    otherwise they are plain text."""
+    otherwise they are plain text. ``artifact_url`` (the uploaded report artifact, from
+    ``actions/upload-artifact``) adds a link to the full report, which is also what every
+    "… and N more" and a truncated comment point to. The result is at most
+    ``COMPACT_BUDGET`` UTF-16 units (GitHub's limit is ``GITHUB_COMMENT_LIMIT``)."""
     if not (link_base and _HTTPS_BASE.match(link_base)):
         link_base = NO_LINKS
-    return _fit(_comment, build_view(report), link_base, COMPACT_BUDGET)
+    url = artifact_link(artifact_url)
+    if url is None:
+        return _fit(_comment, build_view(report), link_base, COMPACT_BUDGET)
+    tail = f"Full report (JSON, SARIF, Markdown, HTML): [DriftWarden report artifact]({url})\n"
+    more = f"see the [full report]({url})"
+    body = _fit(_comment, build_view(report), link_base, COMPACT_BUDGET - size(tail) - 1, more)
+    return body + "\n" + tail
 
 
 __all__ = [
@@ -682,10 +720,12 @@ __all__ = [
     "GITHUB_COMMENT_LIMIT",
     "PR_COMMENT_MARKER",
     "adr_link",
+    "artifact_link",
     "code",
     "esc",
     "fenced",
     "github_blob_base",
     "render_markdown",
     "render_pr_comment",
+    "size",
 ]

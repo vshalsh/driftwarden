@@ -122,15 +122,25 @@ exit code counts every verified violation. The changed paths only tag each verdi
 files or a path its rule names, or, for require/only claims, a file was deleted or renamed or
 a manifest changed), so reports can lead with what the change touches.
 
-GitHub Action (arrives in L-014, not available yet):
+From the command line, PR mode is `driftwarden scan --base <base-sha>`.
+
+GitHub Action (L-014; full guide in [docs/github-action.md](docs/github-action.md)):
 
 ```yaml
-- uses: vshalsh/driftwarden@v0
+- uses: actions/checkout@v6
   with:
-    mode: pr            # judges every claim; leads with the ones this PR's diff touches
-    sarif: true         # findings appear in the Security → Code scanning tab
-    comment: true
+    fetch-depth: 0
+- uses: vshalsh/driftwarden@v0     # pin a release tag or a commit SHA
+  with:
+    mode: auto                     # pr on pull_request: every claim judged, this diff's first
+    fail-on: verified-violation    # or none; Could not verify never fails the check
+    upload-sarif: true             # findings in Security → Code scanning (security-events: write)
+    comment: true                  # one sticky PR comment (pull-requests: write)
 ```
+
+Offline by default (no API key, no network during the scan). On fork PRs the token is
+read-only, so the comment and the SARIF upload are skipped and the report goes to the job
+summary and the artifact.
 
 ## What a finding looks like
 
