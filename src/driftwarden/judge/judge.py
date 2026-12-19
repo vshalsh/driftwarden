@@ -117,6 +117,7 @@ from driftwarden.models import (
     WORKTREE,
     Claim,
     Evidence,
+    GroundingOrigin,
     GroundingResult,
     Provenance,
     Verdict,
@@ -233,9 +234,18 @@ def verify_evidence(
     return results
 
 
-def gate(verdict: Verdict, repo: str | Path, *, extra_reasons: list[str] | None = None) -> Verdict:
+def gate(
+    verdict: Verdict,
+    repo: str | Path,
+    *,
+    extra_reasons: list[str] | None = None,
+    origin: GroundingOrigin = "rule",
+) -> Verdict:
     """Re-verify every evidence item ``verdict`` cites. Any failure (or any
     ``extra_reasons``) turns it into UNKNOWN / MISMATCH with the reasons.
+
+    ``origin`` (L-033) is stamped on the new G2/G3 rows: ``"model"`` when the verdict's
+    citations came from the LLM judge, ``"rule"`` (default) for rule verdicts.
 
     Also refuses (MISMATCH) a citation of vendored third-party code: evidence
     collection never offers one (L-030), so such a citation is a defect, never a
@@ -251,6 +261,8 @@ def gate(verdict: Verdict, repo: str | Path, *, extra_reasons: list[str] | None 
         for r in verify_evidence(
             repo, ev, commit=verdict.commit, subject=f"{verdict.claim_id}/{ev.id}"
         ):
+            if r.origin != origin:
+                r = r.model_copy(update={"origin": origin})
             checks.append(r)
             if r.status != "VERIFIED":
                 reasons.append(f"{ev.id}: {r.reason}")
@@ -619,7 +631,7 @@ def llm_verdict(claim: Claim, es: EvidenceSet, reply: dict[str, Any]) -> tuple[V
         rejected.append(
             GroundingResult(
                 check_id="G2", status="MISMATCH", reason=reason, provenance=prov,
-                subject=f"{claim.id}/citation-{n}",
+                subject=f"{claim.id}/citation-{n}", origin="model",
             )
         )  # fmt: skip
 
@@ -738,7 +750,9 @@ class Judge:
                 update={"notes": [*ruled.notes, f"LLM judge failed, rule verdict kept: {exc}"]}
             )
         pre, problems = llm_verdict(claim, es, result.value)
-        proposed = gate(Verdict.model_validate(_loose(pre)), self.root, extra_reasons=problems)
+        proposed = gate(
+            Verdict.model_validate(_loose(pre)), self.root, extra_reasons=problems, origin="model"
+        )
         self._record(proposed.checks)
 
         if ruled.grounding != "VERIFIED":

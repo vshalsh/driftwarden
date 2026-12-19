@@ -87,7 +87,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from driftwarden import git
 from driftwarden.config import Config
@@ -107,6 +107,8 @@ TimelineStatus = Literal["FOUND", "NOT_VIOLATED_AT_HEAD", "TRUNCATED", "UNKNOWN"
 TruncatedBy = Literal["shallow", "max_commits"]
 SearchMode = Literal["exhaustive", "sampled"]
 
+QUARANTINED = ("first_violating_commit", "parent", "head", "author_date", "subject")
+"""Fields a non-VERIFIED entry never states; their values move to ``proposed_<name>``."""
 DEFAULT_MAX_COMMITS = 500
 EXHAUSTIVE_MAX_COMMITS = 300
 SNAPSHOT_CACHE_SIZE = 64
@@ -166,7 +168,47 @@ class TimelineEntry(BaseModel):
     proposed_status: TimelineStatus | None = Field(
         default=None, description="What the search proposed before the G4 gate."
     )
+    proposed_first_violating_commit: str | None = Field(
+        default=None,
+        description="Not VERIFIED only: the commit the search proposed (never shown as a fact).",
+    )
+    proposed_parent: str | None = Field(
+        default=None, description="Not VERIFIED only: the proposed parent (never shown)."
+    )
+    proposed_head: str | None = Field(
+        default=None, description="Not VERIFIED only: the head the entry named (never shown)."
+    )
+    proposed_author_date: str | None = Field(
+        default=None, description="Not VERIFIED only: the proposed author date (never shown)."
+    )
+    proposed_subject: str | None = Field(
+        default=None, description="Not VERIFIED only: the proposed subject (never shown)."
+    )
     checks: list[GroundingResult] = Field(default_factory=list, description="G4 results.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _quarantine_unverified(cls, data: object) -> object:
+        """D1 (L-034 system test): an entry that is not VERIFIED states no commit facts.
+        Its commit, parent, head, date and subject move to ``proposed_*`` (kept for the
+        record, read by no reporter) and the fact fields are None, in memory and in JSON."""
+        if not isinstance(data, dict) or data.get("grounding", "VERIFIED") == "VERIFIED":
+            return data
+        data = dict(data)
+        for name in QUARANTINED:
+            value = data.get(name)
+            if value is not None:
+                if data.get(f"proposed_{name}") is None:
+                    data[f"proposed_{name}"] = value
+                data[name] = None
+        return data
+
+    @field_validator("author_date")
+    @classmethod
+    def _canonical_date(cls, v: str | None) -> str | None:
+        """One serialised form whatever the git version wrote (``Z`` or ``+00:00``):
+        ``git.canonical_date``. Saved reports in either form load to the same entry."""
+        return git.canonical_date(v) if isinstance(v, str) else v
 
     @property
     def could_not_verify(self) -> bool:
@@ -195,6 +237,10 @@ class TimelineEntry(BaseModel):
             raise ValueError("a timeline entry that is not VERIFIED needs reasons")
         if self.grounding == "VERIFIED" and (self.reasons or self.proposed_status is not None):
             raise ValueError("a VERIFIED timeline entry has no reasons and no proposed status")
+        if self.grounding == "VERIFIED" and any(
+            getattr(self, f"proposed_{n}") is not None for n in QUARANTINED
+        ):
+            raise ValueError("a VERIFIED timeline entry has no proposed_* fields")
         if self.status == "UNKNOWN" and self.grounding == "VERIFIED":
             raise ValueError("an UNKNOWN timeline entry cannot be VERIFIED")
         if self.status == "FOUND" and not (

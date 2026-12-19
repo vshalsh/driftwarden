@@ -60,4 +60,4 @@ def test_scan_repo_without_adrs(make_repo, tmp_path):
     res = runner.invoke(app, ["scan", str(repo), "--out", str(tmp_path / "o")])
     assert res.exit_code == 0
     assert "No ADRs found" in res.output
-    assert "Not yet implemented" in res.output
+    assert "Not yet implemented" not in res.output  # L-034: the timeline is wired

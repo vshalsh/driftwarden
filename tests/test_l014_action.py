@@ -704,7 +704,9 @@ def test_gate_counts_and_exit_codes(tmp_path):
 def test_gate_passes_without_violations_even_with_could_not_verify(tmp_path):
     r = load_fixture()
     claims = [c for c in r.claims if c.status != "VIOLATED"]
-    rpt = _write_report(tmp_path, r.model_copy(update={"claims": claims}))
+    kept = {c.claim.id for c in claims}
+    timeline = [e for e in r.timeline if e.claim_id in kept]  # no orphaned timeline entries
+    rpt = _write_report(tmp_path, r.model_copy(update={"claims": claims, "timeline": timeline}))
     res = runner.invoke(app, ["gate", str(rpt), "--github-output", str(tmp_path / "o")])
     assert res.exit_code == 0  # G1 mismatch / could-not-verify never fail the check
     assert "could-not-verify=4" in (tmp_path / "o").read_text()

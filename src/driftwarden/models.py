@@ -91,6 +91,9 @@ class DependencyRef(BaseModel):
     )
 
 
+GroundingOrigin = Literal["model", "rule"]
+
+
 class GroundingResult(BaseModel):
     """Outcome of a deterministic verifier run on one provenance record."""
 
@@ -101,6 +104,12 @@ class GroundingResult(BaseModel):
         default=None, description="None only for checks on bare commit ids (G5)."
     )
     subject: str | None = Field(default=None, description="What was checked, e.g. 'ADR-0007'.")
+    origin: GroundingOrigin = Field(
+        default="rule",
+        description="Who produced the provenance being checked (L-033): 'model' when it "
+        "came from an LLM output (a claim quote proposed by the model, a judge citation), "
+        "'rule' for everything deterministic code produced. S4 counts 'model' rows only.",
+    )
 
 
 # --------------------------------------------------------------------------- claims

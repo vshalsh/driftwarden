@@ -29,6 +29,7 @@
         "checks": [
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 2,
@@ -42,6 +43,7 @@
           },
           {
             "check_id": "G3",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "ecosystem": "pypi",
@@ -57,6 +59,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 3,
@@ -154,6 +157,7 @@
         "checks": [
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 5,
@@ -225,6 +229,7 @@
         "checks": [
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 5,
@@ -238,6 +243,7 @@
           },
           {
             "check_id": "G3",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "ecosystem": "pypi",
@@ -253,6 +259,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 3,
@@ -351,6 +358,7 @@
         "checks": [
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 4,
@@ -364,6 +372,7 @@
           },
           {
             "check_id": "G3",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "ecosystem": "pypi",
@@ -379,6 +388,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 1,
@@ -474,6 +484,7 @@
         "checks": [
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 6,
@@ -487,6 +498,7 @@
           },
           {
             "check_id": "G3",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "ecosystem": "pypi",
@@ -502,6 +514,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 1,
@@ -690,6 +703,7 @@
       "format": "nygard",
       "g1": {
         "check_id": "G1",
+        "origin": "rule",
         "provenance": {
           "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
           "line_end": 13,
@@ -723,6 +737,7 @@
       "format": "nygard",
       "g1": {
         "check_id": "G1",
+        "origin": "rule",
         "provenance": {
           "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
           "line_end": 13,
@@ -756,6 +771,7 @@
       "format": "nygard",
       "g1": {
         "check_id": "G1",
+        "origin": "rule",
         "provenance": {
           "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
           "line_end": 13,
@@ -789,6 +805,7 @@
       "format": "nygard",
       "g1": {
         "check_id": "G1",
+        "origin": "rule",
         "provenance": {
           "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
           "line_end": 13,
@@ -822,6 +839,7 @@
       "format": "nygard",
       "g1": {
         "check_id": "G1",
+        "origin": "rule",
         "provenance": {
           "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
           "line_end": 13,
@@ -853,6 +871,7 @@
       "format": "nygard",
       "g1": {
         "check_id": "G1",
+        "origin": "rule",
         "provenance": {
           "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
           "line_end": 13,
@@ -886,6 +905,7 @@
       "format": "madr",
       "g1": {
         "check_id": "G1",
+        "origin": "rule",
         "provenance": {
           "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
           "line_end": 14,
@@ -918,6 +938,7 @@
       "checks": [
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -931,6 +952,7 @@
         },
         {
           "check_id": "G3",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "ecosystem": "pypi",
@@ -946,6 +968,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -959,6 +982,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 5,
@@ -972,6 +996,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
           "status": "VERIFIED",
@@ -979,6 +1004,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -992,6 +1018,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -1005,6 +1032,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -1018,6 +1046,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -1031,6 +1060,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 5,
@@ -1044,6 +1074,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 5,
@@ -1057,6 +1088,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "draft text is exactly the rendering of UD-cloud-sdk-aws-sdk",
           "status": "VERIFIED",
@@ -1064,6 +1096,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -1077,6 +1110,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -1090,6 +1124,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 5,
@@ -1103,6 +1138,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -1116,6 +1152,7 @@
         },
         {
           "check_id": "G3",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "ecosystem": "pypi",
@@ -1131,6 +1168,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -1144,6 +1182,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 5,
@@ -1157,6 +1196,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
           "status": "VERIFIED",
@@ -1164,6 +1204,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "draft parses back with title 'Use Aws sdk for cloud SDK' and status 'proposed'",
           "status": "VERIFIED",
@@ -1229,6 +1270,7 @@
         "checks": [
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 3,
@@ -1242,6 +1284,7 @@
           },
           {
             "check_id": "G3",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "ecosystem": "pypi",
@@ -1257,6 +1300,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 1,
@@ -1270,6 +1314,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 5,
@@ -1283,6 +1328,7 @@
           },
           {
             "check_id": "G5",
+            "origin": "rule",
             "provenance": null,
             "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
             "status": "VERIFIED",
@@ -1290,6 +1336,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 3,
@@ -1303,6 +1350,7 @@
           },
           {
             "check_id": "G5",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 3,
@@ -1316,6 +1364,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 1,
@@ -1329,6 +1378,7 @@
           },
           {
             "check_id": "G5",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 1,
@@ -1342,6 +1392,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 5,
@@ -1355,6 +1406,7 @@
           },
           {
             "check_id": "G5",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 5,
@@ -1494,6 +1546,7 @@
       "checks": [
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 2,
@@ -1507,6 +1560,7 @@
         },
         {
           "check_id": "G3",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "ecosystem": "pypi",
@@ -1522,6 +1576,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -1535,6 +1590,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
           "status": "VERIFIED",
@@ -1542,6 +1598,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 2,
@@ -1555,6 +1612,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 2,
@@ -1568,6 +1626,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -1581,6 +1640,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -1594,6 +1654,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "draft text is exactly the rendering of UD-datastore-mongodb",
           "status": "VERIFIED",
@@ -1601,6 +1662,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 2,
@@ -1614,6 +1676,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -1627,6 +1690,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 2,
@@ -1640,6 +1704,7 @@
         },
         {
           "check_id": "G3",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "ecosystem": "pypi",
@@ -1655,6 +1720,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -1668,6 +1734,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
           "status": "VERIFIED",
@@ -1675,6 +1742,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "draft parses back with title 'Use Mongodb for datastore' and status 'proposed'",
           "status": "VERIFIED",
@@ -1726,6 +1794,7 @@
         "checks": [
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 2,
@@ -1739,6 +1808,7 @@
           },
           {
             "check_id": "G3",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "ecosystem": "pypi",
@@ -1754,6 +1824,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 3,
@@ -1767,6 +1838,7 @@
           },
           {
             "check_id": "G5",
+            "origin": "rule",
             "provenance": null,
             "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
             "status": "VERIFIED",
@@ -1774,6 +1846,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 2,
@@ -1787,6 +1860,7 @@
           },
           {
             "check_id": "G5",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 2,
@@ -1800,6 +1874,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 3,
@@ -1813,6 +1888,7 @@
           },
           {
             "check_id": "G5",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 3,
@@ -1923,6 +1999,7 @@
       "checks": [
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 6,
@@ -1936,6 +2013,7 @@
         },
         {
           "check_id": "G3",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "ecosystem": "pypi",
@@ -1951,6 +2029,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -1964,6 +2043,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
           "status": "VERIFIED",
@@ -1971,6 +2051,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 6,
@@ -1984,6 +2065,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 6,
@@ -1997,6 +2079,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -2010,6 +2093,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -2023,6 +2107,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "draft text is exactly the rendering of UD-queue-kafka",
           "status": "VERIFIED",
@@ -2030,6 +2115,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 6,
@@ -2043,6 +2129,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -2056,6 +2143,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 6,
@@ -2069,6 +2157,7 @@
         },
         {
           "check_id": "G3",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "ecosystem": "pypi",
@@ -2084,6 +2173,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -2097,6 +2187,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
           "status": "VERIFIED",
@@ -2104,6 +2195,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "draft parses back with title 'Use Kafka for queue / message broker' and status 'proposed'",
           "status": "VERIFIED",
@@ -2155,6 +2247,7 @@
         "checks": [
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 6,
@@ -2168,6 +2261,7 @@
           },
           {
             "check_id": "G3",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "ecosystem": "pypi",
@@ -2183,6 +2277,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 1,
@@ -2196,6 +2291,7 @@
           },
           {
             "check_id": "G5",
+            "origin": "rule",
             "provenance": null,
             "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
             "status": "VERIFIED",
@@ -2203,6 +2299,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 6,
@@ -2216,6 +2313,7 @@
           },
           {
             "check_id": "G5",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 6,
@@ -2229,6 +2327,7 @@
           },
           {
             "check_id": "G2",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 1,
@@ -2242,6 +2341,7 @@
           },
           {
             "check_id": "G5",
+            "origin": "rule",
             "provenance": {
               "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
               "line_end": 1,
@@ -2370,9 +2470,9 @@
       },
       "G4": {
         "mismatch": 0,
-        "pass_rate": null,
-        "total": 0,
-        "verified": 0
+        "pass_rate": 1.0,
+        "total": 35,
+        "verified": 35
       },
       "G5": {
         "mismatch": 0,
@@ -2388,9 +2488,9 @@
       }
     },
     "mismatch": 3,
-    "pass_rate": 0.9716981132075472,
-    "total": 106,
-    "verified": 103
+    "pass_rate": 0.9787234042553191,
+    "total": 141,
+    "verified": 138
   },
   "metadata": {
     "changed_paths": null,
@@ -2425,13 +2525,520 @@
     "undocumented": 3,
     "unknown": 2
   },
-  "timeline": [],
+  "timeline": [
+    {
+      "author_date": "2026-01-01T00:00:00+00:00",
+      "checks": [
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: 1 first-parent commit(s) of c80cc5a0effc, oldest c80cc5a0effc",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "(a) c80cc5a0effc is the root commit",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "(d) c80cc5a0effc: subject and date match: author_date 2026-01-01T00:00:00+00:00, subject \"fixture\"",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "notes: 3 fixed note(s) re-derived",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "(b) at c80cc5a0effc the claim is VERIFIED VIOLATED",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "line_end": 2,
+            "line_start": 2,
+            "path": "requirements.txt",
+            "quote": "pymongo==4.6.1"
+          },
+          "reason": "(b) evidence e1: G2/G3 verified",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "line_end": 3,
+            "line_start": 3,
+            "path": "src/shop/legacy/catalog.py",
+            "quote": "from pymongo import MongoClient"
+          },
+          "reason": "(b) evidence e2: G2/G3 verified",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "head c80cc5a0effc: claim is VERIFIED VIOLATED; c80cc5a0effc is 0 first-parent commit(s) below it",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: c80cc5a0effc is the most recent held -> violated transition",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: earlier transitions []",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: non_monotonic is False",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "notes: 0 gap note(s) re-derived from the full window",
+          "status": "VERIFIED",
+          "subject": "ADR-0001.c1/timeline"
+        }
+      ],
+      "claim_id": "ADR-0001.c1",
+      "commits_in_window": 1,
+      "commits_judged": 1,
+      "earlier_transitions": [],
+      "evidence": [
+        {
+          "dependency": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "ecosystem": "pypi",
+            "line": 2,
+            "manifest_path": "requirements.txt",
+            "package": "pymongo",
+            "scope": null,
+            "version_spec": "==4.6.1"
+          },
+          "detail": "requirements.txt:2 declares pymongo ==4.6.1",
+          "id": "e1",
+          "kind": "dependency",
+          "production": true,
+          "ref": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "line_end": 2,
+            "line_start": 2,
+            "path": "requirements.txt",
+            "quote": "pymongo==4.6.1"
+          },
+          "relation": "alternative",
+          "technology": "mongodb"
+        },
+        {
+          "dependency": null,
+          "detail": "src/shop/legacy/catalog.py:3 imports pymongo",
+          "id": "e2",
+          "kind": "import",
+          "production": true,
+          "ref": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "line_end": 3,
+            "line_start": 3,
+            "path": "src/shop/legacy/catalog.py",
+            "quote": "from pymongo import MongoClient"
+          },
+          "relation": "alternative",
+          "technology": "mongodb"
+        }
+      ],
+      "first_violating_commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+      "grounding": "VERIFIED",
+      "head": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+      "non_monotonic": false,
+      "notes": [
+        "window: 1 first-parent commit(s) of c80cc5a0effc",
+        "exhaustive search: all 1 commit(s) of the window judged",
+        "violated since the first commit"
+      ],
+      "oldest_available": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+      "parent": null,
+      "proposed_author_date": null,
+      "proposed_first_violating_commit": null,
+      "proposed_head": null,
+      "proposed_parent": null,
+      "proposed_status": null,
+      "proposed_subject": null,
+      "reasons": [],
+      "search": "exhaustive",
+      "status": "FOUND",
+      "subject": "fixture",
+      "truncated_by": null
+    },
+    {
+      "author_date": "2026-01-01T00:00:00+00:00",
+      "checks": [
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: 1 first-parent commit(s) of c80cc5a0effc, oldest c80cc5a0effc",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "(a) c80cc5a0effc is the root commit",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "(d) c80cc5a0effc: subject and date match: author_date 2026-01-01T00:00:00+00:00, subject \"fixture\"",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "notes: 3 fixed note(s) re-derived",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "(b) at c80cc5a0effc the claim is VERIFIED VIOLATED",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "line_end": 5,
+            "line_start": 5,
+            "path": "src/shop/reports.py",
+            "quote": "import boto3  # TODO: move behind the storage adapter"
+          },
+          "reason": "(b) evidence e1: G2/G3 verified",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "head c80cc5a0effc: claim is VERIFIED VIOLATED; c80cc5a0effc is 0 first-parent commit(s) below it",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: c80cc5a0effc is the most recent held -> violated transition",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: earlier transitions []",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: non_monotonic is False",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "notes: 0 gap note(s) re-derived from the full window",
+          "status": "VERIFIED",
+          "subject": "ADR-0002.c1/timeline"
+        }
+      ],
+      "claim_id": "ADR-0002.c1",
+      "commits_in_window": 1,
+      "commits_judged": 1,
+      "earlier_transitions": [],
+      "evidence": [
+        {
+          "dependency": null,
+          "detail": "src/shop/reports.py:5 imports boto3",
+          "id": "e1",
+          "kind": "import",
+          "production": true,
+          "ref": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "line_end": 5,
+            "line_start": 5,
+            "path": "src/shop/reports.py",
+            "quote": "import boto3  # TODO: move behind the storage adapter"
+          },
+          "relation": "outside_boundary",
+          "technology": "aws-sdk"
+        }
+      ],
+      "first_violating_commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+      "grounding": "VERIFIED",
+      "head": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+      "non_monotonic": false,
+      "notes": [
+        "window: 1 first-parent commit(s) of c80cc5a0effc",
+        "exhaustive search: all 1 commit(s) of the window judged",
+        "violated since the first commit"
+      ],
+      "oldest_available": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+      "parent": null,
+      "proposed_author_date": null,
+      "proposed_first_violating_commit": null,
+      "proposed_head": null,
+      "proposed_parent": null,
+      "proposed_status": null,
+      "proposed_subject": null,
+      "reasons": [],
+      "search": "exhaustive",
+      "status": "FOUND",
+      "subject": "fixture",
+      "truncated_by": null
+    },
+    {
+      "author_date": "2026-01-01T00:00:00+00:00",
+      "checks": [
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: 1 first-parent commit(s) of c80cc5a0effc, oldest c80cc5a0effc",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "(a) c80cc5a0effc is the root commit",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "(d) c80cc5a0effc: subject and date match: author_date 2026-01-01T00:00:00+00:00, subject \"fixture\"",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "notes: 3 fixed note(s) re-derived",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "(b) at c80cc5a0effc the claim is VERIFIED VIOLATED",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "line_end": 6,
+            "line_start": 6,
+            "path": "requirements.txt",
+            "quote": "kafka-python==2.0.2"
+          },
+          "reason": "(b) evidence e1: G2/G3 verified",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "line_end": 1,
+            "line_start": 1,
+            "path": "src/shop/events.py",
+            "quote": "from kafka import KafkaProducer"
+          },
+          "reason": "(b) evidence e2: G2/G3 verified",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "head c80cc5a0effc: claim is VERIFIED VIOLATED; c80cc5a0effc is 0 first-parent commit(s) below it",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: c80cc5a0effc is the most recent held -> violated transition",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: earlier transitions []",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "window: non_monotonic is False",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        },
+        {
+          "check_id": "G4",
+          "origin": "rule",
+          "provenance": null,
+          "reason": "notes: 0 gap note(s) re-derived from the full window",
+          "status": "VERIFIED",
+          "subject": "ADR-0005.c1/timeline"
+        }
+      ],
+      "claim_id": "ADR-0005.c1",
+      "commits_in_window": 1,
+      "commits_judged": 1,
+      "earlier_transitions": [],
+      "evidence": [
+        {
+          "dependency": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "ecosystem": "pypi",
+            "line": 6,
+            "manifest_path": "requirements.txt",
+            "package": "kafka-python",
+            "scope": null,
+            "version_spec": "==2.0.2"
+          },
+          "detail": "requirements.txt:6 declares kafka-python ==2.0.2",
+          "id": "e1",
+          "kind": "dependency",
+          "production": true,
+          "ref": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "line_end": 6,
+            "line_start": 6,
+            "path": "requirements.txt",
+            "quote": "kafka-python==2.0.2"
+          },
+          "relation": "alternative",
+          "technology": "kafka"
+        },
+        {
+          "dependency": null,
+          "detail": "src/shop/events.py:1 imports kafka",
+          "id": "e2",
+          "kind": "import",
+          "production": true,
+          "ref": {
+            "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+            "line_end": 1,
+            "line_start": 1,
+            "path": "src/shop/events.py",
+            "quote": "from kafka import KafkaProducer"
+          },
+          "relation": "alternative",
+          "technology": "kafka"
+        }
+      ],
+      "first_violating_commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+      "grounding": "VERIFIED",
+      "head": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+      "non_monotonic": false,
+      "notes": [
+        "window: 1 first-parent commit(s) of c80cc5a0effc",
+        "exhaustive search: all 1 commit(s) of the window judged",
+        "violated since the first commit"
+      ],
+      "oldest_available": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+      "parent": null,
+      "proposed_author_date": null,
+      "proposed_first_violating_commit": null,
+      "proposed_head": null,
+      "proposed_parent": null,
+      "proposed_status": null,
+      "proposed_subject": null,
+      "reasons": [],
+      "search": "exhaustive",
+      "status": "FOUND",
+      "subject": "fixture",
+      "truncated_by": null
+    }
+  ],
   "undocumented": [
     {
       "category": "cloud-sdk",
       "checks": [
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -2445,6 +3052,7 @@
         },
         {
           "check_id": "G3",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "ecosystem": "pypi",
@@ -2460,6 +3068,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -2473,6 +3082,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 5,
@@ -2486,6 +3096,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
           "status": "VERIFIED",
@@ -2493,6 +3104,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -2506,6 +3118,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -2519,6 +3132,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -2532,6 +3146,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -2545,6 +3160,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 5,
@@ -2558,6 +3174,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 5,
@@ -2691,6 +3308,7 @@
       "checks": [
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 2,
@@ -2704,6 +3322,7 @@
         },
         {
           "check_id": "G3",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "ecosystem": "pypi",
@@ -2719,6 +3338,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -2732,6 +3352,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
           "status": "VERIFIED",
@@ -2739,6 +3360,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 2,
@@ -2752,6 +3374,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 2,
@@ -2765,6 +3388,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -2778,6 +3402,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 3,
@@ -2882,6 +3507,7 @@
       "checks": [
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 6,
@@ -2895,6 +3521,7 @@
         },
         {
           "check_id": "G3",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "ecosystem": "pypi",
@@ -2910,6 +3537,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -2923,6 +3551,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": null,
           "reason": "c80cc5a0effc: commit exists and is in the history of c80cc5a0effc",
           "status": "VERIFIED",
@@ -2930,6 +3559,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 6,
@@ -2943,6 +3573,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 6,
@@ -2956,6 +3587,7 @@
         },
         {
           "check_id": "G2",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,
@@ -2969,6 +3601,7 @@
         },
         {
           "check_id": "G5",
+          "origin": "rule",
           "provenance": {
             "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
             "line_end": 1,

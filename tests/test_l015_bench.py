@@ -577,7 +577,14 @@ def test_s4_counts_only_citation_rows(tmp_path):
     lg = S.read_ledger(tmp_path)
     assert lg["rows"] == len(rows)
     assert lg["pass_rate"] == pytest.approx(24 / 26)  # overall grounding, reported separately
-    assert lg["citation"] == {"rows": 5, "verified": 3, "mismatch": 2, "pass_rate": 0.6}
+    # legacy rows (no origin, pre-L-033): subject heuristic, counted as legacy_rows
+    assert lg["citation"] == {
+        "rows": 5,
+        "verified": 3,
+        "mismatch": 2,
+        "pass_rate": 0.6,
+        "legacy_rows": 5,
+    }
     s4 = S.score(synthetic(), PERFECT, ledger_dir=tmp_path)["thresholds"]["S4"]
     assert s4["citation_accuracy"] == 0.6 and s4["ledger_rows"] == 5
     assert s4["grounding_rows"] == 26 and s4["pass"] is False

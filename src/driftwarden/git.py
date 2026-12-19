@@ -6,6 +6,7 @@ what a user would see on the command line.
 
 from __future__ import annotations
 
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -117,6 +118,20 @@ def ls_tree(repo: str | Path, commit: str) -> list[str]:
     return [p for p in out.split("\0") if p]
 
 
+_UTC_Z = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+
+def canonical_date(value: str) -> str:
+    """The one spelling of a git UTC date: ``git log %aI`` prints UTC as ``...+00:00``
+    in some git versions and ``...Z`` in others. Exactly ``YYYY-MM-DDTHH:MM:SSZ`` becomes
+    ``YYYY-MM-DDTHH:MM:SS+00:00``; EVERY other value is returned byte for byte (no
+    strip, no case change, no reparse), so a tampered date never normalises back to the
+    true one."""
+    if isinstance(value, str) and _UTC_Z.fullmatch(value):
+        return value[:-1] + "+00:00"
+    return value
+
+
 def log(
     repo: str | Path,
     path: str | None = None,
@@ -140,7 +155,12 @@ def log(
     if len(fields) % 4:
         raise GitError(f"git log: unexpected output ({len(fields)} fields)")
     return [
-        LogEntry(sha=fields[i], author=fields[i + 1], date=fields[i + 2], subject=fields[i + 3])
+        LogEntry(
+            sha=fields[i],
+            author=fields[i + 1],
+            date=canonical_date(fields[i + 2]),
+            subject=fields[i + 3],
+        )
         for i in range(0, len(fields), 4)
     ]
 

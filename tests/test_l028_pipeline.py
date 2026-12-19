@@ -91,7 +91,12 @@ def test_end_to_end_pyshop_offline(pyshop, tmp_path):
     assert all(d.status == "DRAFT" and d.written_path is None for d in r.drafts)
     assert not (pyshop / "docs" / "adr" / "0008-use-kafka-for-queue.md").exists()
     assert r.could_not_verify == []
-    assert r.timeline == []
+    # L-034: one G4-verified timeline entry per VERIFIED VIOLATED claim (pyshop has one
+    # commit, so each violation dates from the root commit)
+    assert [e.claim_id for e in r.timeline] == [c.id for c in r.verdicts("VIOLATED")]
+    for e in r.timeline:
+        assert (e.status, e.grounding, e.parent) == ("FOUND", "VERIFIED", None), e.reasons
+        assert e.first_violating_commit == r.metadata.commit
     s = r.summary
     assert s.by_status["VIOLATED"] >= 1 and s.unknown == s.by_status["UNKNOWN"] >= 1
     decided = s.by_status["HOLDING"] + s.by_status["DRIFTING"] + s.by_status["VIOLATED"]

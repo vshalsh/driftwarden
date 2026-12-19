@@ -12,7 +12,13 @@ its own VERIFIED verifier record *in this report*:
   commit is the judged commit, its path is canonical and its lines are >= 1;
 * undocumented decisions are held to the same rule (subject ``<record id>/<evidence id>``);
 * a finding with any evidence item that fails this check is **not** shown under its
-  status: it moves to *Could not verify* with the reason, anchored on the ADR line.
+  status: it moves to *Could not verify* with the reason, anchored on the ADR line;
+* a drift-timeline entry (L-034) is shown as a fact ("first violated at commit C") only
+  when it is G4 VERIFIED, FOUND or TRUNCATED, belongs to a claim shown as VIOLATED, was
+  built from that verdict's commit, carries its own G4 rows (all VERIFIED, subject
+  ``<claim id>/timeline``), names full hex SHAs, and (FOUND) its evidence is located at
+  C itself. Anything else is "first seen: unknown" and, when it claimed to be VERIFIED,
+  a *Could not verify* item (check G4).
 
 The pipeline already guarantees all of this for a fresh scan, so on a fresh scan the
 check changes nothing. It matters for ``driftwarden report REPORT.json``, which
@@ -24,8 +30,11 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
+from typing import Any
 
+from driftwarden.grounding.verify import date_subject_text
 from driftwarden.models import (
     WORKTREE,
     Claim,
@@ -44,6 +53,7 @@ from driftwarden.report.model import (
     UnverifiedItem,
     natural_key,
 )
+from driftwarden.timeline.bisect import TimelineEntry
 from driftwarden.undocumented.draft import DraftADR
 
 AGAINST_RELATIONS = ("forbidden", "alternative", "outside_boundary")
@@ -149,6 +159,30 @@ class Unverified:
     in_change: bool | None = None  # PR mode: the claim's ClaimResult.in_change
 
 
+@dataclass(frozen=True)
+class TimelineRow:
+    """One drift-timeline entry as a reporter may show it. ``known`` is True only when
+    the entry passed every check (module docstring); then ``commit`` (FOUND) or
+    ``oldest`` (TRUNCATED) is a fact. Otherwise ``text`` says "first seen: unknown"
+    with the reason, and no commit of the entry may be shown."""
+
+    claim_id: str
+    known: bool
+    status: str  # FOUND / TRUNCATED when known; else the entry's status
+    text: str  # one line, e.g. "first violated at 0123456789ab (2026-01-02)"
+    commit: str | None = None
+    parent: str | None = None
+    date: str | None = None
+    subject: str | None = None
+    oldest: str | None = None
+    truncated_by: str | None = None
+    search: str | None = None
+    commits_in_window: int = 0
+    root: bool = False  # FOUND at the root commit: violated since the first commit
+    reasons: tuple[str, ...] = ()
+    in_change: bool | None = None
+
+
 @dataclass
 class ReportView:
     report: Report
@@ -160,6 +194,11 @@ class ReportView:
     undocumented: list[Undocumented] = field(default_factory=list)
     not_judged: list[ClaimResult] = field(default_factory=list)
     decisions: dict[str, DecisionResult] = field(default_factory=dict)
+    timeline: list[TimelineRow] = field(default_factory=list)
+
+    def since(self, claim_id: str) -> TimelineRow | None:
+        """The timeline row of ``claim_id``, or None when the report has none."""
+        return next((t for t in self.timeline if t.claim_id == claim_id), None)
 
     @property
     def pr_mode(self) -> bool:
@@ -208,6 +247,203 @@ def _sort(items: list[Unverified]) -> list[Unverified]:
             list(i.reasons),
         ),
     )
+
+
+_FULL_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+TIMELINE_SUBJECT = "{}/timeline"
+
+
+def _full(sha: object) -> bool:
+    return isinstance(sha, str) and bool(_FULL_SHA.fullmatch(sha))
+
+
+def timeline_problem(entry: TimelineEntry, finding: Finding | None, commit: str) -> str | None:
+    """None when a VERIFIED FOUND / TRUNCATED ``entry`` may be shown as a fact; else why not.
+
+    Plain Python, no git: the G4 re-check itself ran at scan time (its rows are in
+    ``entry.checks`` and the ledger). This catches an entry edited after the scan, an
+    entry for a claim that is not shown as VIOLATED, and an entry without its own G4
+    rows. The commit and parent are bound to the G4 (a) row text, the author date and
+    subject to the G4 (d) row text (L-034 D2). Known limit: a coordinated forgery of the
+    entry AND its G4 row texts passes here, since a report has no git; ``scan`` catches it,
+    and ``driftwarden report --repo PATH --reverify`` re-runs G4 against the repository."""
+    cid = entry.claim_id
+    if finding is None or finding.status != "VIOLATED":
+        return f"{cid}: timeline entry for a claim that is not a verified VIOLATED finding"
+    if not entry.checks:
+        return f"{cid}: timeline entry has no G4 record in this report"
+    subject = TIMELINE_SUBJECT.format(cid)
+    for c in entry.checks:
+        if c.check_id != "G4" or c.subject != subject:
+            return f"{cid}: timeline record {c.check_id}/{c.subject} is not this entry's G4 row"
+        if c.status != "VERIFIED":
+            return f"{cid}: {c.reason}"
+    head = entry.head
+    if not _full(head):
+        return f"{cid}: timeline head is not a full commit SHA"
+    want = finding.verdict.commit or commit
+    if head != want:
+        return f"{cid}: timeline was built from {str(head)[:12]}, not the judged {str(want)[:12]}"
+    if not _full(entry.oldest_available):
+        return f"{cid}: timeline window start is not a full commit SHA"
+    if entry.status == "FOUND":
+        c_sha = entry.first_violating_commit
+        if not _full(c_sha):
+            return f"{cid}: first violating commit is not a full commit SHA"
+        if entry.parent is not None and not _full(entry.parent):
+            return f"{cid}: parent of the first violating commit is not a full commit SHA"
+        # The G4 row (a) names C and its parent: they must be the entry's own.
+        want_a = (
+            f"(a) {c_sha[:12]} is the root commit"
+            if entry.parent is None
+            else f"(a) {entry.parent[:12]} is the first parent of {c_sha[:12]}"
+        )
+        if not any(c.reason == want_a for c in entry.checks):
+            return f"{cid}: first violating commit or parent does not match its G4 record"
+        # D2: the G4 (d) row names C's canonical author date and sanitised subject.
+        want_d = f"(d) {c_sha[:12]}: " + date_subject_text(entry.author_date, entry.subject)
+        if not any(c.reason == want_d for c in entry.checks):
+            return f"{cid}: author date or subject does not match its G4 record"
+        at = c_sha
+    else:
+        at = entry.oldest_available
+    if not entry.evidence:
+        return f"{cid}: timeline entry without evidence"
+    for ev in entry.evidence:
+        if not location_ok(ev.ref):
+            return f"{cid}: timeline evidence {ev.id} is not at a canonical path with lines >= 1"
+        if ev.ref.commit != at:
+            return (
+                f"{cid}: timeline evidence {ev.id} is from {ev.ref.commit[:12]}, not {str(at)[:12]}"
+            )
+    return None
+
+
+def undated_reason(entry: TimelineEntry) -> str | None:
+    """Why a G4-VERIFIED entry still names no first violating commit (TRUNCATED: violated
+    at every commit that could be searched; NOT_VIOLATED_AT_HEAD: the offline rules do
+    not reproduce the verdict), or None for a FOUND entry. Such a claim's timeline is
+    *Could not verify*: its first violating commit is never guessed."""
+    if entry.status == "TRUNCATED":
+        why = (
+            "shallow clone: older commits are not available"
+            if entry.truncated_by == "shallow"
+            else f"only the newest {entry.commits_in_window} commits were searched"
+        )
+        return (
+            "first violating commit not found: the claim is violated at every searched "
+            f"commit ({why})"
+        )
+    if entry.status == "NOT_VIOLATED_AT_HEAD":
+        return (
+            "first violating commit not found: the offline rules do not reproduce this "
+            "violation at the scanned commit"
+        )
+    return None
+
+
+def _timeline_rows(
+    report: Report, violated: dict[str, Finding]
+) -> tuple[list[TimelineRow], list[Unverified]]:
+    """The timeline as reporters may show it, and a *Could not verify* item for every
+    entry that claimed VERIFIED but failed :func:`timeline_problem` (report_check), for
+    a duplicate entry, and for a MISMATCH entry a saved report lists nowhere else."""
+    rows: list[TimelineRow] = []
+    cnv: list[Unverified] = []
+    seen: set[str] = set()
+    counts = Counter(e.claim_id for e in report.timeline)
+    listed = {(i.kind, i.id) for i in report.could_not_verify}
+    claims = {c.claim.id: c.claim for c in report.claims}
+    for e in report.timeline:
+        cid = e.claim_id
+        claim = claims.get(cid)
+        f = violated.get(cid)
+        item_id = TIMELINE_SUBJECT.format(cid)
+        problem: str | None = None
+        if counts[cid] > 1:  # fail closed: no entry of an ambiguous claim is shown
+            problem = f"{cid}: more than one timeline entry for the claim"
+            if cid in seen:
+                rows.append(
+                    TimelineRow(claim_id=cid, known=False, status=e.status,
+                                text="first seen: unknown (duplicate timeline entry)",
+                                reasons=(problem,))
+                )  # fmt: skip
+                continue
+        seen.add(cid)
+        base: dict[str, Any] = dict(
+            kind="check",
+            id=item_id,
+            check_id="G4",
+            decision_id=claim.decision_id if claim else None,
+            claim_id=cid,
+            anchor=claim.source if claim else None,
+        )
+        if e.grounding != "VERIFIED" or e.status == "UNKNOWN":
+            why = tuple(e.reasons) or ("timeline entry is not VERIFIED",)
+            if ("check", item_id) not in listed and problem is None:
+                cnv.append(Unverified(**base, reasons=why))
+            rows.append(
+                TimelineRow(
+                    claim_id=cid,
+                    known=False,
+                    status=e.status,
+                    text="first seen: unknown (the timeline entry did not pass G4)",
+                    reasons=why,
+                )
+            )
+            continue
+        undated = undated_reason(e)
+        if undated is not None:
+            # VERIFIED by G4, but it dates nothing: the first violating commit is not known.
+            if ("check", item_id) not in listed and problem is None:
+                cnv.append(Unverified(**{**base, "check_id": None}, reasons=(undated,)))
+            rows.append(
+                TimelineRow(
+                    claim_id=cid,
+                    known=False,
+                    status=e.status,
+                    text=f"first seen: could not verify ({undated})",
+                    reasons=(undated,),
+                )
+            )
+            continue
+        if problem is None:
+            problem = timeline_problem(e, f, report.metadata.commit)
+        if problem is not None:
+            cnv.append(Unverified(**base, reasons=(problem,), report_check=True))
+            rows.append(
+                TimelineRow(
+                    claim_id=cid,
+                    known=False,
+                    status=e.status,
+                    text="first seen: unknown (the timeline entry failed the report check)",
+                    reasons=(problem,),
+                )
+            )
+            continue
+        assert e.first_violating_commit is not None
+        day = (e.author_date or "")[:10]
+        text = f"first violated at {e.first_violating_commit[:12]}" + (f" ({day})" if day else "")
+        if e.parent is None:
+            text += ", violated since the first commit"
+        rows.append(
+            TimelineRow(
+                claim_id=cid,
+                known=True,
+                status=e.status,
+                text=text,
+                commit=e.first_violating_commit,
+                parent=e.parent,
+                date=(e.author_date or "")[:10] or None,
+                subject=e.subject,
+                oldest=e.oldest_available,
+                truncated_by=e.truncated_by,
+                search=e.search,
+                commits_in_window=e.commits_in_window,
+                root=e.status == "FOUND" and e.parent is None,
+            )
+        )
+    return rows, cnv
 
 
 def build_view(report: Report) -> ReportView:
@@ -313,7 +549,11 @@ def build_view(report: Report) -> ReportView:
             Undocumented(record=rec, evidence=tuple(rec.evidence), draft=drafts.get(rec.id))
         )
 
+    rows, tl_cnv = _timeline_rows(report, {f.id: f for f in view.violated})
+    cnv += tl_cnv
+
     in_change = {c.claim.id: c.in_change for c in report.claims}
+    view.timeline = [replace(t, in_change=in_change.get(t.claim_id)) for t in rows]
     cnv = [
         replace(u, in_change=in_change.get(u.claim_id)) if u.claim_id in in_change else u
         for u in cnv
@@ -386,6 +626,9 @@ def regate(report: Report) -> Report:
         return report
     demoted_claims = {u.claim_id for u in new if u.kind == "verdict" and u.claim_id}
     demoted_records = {u.id for u in new if u.kind == "undocumented"}
+    demoted_timeline = {
+        u.claim_id: u for u in new if u.report_check and u.check_id == "G4" and u.claim_id
+    }
 
     claims: list[ClaimResult] = []
     for cr in report.claims:
@@ -430,6 +673,19 @@ def regate(report: Report) -> Report:
     )
     undocumented = [r for r in report.undocumented if r.id not in demoted_records]
     drafts = [d for d in report.drafts if d.record_id not in demoted_records]
+    timeline: list[TimelineEntry] = []
+    for e in report.timeline:
+        u = demoted_timeline.get(e.claim_id)
+        if u is not None and e.grounding == "VERIFIED":
+            data = e.model_dump()
+            data.update(
+                status="UNKNOWN",
+                grounding="MISMATCH",
+                proposed_status=e.status,
+                reasons=[REGATE_REASON, *u.reasons],
+            )
+            e = TimelineEntry.model_validate(data)
+        timeline.append(e)
 
     judged = [c for c in claims if c.judged and c.verdict is not None]
     by_status = {st: sum(1 for c in judged if c.status == st) for st in VERDICT_STATUSES}
@@ -453,6 +709,7 @@ def regate(report: Report) -> Report:
             "could_not_verify": items,
             "undocumented": undocumented,
             "drafts": drafts,
+            "timeline": timeline,
             "summary": summary,
         }
     )
@@ -484,6 +741,7 @@ __all__ = [
     "AGAINST_RELATIONS",
     "Finding",
     "ReportView",
+    "TimelineRow",
     "Undocumented",
     "Unverified",
     "ViewStats",
@@ -497,6 +755,8 @@ __all__ = [
     "location_ok",
     "regate",
     "short_sha",
+    "timeline_problem",
+    "undated_reason",
     "valid_sha",
     "view_stats",
 ]

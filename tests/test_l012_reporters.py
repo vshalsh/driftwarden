@@ -58,7 +58,7 @@ from driftwarden.report.markdown import (  # noqa: E402
     code,
     esc,
 )
-from driftwarden.report.model import ClaimResult, Report, TimelineEntry  # noqa: E402
+from driftwarden.report.model import ClaimResult, Report  # noqa: E402
 from driftwarden.report.sarif import (  # noqa: E402
     FINGERPRINT_KEY,
     MAX_BYTES,
@@ -66,6 +66,8 @@ from driftwarden.report.sarif import (  # noqa: E402
     RULE_IDS,
 )
 from driftwarden.report.view import build_view, evidence_verified  # noqa: E402
+from driftwarden.timeline import TimelineEntry  # noqa: E402
+from timeline_fixtures import resubject  # noqa: E402
 
 TESTS = Path(__file__).parent
 FIXTURES = TESTS / "fixtures"
@@ -278,8 +280,8 @@ def test_markdown_sections_and_order():
         "Holding",
         "Unknown",
         "Grounding summary",
+        "Drift timeline",
     ]
-    assert "Drift timeline" not in md  # empty timeline: no section
     # header facts
     for text in ("pyshop", "offline", SCANNED_AT, "Drift score"):
         assert text in md
@@ -317,20 +319,22 @@ def pyshop_tmp(tmp_path):
 
 def test_timeline_rendered_only_when_present():
     r = load_fixture()
-    tl = [
-        TimelineEntry(
-            claim_id="ADR-0001.c1",
-            first_violating_commit="a" * 40,
-            parent="b" * 40,
-            date="2026-01-01",
-            subject="Add mongo | @octocat [x](javascript:alert(1))",
-            grounding="VERIFIED",
-        ),
-        TimelineEntry(claim_id="ADR-0005.c1", grounding="MISMATCH"),
-    ]
-    md = render_markdown(r.model_copy(update={"timeline": tl}))
+    assert "Drift timeline" not in render_markdown(r.model_copy(update={"timeline": []}))
+    first = r.timeline[0]
+    assert first.grounding == "VERIFIED" and first.status == "FOUND"
+    forged = TimelineEntry.model_validate(
+        resubject(first.model_dump(mode="json"), "Add mongo | @octocat [x](javascript:alert(1))")
+    )
+    bad = TimelineEntry(
+        claim_id="ADR-0005.c1",
+        status="UNKNOWN",
+        grounding="MISMATCH",
+        reasons=["G4: forged"],
+    )
+    md = render_markdown(r.model_copy(update={"timeline": [forged, bad]}))
     sec = md.split("## Drift timeline")[1]
-    assert "`aaaaaaa`" in sec and "`bbbbbbb`" in sec and "first seen: unknown" in sec
+    c = first.first_violating_commit
+    assert f"`{c[:7]}`" in sec and "first seen: unknown" in sec
     html = html_of(md)
     assert "javascript:" not in re.sub(r"<code>.*?</code>", "", html).replace(
         "javascript:alert", ""
@@ -369,16 +373,8 @@ def _injected(report: Report) -> Report:
         )
         d["path"] = "docs/adr/<b>x</b>.md"
     data["notes"] = [PAYLOAD]
-    data["timeline"] = [
-        {
-            "claim_id": "ADR-0001.c1",
-            "first_violating_commit": "a" * 40,
-            "parent": "b" * 40,
-            "date": "2026",
-            "subject": PAYLOAD,
-            "grounding": "VERIFIED",
-        }
-    ]
+    for t in data["timeline"]:
+        resubject(t, PAYLOAD)
     return Report.model_validate(data)
 
 
@@ -828,7 +824,11 @@ def test_regate_is_identity_on_a_clean_report_and_corrects_a_tampered_one(tmp_pa
     assert item.reasons[0] == REGATE_REASON
     s = fixed.summary
     assert s.by_status["VIOLATED"] == clean.summary.by_status["VIOLATED"] - 1
-    assert s.could_not_verify == len(fixed.could_not_verify) == clean.summary.could_not_verify + 1
+    # +2: the verdict, and its drift-timeline entry (L-034: a timeline is shown only for a
+    # verified VIOLATED finding, so the demoted claim's entry is demoted too)
+    assert s.could_not_verify == len(fixed.could_not_verify) == clean.summary.could_not_verify + 2
+    tl = next(e for e in fixed.timeline if e.claim_id == "ADR-0001.c1")
+    assert tl.grounding == "MISMATCH" and tl.status == "UNKNOWN"
     assert regate(fixed) is fixed  # idempotent
     # every format renders the same corrected report
     p = tmp_path / "bad.json"

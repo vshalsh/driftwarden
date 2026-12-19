@@ -45,10 +45,13 @@ from driftwarden.models import Evidence, Provenance
 from driftwarden.report.model import Report, rule_text
 from driftwarden.report.view import (
     Finding,
+    TimelineRow,
     Undocumented,
     Unverified,
     build_view,
+    full_sha,
     location_ok,
+    short_sha,
     view_stats,
 )
 
@@ -179,7 +182,24 @@ def _ev_msg(ev: Evidence) -> str:
     return f"evidence {ev.id}: {ev.detail or ev.ref.quote}"
 
 
-def _finding_result(f: Finding, commit: str) -> dict[str, Any]:
+def _timeline_props(row: TimelineRow) -> dict[str, Any]:
+    """``properties.firstViolation`` of a VIOLATED result: the commit only when the row is
+    a verified fact (G4 and the report check), else ``known: false`` and why."""
+    if not row.known:
+        return {"known": False, "reason": _text(row.text, 500)}
+    out: dict[str, Any] = {
+        "known": True,
+        "commit": full_sha(row.commit),
+        "parent": full_sha(row.parent) if row.parent else None,
+        "date": row.date,
+        "subject": _text(row.subject or "", 500),
+        "search": row.search,
+        "grounding": "VERIFIED",
+    }
+    return out
+
+
+def _finding_result(f: Finding, commit: str, since: TimelineRow | None = None) -> dict[str, Any]:
     c, v = f.claim, f.verdict
     level = "error" if v.status == "VIOLATED" else "warning"
     title = f.decision.title if f.decision is not None else c.decision_id
@@ -202,6 +222,11 @@ def _finding_result(f: Finding, commit: str) -> dict[str, Any]:
     }
     if f.in_change is not None:
         props["inChange"] = f.in_change
+    if since is not None and v.status == "VIOLATED":
+        props["firstViolation"] = _timeline_props(since)
+        if since.known:
+            msg += f" First violated at commit {short_sha(since.commit)}"
+            msg += f" ({since.date})." if since.date else "."
     return {
         "ruleId": c.kind,
         "ruleIndex": _RULE_INDEX[c.kind],
@@ -313,7 +338,9 @@ def _driver(report: Report) -> dict[str, Any]:
 def _build(report: Report) -> tuple[list[dict[str, Any]], list[str]]:
     view = build_view(report)
     commit = report.metadata.commit
-    results: list[dict[str, Any]] = [_finding_result(f, commit) for f in view.violated]
+    results: list[dict[str, Any]] = [
+        _finding_result(f, commit, view.since(f.id)) for f in view.violated
+    ]
     unlocated: list[str] = []
     for u in view.could_not_verify:
         r = _cnv_result(u, commit)

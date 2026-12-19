@@ -193,7 +193,7 @@
           "ruleIndex": 2,
           "level": "error",
           "message": {
-            "text": "ADR-0001.c1 VIOLATED: only(datastore) = [PostgreSQL]. ADR ADR-0001 (PostgreSQL is the only datastore) says \"PostgreSQL is the only datastore.\" at docs/adr/0001-postgresql-only.md:13. other datastore mongodb used (e1, e2)"
+            "text": "ADR-0001.c1 VIOLATED: only(datastore) = [PostgreSQL]. ADR ADR-0001 (PostgreSQL is the only datastore) says \"PostgreSQL is the only datastore.\" at docs/adr/0001-postgresql-only.md:13. other datastore mongodb used (e1, e2) First violated at commit c80cc5a (2026-01-01)."
           },
           "locations": [
             {
@@ -255,7 +255,16 @@
             "evidence": [
               "e1",
               "e2"
-            ]
+            ],
+            "firstViolation": {
+              "known": true,
+              "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+              "parent": null,
+              "date": "2026-01-01",
+              "subject": "fixture",
+              "search": "exhaustive",
+              "grounding": "VERIFIED"
+            }
           }
         },
         {
@@ -263,7 +272,7 @@
           "ruleIndex": 3,
           "level": "error",
           "message": {
-            "text": "ADR-0002.c1 VIOLATED: boundary [cloud SDK] allowed_in [adapters/]. ADR ADR-0002 (Cloud SDKs live in adapters) says \"No cloud SDK outside adapters/.\" at docs/adr/0002-cloud-sdk-in-adapters.md:13. aws-sdk imported outside the allowed paths (e1)"
+            "text": "ADR-0002.c1 VIOLATED: boundary [cloud SDK] allowed_in [adapters/]. ADR ADR-0002 (Cloud SDKs live in adapters) says \"No cloud SDK outside adapters/.\" at docs/adr/0002-cloud-sdk-in-adapters.md:13. aws-sdk imported outside the allowed paths (e1) First violated at commit c80cc5a (2026-01-01)."
           },
           "locations": [
             {
@@ -308,7 +317,16 @@
             "claimId": "ADR-0002.c1",
             "evidence": [
               "e1"
-            ]
+            ],
+            "firstViolation": {
+              "known": true,
+              "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+              "parent": null,
+              "date": "2026-01-01",
+              "subject": "fixture",
+              "search": "exhaustive",
+              "grounding": "VERIFIED"
+            }
           }
         },
         {
@@ -316,7 +334,7 @@
           "ruleIndex": 1,
           "level": "error",
           "message": {
-            "text": "ADR-0005.c1 VIOLATED: require [RabbitMQ]. ADR ADR-0005 (Message broker) says \"We will use RabbitMQ as the message broker.\" at docs/adr/0005-message-broker.md:13. required technology not found; queue kafka used instead"
+            "text": "ADR-0005.c1 VIOLATED: require [RabbitMQ]. ADR ADR-0005 (Message broker) says \"We will use RabbitMQ as the message broker.\" at docs/adr/0005-message-broker.md:13. required technology not found; queue kafka used instead First violated at commit c80cc5a (2026-01-01)."
           },
           "locations": [
             {
@@ -378,7 +396,16 @@
             "evidence": [
               "e1",
               "e2"
-            ]
+            ],
+            "firstViolation": {
+              "known": true,
+              "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+              "parent": null,
+              "date": "2026-01-01",
+              "subject": "fixture",
+              "search": "exhaustive",
+              "grounding": "VERIFIED"
+            }
           }
         },
         {

@@ -379,8 +379,10 @@ class ConsistencyRunner:
             notes=[*notes, f"consistent across {n} runs: {first.status}"],
             **base,
         )
-        # Re-verify the voted evidence with the L-007 gate (G2/G3, commit pinning).
-        return gate(Verdict.model_validate(data), self.judge.root)
+        # Re-verify the voted evidence with the L-007 gate (G2/G3, commit pinning). L-033:
+        # rows for a model verdict's citations are model rows (S4).
+        voted = Verdict.model_validate(data)
+        return gate(voted, self.judge.root, origin="model" if voted.origin == "llm" else "rule")
 
     def _record_g6(self, claim: Claim, voted: Verdict) -> None:
         c = voted.consistency

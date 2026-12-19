@@ -35,6 +35,7 @@ is not a git repository.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import unicodedata
@@ -565,6 +566,18 @@ def verify_commits_exist(
 
 # --------------------------------------------------------------------------- G4
 
+G4_SUBJECT_CAP = 300
+"""Longest subject bound by the G4 (d) row text; a longer one is bound by its prefix."""
+
+
+def date_subject_text(author_date: str | None, subject: str | None) -> str:
+    """The VERIFIED G4 (d) row text (L-034 D2). It names the canonical author date and
+    the sanitised subject (JSON-quoted, ASCII, capped), so a saved report's entry can be
+    compared to its own G4 row without git (``report.view.timeline_problem``)."""
+    date = git.canonical_date(str(author_date))
+    subj = json.dumps(str(subject)[:G4_SUBJECT_CAP], ensure_ascii=True)
+    return f"subject and date match: author_date {date}, subject {subj}"
+
 
 def verify_first_violation(
     repo: str | Path, entry, claim, config=None, *, head: str | None = None
@@ -771,13 +784,16 @@ def _verify_first_violation(
                     probs = []
                     if entry.subject != want_s:
                         probs.append(f"subject {entry.subject!r} != git log {want_s!r}")
-                    if entry.author_date != logs[0].date:
+                    if git.canonical_date(str(entry.author_date)) != git.canonical_date(
+                        logs[0].date
+                    ):
                         probs.append(
                             f"author_date {entry.author_date!r} != git log {logs[0].date!r}"
                         )
                     res(
                         not probs,
-                        f"(d) {c[:12]}: " + ("; ".join(probs) or "subject and date match"),
+                        f"(d) {c[:12]}: "
+                        + ("; ".join(probs) or date_subject_text(logs[0].date, want_s)),
                     )
 
     # ---- notes (fixed part; NOT_VIOLATED needs the head verdict, checked below) ---

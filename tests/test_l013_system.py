@@ -49,6 +49,7 @@ from test_l012_system import (  # noqa: E402
     subst,
     violated,
 )
+from timeline_fixtures import resubject  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = Path(__file__).parent / "artifacts"
@@ -78,16 +79,17 @@ def rich_dict() -> dict:
     for item in d["could_not_verify"][:2]:
         item["in_change"] = True
     d["notes"] = ["Scan note one.", "Scan note two with `code` and a long tail " + "word " * 30]
+    # the fixture's real G4-verified entry for ADR-0001.c1, and a G4 MISMATCH (L-034)
+    first = next(t for t in d["timeline"] if t["claim_id"] == "ADR-0001.c1")
+    resubject(first, "Add pymongo for the legacy catalog")
     d["timeline"] = [
+        first,
         {
-            "claim_id": "ADR-0001.c1",
-            "first_violating_commit": "a" * 40,
-            "parent": "b" * 40,
-            "date": "2026-02-03",
-            "subject": "Add pymongo for the legacy catalog",
-            "grounding": "VERIFIED",
+            "claim_id": "ADR-0005.c1",
+            "status": "UNKNOWN",
+            "grounding": "MISMATCH",
+            "reasons": ["G4: the entry did not re-verify"],
         },
-        {"claim_id": "ADR-0005.c1", "grounding": "MISMATCH"},
     ]
     # a not-judged claim
     nj = clone_claim(claim_of(d, "ADR-0004.c1"), "ADR-0004.c9")
@@ -975,7 +977,7 @@ def inject_all(payload: str) -> dict:
         u["searched_terms"] = [payload]
         for e in u.get("evidence", []):
             e["technology"] = payload
-    d["timeline"][0]["subject"] = payload
+    resubject(d["timeline"][0], payload)
     d["metadata"]["changed_paths"] = [pp]
     d["metadata"]["provider"] = payload
     d["metadata"]["model"] = payload

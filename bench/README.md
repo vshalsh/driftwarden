@@ -131,9 +131,11 @@ beats DRIFTING beats UNKNOWN, and HOLDING requires every claim to hold.
 * **S2 (PROJECT_BRIEF section 4):** VIOLATED precision >= 0.90 and recall >= 0.85 on the whole corpus
   (>= 6 repos, >= 200 labelled records). This is the release gate for accuracy. The report prints PASS or
   FAIL per number and overall.
-* **S4:** raw citation accuracy >= 90 % across >= 200 ledger rows. It is a quality signal, not a
-  gate. It is only meaningful for a ledger written by an LLM-mode run before the verifier filters;
-  an offline ledger measures the rule library, not a model. Without `--ledger-dir` it reports
+* **S4:** raw LLM citation accuracy >= 90 % across >= 200 ledger rows. It is a quality signal, not a
+  gate. It counts only model-produced citations: G2/G3 ledger rows with `origin: "model"` (L-033),
+  recorded before the verifier filters. Rule-produced rows (`origin: "rule"`) never count, so an
+  offline ledger has no S4 rows. Ledgers written before L-033 have no `origin`; their rows fall back
+  to the old subject heuristic and are reported as `legacy_rows`. Without `--ledger-dir` it reports
   "not measured".
 * **G7 (PROJECT_BRIEF section 5):** the whole-system accuracy check is S2 plus the grounding pass rate
   over >= 200 records. The report also checks the corpus size (>= 6 repos, >= 200 records).

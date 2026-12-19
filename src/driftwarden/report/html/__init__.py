@@ -194,7 +194,6 @@ class _View:
         self.r = report
         self.view = build_view(report)
         self.link_base = link_base
-        self.timeline = {t.claim_id: t for t in report.timeline}
         self.counter = 0
 
     def uid(self, prefix: str) -> str:
@@ -205,18 +204,21 @@ class _View:
         return {"label": range_label(p), "href": adr_href(p, self.link_base)}
 
     def since(self, claim_id: str) -> dict | None:
-        t = self.timeline.get(claim_id)
+        """The finding's timeline line, from the verified view: a commit only when the
+        row passed G4 and the report check (``view.TimelineRow.known``)."""
+        t = self.view.since(claim_id)
         if t is None:
             return None
-        if t.grounding == "VERIFIED" and t.first_violating_commit:
+        if t.known:
             return {
                 "known": True,
-                "commit": short_sha(t.first_violating_commit),
-                "full": full_sha(t.first_violating_commit),
+                "commit": short_sha(t.commit),
+                "full": full_sha(t.commit),
                 "date": t.date,
                 "subject": t.subject,
+                "root": t.root,
             }
-        return {"known": False}
+        return {"known": False, "text": t.text}
 
     def finding(self, f: Finding) -> dict:
         c, v, dec = f.claim, f.verdict, f.decision
@@ -345,14 +347,15 @@ class _View:
         timeline = [
             {
                 "claim_id": t.claim_id,
-                "commit": short_sha(t.first_violating_commit),
-                "full": full_sha(t.first_violating_commit),
-                "parent": short_sha(t.parent) if t.parent else None,
-                "date": t.date,
-                "subject": t.subject,
-                "verified": t.grounding == "VERIFIED" and bool(t.first_violating_commit),
+                "commit": short_sha(t.commit) if t.known else None,
+                "full": full_sha(t.commit) if t.known else None,
+                "parent": short_sha(t.parent) if t.known and t.parent else None,
+                "date": t.date if t.known else None,
+                "subject": t.subject if t.known else None,
+                "verified": t.known,
+                "text": t.text,
             }
-            for t in r.timeline
+            for t in view.timeline
         ]
         score = stats.drift_score
         return {
