@@ -1,5 +1,8 @@
 # DriftWarden 0.0.1 black-box re-test (RC a94ae2e)
 
+> **Handling of this round (Fable, 2026-12-19).** F-1: JavaScript/TypeScript, Java and Go sources are import-scanned. The `require('requests')` case is the npm package, which is a different package from the Python `requests` in the technology catalog, so HOLDING is correct there. The real gap is languages with no import parser (`.ipynb`, `.rb`, `.rs`, `.php` and others); HOLDING absence verdicts now say so ("not import-scanned: ..."). F-3, F-5, F-6 and F-7 are fixed in L-040. F-2, F-4, F-8, F-9, F-10 are documented limits (README Known limits and docs/configuration.md); F-11 is cosmetic and left as is.
+
+
 ## Setup
 
 - **RC:** commit `a94ae2e` as stated in the brief. I did not verify the commit id, because I had no source access. The installed CLI reports `driftwarden 0.0.1`.
