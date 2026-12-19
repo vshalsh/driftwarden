@@ -688,3 +688,128 @@ def test_g3_query_token_redacted_but_other_params_still_compared(tmp_path):
     red = redact_secrets(line)
     assert "FakePass990000" not in red and "&ref=V1" in red
     assert redact_secrets("TOKEN=FakePass990000&ref=V1") == "TOKEN=[REDACTED:secret]&ref=V1"
+
+
+# --------------------------------------------------------------------------- Codex round 4
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        (
+            "git::https://bob:FakePass99@example.invalid?ref=V1@tag",
+            "git::https://[REDACTED:url-credentials]@example.invalid?ref=V1@tag",
+        ),
+        ("git@github.com:org/repo.git", "git@github.com:org/repo.git"),  # scp-style
+        ("ssh://git@host.invalid/org/repo", "ssh://git@host.invalid/org/repo"),
+        ("https://deploy@host.invalid/x", "https://deploy@host.invalid/x"),
+        (f"https://{GH}@github.com/o/r", "https://[REDACTED:url-credentials]@github.com/o/r"),
+        (
+            "https://bot0123456789abcdefFAKE@host.invalid/x",  # long mixed token-only user
+            "https://[REDACTED:url-credentials]@host.invalid/x",
+        ),
+        (
+            "http://admin:pa@ss-word-9@host.invalid/v1",  # '@' in the password
+            "http://[REDACTED:url-credentials]@host.invalid/v1",
+        ),
+        ("https://u:FakePass99@host.invalid", "https://[REDACTED:url-credentials]@host.invalid"),
+        (
+            "https://u:FakePass99@[::1]:8080/x",
+            "https://[REDACTED:url-credentials]@[::1]:8080/x",
+        ),
+        ("https://host.invalid/a@b?c=d@e#f@g", "https://host.invalid/a@b?c=d@e#f@g"),
+    ],
+)
+def test_url_userinfo_parsing(text, want):
+    from driftwarden.redact import redact_identity
+
+    assert redact_identity(text) == want
+    assert redact_secrets(text) == want
+    assert redact_identity(want) == want and redact_secrets(want) == want
+
+
+def test_g3_ref_after_credentials_is_still_compared(tmp_path):
+    """P2: the greedy matcher used to eat host and query up to the last '@', so
+    ref=V1@tag and ref=V2@tag redacted to the same string and G3 verified."""
+    tf = 'module "m" {\n  source = "git::https://bob:FakePass99@example.invalid?ref=V1@tag"\n}\n'
+    repo, sha = _repo(tmp_path, {"main.tf": tf})
+    (ref,) = parse_manifest("main.tf", tf).refs
+    assert "FakePass99" not in ref.package and "?ref=V1@tag" in ref.package
+    dep = ref.model_copy(update={"commit": sha})
+    assert verify_dependency(repo, dep).status == "VERIFIED"
+    other = dep.model_copy(update={"package": ref.package.replace("V1@tag", "V2@tag")})
+    assert verify_dependency(repo, other).status == "MISMATCH"
+
+
+_URL_SECRETS = [
+    GH,
+    AWS_ID,
+    SLACK,
+    STRIPE,
+    "FakePass99xyz",
+    "Fake@Pass99",
+    "bot0123456789abcdefFAKE",
+]
+
+
+def _random_urls(n: int, seed: int = 4):
+    rng = random.Random(seed)
+    schemes = ["https://", "http://", "ssh://", "git+https://", "git::https://", "s3://"]
+    hosts = ["example.invalid", "h.invalid:8443", "[::1]:8080", "10.0.0.1", "a-b.c.invalid"]
+    for _ in range(n):
+        secrets: list[str] = []
+        user = ""
+        r = rng.random()
+        if r < 0.3:
+            user = rng.choice(["git", "deploy", "bob"]) + "@"
+        elif r < 0.6:
+            pw = rng.choice(_URL_SECRETS)
+            user = f"{rng.choice(['bob', '', 'x'])}:{pw}@"
+            secrets.append(pw)
+        elif r < 0.8:
+            tok = rng.choice([GH, "bot0123456789abcdefFAKE", AWS_ID])
+            user = f"{tok}@"
+            secrets.append(tok)
+        host = rng.choice(hosts)
+        path = rng.choice(["", "/", "/org/repo.git", "/a@b/c", "/x/y.tf"])
+        query = rng.choice(["", "?ref=V1@tag", "?ref=v2&depth=1", "?a=b@c"])
+        frag = rng.choice(["", "#main", "#x@y"])
+        tail = host + path + query + frag
+        pre = rng.choice(["", 'source = "', "pip install ", "url: "])
+        post = rng.choice(["", '"', " # c", "\n"])
+        yield pre + rng.choice(schemes) + user + tail + post, tail, secrets
+
+
+def test_fuzz_urls_keep_identity_and_drop_secrets():
+    from driftwarden.redact import redact_identity
+
+    n = 0
+    for text, tail, secrets in _random_urls(3000):
+        for fn in (redact_identity, redact_secrets):
+            out = fn(text)
+            assert tail in out, (fn.__name__, text, out)  # host+path+query+fragment kept
+            for s in secrets:
+                assert s not in out, (fn.__name__, text, out)
+            assert fn(out) == out, (fn.__name__, text, out)
+        n += 1
+    assert n == 3000
+
+
+@pytest.mark.parametrize(
+    "unit", ["a://", "a://b@", "a://b:c@", "@", "a://" + "x" * 50 + ":", "https://u:p@h/"]
+)
+def test_url_credentials_linear_time(unit):
+    from driftwarden.redact import redact_identity
+
+    def cost(size: int) -> float:
+        text = (unit * (size // len(unit) + 1))[:size]
+        best = float("inf")
+        for _ in range(3):
+            t0 = time.process_time()
+            redact_identity(text)
+            redact_secrets(text)
+            best = min(best, time.process_time() - t0)
+        return best
+
+    small, big = cost(10_000), cost(100_000)
+    assert big < max(small, 0.002) * 30, (unit, small, big)

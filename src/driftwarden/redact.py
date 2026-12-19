@@ -99,11 +99,63 @@ _AWS_SECRET = re.compile(
     re.IGNORECASE,
 )
 
-# scheme://user:password@ -> scheme://[REDACTED:url-credentials]@
-_URL_CREDS = re.compile(
-    r"(?<![A-Za-z0-9+.\-])([A-Za-z][A-Za-z0-9+.\-]{0,20}://)"
-    r"[^\s/@:\"'<>]{0,256}:[^\s/:\"'<>]{1,256}@"
-)  # the password may itself hold '@' (greedy: up to the last '@' before the host)
+# URL credentials are found by parsing, not by one greedy regex (three greedy
+# variants each swallowed part of the host or query). Find ``scheme://``; the
+# authority runs to the first / ? # whitespace quote or angle bracket; the
+# userinfo is the authority up to its LAST '@'. Only the userinfo is replaced;
+# host, port, path, query and fragment are never touched.
+_SCHEME = re.compile(r"(?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]{0,20}://")
+_AUTHORITY_END = re.compile(r"[/?#\s\"'<>]")
+_MIXED_ALNUM = re.compile(r"[A-Za-z0-9_\-.~%]+")
+_URL_CRED = marker("url-credentials")
+
+
+def _secret_userinfo(userinfo: str) -> bool:
+    """A userinfo is secret when it holds a password (``user:pass``), or, with no
+    ':', when it is token-shaped or a long mixed letters-and-digits run. Short
+    plain user names (``git``, ``deploy``) are kept."""
+    if not userinfo or userinfo == _URL_CRED:
+        return False
+    if ":" in userinfo:
+        return True
+    if any(rx.fullmatch(userinfo) for _, rx in _SHAPES):
+        return True
+    return (
+        len(userinfo) >= 20
+        and _MIXED_ALNUM.fullmatch(userinfo) is not None
+        and any(c.isalpha() for c in userinfo)
+        and any(c.isdigit() for c in userinfo)
+    )
+
+
+def _redact_url_credentials(text: str) -> str:
+    """Replace the userinfo of every ``scheme://userinfo@host`` in ``text``.
+    One forward pass: each authority is scanned once, and an authority ends at
+    the first '/', so the next ``scheme://`` always starts after it (linear)."""
+    if "://" not in text:
+        return text
+    out: list[str] = []
+    pos = 0
+    for m in _SCHEME.finditer(text):
+        start = m.end()
+        if start < pos:
+            continue
+        end_m = _AUTHORITY_END.search(text, start)
+        end = end_m.start() if end_m else len(text)
+        at = text.rfind("@", start, end)
+        if at <= start:
+            continue
+        userinfo = text[start:at]
+        if not _secret_userinfo(userinfo):
+            continue
+        out.append(text[pos:start])
+        out.append(_URL_CRED)
+        pos = at
+    if not out:
+        return text
+    out.append(text[pos:])
+    return "".join(out)
+
 
 # name = "value" / name: 'value' / name => "value" / NAME=value, when the name
 # says it is a secret. The name is a whole identifier (no match mid-identifier),
@@ -266,7 +318,7 @@ _MAX_ROUNDS = 4
 
 
 def _redact_url_secrets(text: str) -> str:
-    out = _URL_CREDS.sub(lambda m: m.group(1) + marker("url-credentials") + "@", text)
+    out = _redact_url_credentials(text)
     return _QUERY_SECRET.sub(_query_secret, out)
 
 

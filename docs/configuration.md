@@ -112,7 +112,7 @@ was redacted as a whole. If redaction itself fails, every non-empty line is repl
 | `private-key` | PEM private key blocks, from `-----BEGIN ... PRIVATE KEY-----` to the END line. Each line of the block keeps its place, so line numbers do not change |
 | `key-material` | A line that is only a long base64 run (40+ characters, mixed case and digits), the shape of a key body. This catches a quote or context window that starts inside a PEM block whose BEGIN line is outside it |
 | `url-secret` | The value of a secret URL query or fragment parameter (`token=`, `access_token=`, `password=`, `key=`, `secret=`, `sig=`...). Other parameters, such as `ref=`, are kept |
-| `url-credentials` | The `user:password` part of a URL such as `https://user:password@host/` |
+| `url-credentials` | The user info of a URL: `user:password` in `https://user:password@host/`, or a user name that is a token (token-shaped, or 20+ mixed letters and digits). Short user names such as `git` in `ssh://git@host` are kept. Host, port, path, query and fragment are never changed |
 | `secret` | The value assigned to a name that says it is a secret (`password`, `passwd`, `pwd`, `pass`, `secret`, `token`, `api_key`, `access_key`, `private_key`, `credential`...): 8 or more characters in quotes, or 12 or more without quotes |
 
 The verifier (G1, G2) applies the same redaction to the file text it re-reads before it
