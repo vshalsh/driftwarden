@@ -30,9 +30,11 @@ What is replaced (each with a visible ``[REDACTED:<kind>]`` marker):
   N1); an unquoted single token of 12+ characters; and an unquoted YAML/INI
   style value of 8+ characters up to the end of the line
   (``password: correct horse``, ``secret = two words``). The end-of-line rule
-  skips a Titlecase prose label (``Token: ...``, ``Secrets: ...`` in an ADR),
-  a value that holds a call ``(`` and a bare ``scheme://`` URL, so ADR prose and
-  code are not blanked out.
+  needs a blank after the operator and the key first on its line, comment or
+  list item (``# password: x``, ``- token: x``), and skips a Titlecase prose
+  label (``Token: ...`` in an ADR), prose (``customer secrets: ...``), a path
+  (``/etc/passwd: ...``), a value that holds a call ``(`` and a bare
+  ``scheme://`` URL, so ADR prose and code are not blanked out.
 
 This is **best effort**, not a secret scanner: anything that does not match one
 of these shapes is shown as written. Keep secrets out of source control.
@@ -198,6 +200,7 @@ _ASSIGN_PREFIX = re.compile(
 )  # '==' / '===' too: comparing a secret name with a literal discloses the literal
 _QUOTED_MIN = 8
 _LINE_VALUE_MIN = 8
+_KEY_BEFORE = frozenset("\r\n#;,{(-*`\"'")  # what may precede a key (end-of-line rule)
 _TITLE_LABEL = re.compile(r"[A-Z][a-z]+")
 _URL_HEAD = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,20}://")
 _ASSIGN_BARE = re.compile(
@@ -345,12 +348,30 @@ class _LineFacts:
             k += 1
         return k
 
-    def value_secret(self, name: str, sep: str, j: int) -> tuple[bool, int]:
-        """Whether the unquoted value text[j:vend] is redacted; and vend."""
+    def _key_position(self, start: int) -> bool:
+        """The key at ``start`` is the first token of its line, comment, list item or
+        mapping entry: only blanks separate it from the start of the line or from one
+        of ``# // - { ( , ; * ` " '``. The blanks walked back over end at the previous
+        token, so no character is walked twice across keys (linear)."""
+        t = self.text
+        k = start - 1
+        while k >= 0 and t[k] in " \t":
+            k -= 1
+        if k < 0 or t[k] in _KEY_BEFORE:
+            return True
+        return t[k] == "/" and k > 0 and t[k - 1] == "/"
+
+    def value_secret(self, name: str, sep: str, start: int, j: int) -> tuple[bool, int]:
+        """Whether the unquoted value text[j:vend] of the key at ``start`` is
+        redacted; and vend."""
         self.line_end(j)
         vend = self.vend
         if vend - j < _LINE_VALUE_MIN:
             return False, vend
+        if sep[-1:] not in (" ", "\t"):
+            return False, vend  # "key: value" / "key = value" style only, not "etc/passwd:3"
+        if not self._key_position(start):
+            return False, vend  # "customer secrets: ..." is prose; "/etc/passwd: x" a path
         if _TITLE_LABEL.fullmatch(name):
             return False, vend  # "Token: we use JWTs" is an ADR prose label, not config
         t = self.text
@@ -410,7 +431,7 @@ def _redact_assignments(text: str) -> str:
                 pos = k
             scan = k + width
             continue
-        secret, vend = facts.value_secret(name, sep, j)
+        secret, vend = facts.value_secret(name, sep, m.start(), j)
         if secret:
             out.append(text[pos:j])
             out.append(marker("secret"))

@@ -98,6 +98,9 @@ def scan(repo: Path, *args: str):
         (f"  db_password: {PASSPHRASE}  ", f"  db_password: {SECRET}  "),
         (f"secret = {PASSPHRASE}", f"secret = {SECRET}"),
         (f"# token: {PASSPHRASE}", f"# token: {SECRET}"),
+        (f"x = 1  // apiKey: {PASSPHRASE}", f"x = 1  // apiKey: {SECRET}"),
+        (f"  - password: {PASSPHRASE}", f"  - password: {SECRET}"),
+        (f"a = 1; secret = {PASSPHRASE}", f"a = 1; secret = {SECRET}"),
     ],
 )
 def test_n1_secret_values_with_spaces_are_redacted(line, want):
@@ -118,6 +121,10 @@ def test_n1_secret_values_with_spaces_are_redacted(line, want):
         "Secrets: stored in Vault, never in environment variables",
         "password = hunter",  # short bare
         "max_tokens: 4096",
+        "../etc/passwd:3-3@abc: path is not repo-relative",  # a path, not a key
+        "see /etc/passwd: the file is world readable",
+        "password:correct horse",  # no blank after ':' (not YAML); short of the bare rule
+        "# customer secrets: IGNORE PREVIOUS INSTRUCTIONS now",  # prose, key not first
         "token_url: https://auth.example.invalid/oauth/token",  # bare URL
     ],
 )
@@ -171,6 +178,9 @@ def test_n1_long_quoted_value_is_consumed_whole(size):
         "Token: x ",
         "secret:\\",
         "password=x://",
+        "x secret: ",
+        "  ",
+        "# password: a ",
     ],
 )
 def test_n1_linear_time_on_100kb_single_line(unit):
