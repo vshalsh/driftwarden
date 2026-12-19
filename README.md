@@ -116,11 +116,15 @@ the decision's VERIFIED G1 record, or the finding is *Could not verify* (re-scan
   JSON (`skipped_files`). UNKNOWN does not change the exit code (0 when nothing is
   VIOLATED), so read the "evidence incomplete" line before treating a pass as "all good",
   or exclude generated files with `exclude` in the config. A file named as source or as a
-  manifest (`.py`, `package.json`, ...) whose content holds NUL bytes, and a source file
-  whose name cannot be cited (a newline or other control character in the path), are listed
-  as not read too; such a path is shown escaped (`src/a\x0ab.py`). Files with a binary
-  extension (`.png`, `.so`, `.jar`, `.zip`, ...) and extensionless files over the limit are
-  not counted as skipped source.
+  manifest (`.py`, `package.json`, ...), or an extensionless script with a recognised
+  shebang, whose content holds NUL bytes is listed as not read too. Files with a binary
+  extension (`.png`, `.so`, `.jar`, `.zip`, ...), extensionless binaries and extensionless
+  files over the limit are not counted as skipped source.
+- **File names the verifier cannot cite** (a newline, tab or other control character, or a
+  backslash) never verify. When a verdict has other evidence of the same kind, such an
+  item is left out of its citations with an "evidence incomplete" note naming the file
+  (escaped, `src/a\x0ab.py`), so the verdict stands; when it is the only evidence, the
+  finding is *Could not verify*.
 - **Evidence lists are capped** at 50 items per group (relation, kind, production). Every
   report states the true total ("300 evidence item(s) found, 5 shown here, 50 in the full
   report (the list is capped)"); SARIF results carry `evidenceTotal` / `evidenceOmitted`.

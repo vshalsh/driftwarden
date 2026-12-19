@@ -124,7 +124,6 @@ from pydantic import BaseModel, Field
 
 from driftwarden import git
 from driftwarden.config import Config
-from driftwarden.grounding.verify import escape_path, path_problem
 from driftwarden.index.files import (
     MAX_PARSE_BYTES,
     SNIFF_BYTES,
@@ -268,25 +267,6 @@ def _unread_text(path: str, head: bytes | None = None) -> tuple[str, str] | None
     return None
 
 
-def _citable(path: str, skipped: list[tuple[str, str]], head: Callable[[], bytes | None]) -> bool:
-    """Whether ``path`` can be cited as evidence. A path the G2 verifier rejects
-    (a newline or other control character, a backslash, ...) could only yield
-    evidence that fails verification and so demotes the whole claim (L-039 N4).
-    Such a file is left out of the snapshot instead; when it is a source or
-    manifest file it is listed as not read under a safely escaped name, so the
-    other files' evidence stands and a would-be HOLDING is UNKNOWN. Source-like is
-    decided as the loaders decide it (:func:`_source_like`): an extensionless file is
-    classified by its shebang, read through ``head`` only for such a path."""
-    problem = path_problem(path)
-    if problem is None:
-        return True
-    if _source_like(path, head() if _maybe_script(path) else None):
-        skipped.append(
-            (escape_path(path), f"path cannot be cited as evidence ({problem}); not read")
-        )
-    return False
-
-
 def _maybe_script(path: str) -> bool:
     """An extensionless file the name alone cannot classify (``bin/worker``)."""
     name = path.rsplit("/", 1)[-1]
@@ -343,22 +323,7 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
     excludes = _Excludes(list(cfg.exclude))
     skipped: list[tuple[str, str]] = []
 
-    def blob_head(e: git.TreeEntry) -> Callable[[], bytes | None]:
-        def read() -> bytes | None:
-            if e.mode == "120000" or not e.size:
-                return None
-            try:
-                return git.read_blobs(root, [e.sha])[e.sha][:SNIFF_BYTES]
-            except (git.GitError, KeyError, OSError):
-                return b"#!/bin/sh\n"  # unreadable: fail closed (counted as source)
-
-        return read
-
-    entries = [
-        e
-        for e in git.tree_entries(root, sha)
-        if _safe(e.path) and not excludes(e.path) and _citable(e.path, skipped, blob_head(e))
-    ]
+    entries = [e for e in git.tree_entries(root, sha) if _safe(e.path) and not excludes(e.path)]
     want = [e for e in entries if e.mode != "120000" and e.size <= MAX_PARSE_BYTES]
     # Extensionless files may be scripts with a shebang (bin/worker): read them too and
     # keep the ones the indexer's shebang detection recognises.
@@ -400,11 +365,7 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
         file_entries.sort(key=lambda f: f.path)
         graph = build_import_graph(FileIndex(root=base, files=file_entries, source="git"))
 
-    manifests = [
-        m
-        for m in scan_manifests(root, sha)
-        if not excludes(m.path) and path_problem(m.path) is None
-    ]
+    manifests = [m for m in scan_manifests(root, sha) if not excludes(m.path)]
     skipped.extend(_unparsed(manifests))
     files = FileIndex(root=root, files=file_entries, source=f"git:{sha}")
     return Snapshot(
@@ -435,13 +396,7 @@ def _file_head(root: Path, f: FileEntry) -> Callable[[], bytes | None]:
 
 def _worktree_snapshot(root: Path, cfg: Config) -> Snapshot:
     skipped: list[tuple[str, str]] = []
-    listed = index_files(root, cfg.exclude)
-    files = FileIndex(
-        root=listed.root,
-        files=[f for f in listed.files if _citable(f.path, skipped, _file_head(root, f))],
-        source=listed.source,
-        skipped=listed.skipped,
-    )
+    files = index_files(root, cfg.exclude)
     graph = build_import_graph(files)
     texts: dict[str, str] = {}
     manifests: list[ManifestResult] = []

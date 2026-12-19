@@ -114,7 +114,13 @@ from typing import Any
 from driftwarden.claims.structure import Mode, resolve_mode
 from driftwarden.config import Config
 from driftwarden.grounding.ledger import Ledger
-from driftwarden.grounding.verify import normalise, verify_dependency, verify_source_quote
+from driftwarden.grounding.verify import (
+    escape_path,
+    normalise,
+    path_problem,
+    verify_dependency,
+    verify_source_quote,
+)
 from driftwarden.index.vendored import is_vendored
 from driftwarden.judge.evidence import (
     EvidenceSet,
@@ -480,10 +486,39 @@ def _demote_incomplete(v: Verdict, es: EvidenceSet) -> Verdict:
     return Verdict.model_validate(data)
 
 
+def _cite_citable(evidence: list[Evidence]) -> tuple[list[Evidence], list[Evidence]]:
+    """L-039 N4: split off evidence whose path the G2 verifier can never cite (a
+    newline, tab or backslash in a file name), but only when every (relation,
+    production) group the verdict cites keeps at least one citable item, so the
+    verdict still rests on verifiable evidence of each relation it uses. One odd file
+    name then no longer turns a violation found in other files into Could not verify.
+    When a group has nothing else, the items stay cited and the gate fails closed
+    (UNKNOWN / MISMATCH), as before."""
+    odd = [e for e in evidence if path_problem(e.ref.path) is not None]
+    if not odd:
+        return evidence, []
+    keep = [e for e in evidence if path_problem(e.ref.path) is None]
+    groups = {(e.relation, e.production) for e in evidence}
+    kept = {(e.relation, e.production) for e in keep}
+    if groups != kept:
+        return evidence, []
+    return keep, odd
+
+
 def _rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
     base = {"claim_id": claim.id, "commit": es.commit, "origin": "rule", "notes": list(es.notes)}
 
     def v(status: VerdictStatus, evidence: list[Evidence], rationale: str) -> Verdict:
+        evidence, uncited = _cite_citable(evidence)
+        notes = list(es.notes)
+        if uncited:
+            shown = ", ".join(escape_path(e.ref.path) for e in uncited[:5])
+            more = f" (+{len(uncited) - 5} more)" if len(uncited) > 5 else ""
+            notes.append(
+                f"evidence incomplete: {len(uncited)} evidence item(s) not cited, their path "
+                f"cannot be cited (control character or backslash): {shown}{more}; the "
+                "verdict rests on the other items of the same kind"
+            )
         omitted = evidence_omitted(evidence, es)
         if omitted:
             rationale += (
@@ -495,7 +530,7 @@ def _rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
             evidence=evidence,
             rationale=rationale,
             evidence_omitted=omitted,
-            **base,
+            **{**base, "notes": notes},
         )
         # L-037: files that were not read make every HOLDING UNKNOWN (fail closed).
         return _demote_incomplete(out, es)

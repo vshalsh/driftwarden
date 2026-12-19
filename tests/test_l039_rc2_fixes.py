@@ -27,7 +27,7 @@ from typer.testing import CliRunner
 
 from conftest import git
 from driftwarden.cli import app
-from driftwarden.grounding.verify import escape_path, path_problem, verify_source_quote
+from driftwarden.grounding.verify import escape_path, verify_source_quote
 from driftwarden.judge.evidence import load_snapshot
 from driftwarden.llm.costlog import resolve_base
 from driftwarden.models import WORKTREE, Provenance
@@ -438,6 +438,9 @@ def _newline_name_supported(tmp_path: Path) -> bool:
 
 
 def test_n4_unrepresentable_path_does_not_poison_other_evidence(tmp_path):
+    """The RC2 repro: one newline-named file must not turn a violation found in other
+    files into Could not verify. The odd item is left out of the citations (with a
+    note naming it, escaped) because the verdict rests on the other import."""
     if not _newline_name_supported(tmp_path):
         pytest.skip("file system does not allow a newline in a file name")
     repo = make(
@@ -451,18 +454,20 @@ def test_n4_unrepresentable_path_does_not_poison_other_evidence(tmp_path):
     res = scan(repo, "--json-out", str(tmp_path / "r.json"))
     assert res.exit_code == 1, res.output
     assert "1 VIOLATED" in res.output and "0 unverified item(s)" in res.output
-    assert "src/sub/a\\x0ab.py" in res.output
     data = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
     (cr,) = data["claims"]
-    assert cr["verdict"]["status"] == "VIOLATED"
-    assert [e["ref"]["path"] for e in cr["verdict"]["evidence"]] == ["src/x.py"]
-    (skipped,) = data["skipped_files"]
-    assert skipped["path"] == "src/sub/a\\x0ab.py" and "control character" in skipped["reason"]
-    assert skipped["path"].isprintable()  # the escaped name holds no control character
-    assert path_problem("src/sub/a\nb.py") is not None
+    v = cr["verdict"]
+    assert (v["status"], v["grounding"]) == ("VIOLATED", "VERIFIED")
+    assert [e["ref"]["path"] for e in v["evidence"]] == ["src/x.py"]
+    (note,) = [n for n in v["notes"] if "not cited" in n]
+    assert "evidence incomplete" in note and "src/sub/a\\x0ab.py" in note
+    assert "\n" not in note
+    assert data["could_not_verify"] == []
 
 
-def test_n4_unrepresentable_path_alone_is_unknown_not_holding(tmp_path):
+def test_n4_unrepresentable_path_alone_still_fails_closed(tmp_path):
+    """With no other evidence the odd file stays cited, and the gate refuses it:
+    UNKNOWN / MISMATCH, proposed VIOLATED (the pre-L-039 behaviour; never HOLDING)."""
     if not _newline_name_supported(tmp_path):
         pytest.skip("file system does not allow a newline in a file name")
     repo = make(
@@ -474,12 +479,35 @@ def test_n4_unrepresentable_path_alone_is_unknown_not_holding(tmp_path):
         },
     )
     for commit in ("HEAD", WORKTREE):
-        snap = load_snapshot(repo, commit)
-        assert "src/a\nb.py" not in snap.texts
-        assert [p for p, _ in snap.gaps()] == ["src/a\\x0ab.py"]
-    res = scan(repo)
+        assert "src/a\nb.py" in load_snapshot(repo, commit).texts  # still evidence
+    res = scan(repo, "--json-out", str(tmp_path / "r.json"))
     assert res.exit_code == 0, res.output
-    assert "0 HOLDING, 1 UNKNOWN" in res.output and "0 unverified item(s)" in res.output
+    v = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["claims"][0]["verdict"]
+    assert (v["status"], v["grounding"], v["proposed_status"]) == (
+        "UNKNOWN",
+        "MISMATCH",
+        "VIOLATED",
+    )
+    assert any("control character" in r for r in v["reasons"])
+
+
+def test_n4_cite_citable_keeps_every_relation_group():
+    from driftwarden.judge.judge import _cite_citable
+    from driftwarden.models import Evidence
+
+    def ev(i: int, path: str, relation: str) -> Evidence:
+        ref = Provenance(path="x.py", line_start=1, line_end=1, commit="a" * 40, quote="q")
+        ref = ref.model_construct(**{**ref.model_dump(), "path": path})
+        return Evidence.model_construct(
+            id=f"e{i}", ref=ref, relation=relation, kind="import", production=True
+        )
+
+    odd, ok = ev(1, "a\nb.py", "forbidden"), ev(2, "x.py", "forbidden")
+    assert _cite_citable([odd, ok]) == ([ok], [odd])
+    alt_odd, req_ok = ev(3, "c\td.py", "alternative"), ev(4, "y.py", "required")
+    assert _cite_citable([alt_odd, req_ok]) == ([alt_odd, req_ok], [])  # alt would vanish
+    assert _cite_citable([odd]) == ([odd], [])
+    assert _cite_citable([ok]) == ([ok], [])
 
 
 def test_n4_escape_path_unit():
@@ -514,7 +542,7 @@ def test_n8_capped_evidence_is_one_plain_sentence():
     "shebang",
     [b"#!/usr/bin/env python3\n", b"#!/bin/sh\n", b"#!/usr/bin/env node\n"],
 )
-def test_p2_uncitable_shebang_script_is_an_evidence_gap(tmp_path, shebang):
+def test_p2_uncitable_shebang_script_is_never_silently_dropped(tmp_path, shebang):
     if not _newline_name_supported(tmp_path):
         pytest.skip("file system does not allow a newline in a file name")
     repo = make(
@@ -522,15 +550,15 @@ def test_p2_uncitable_shebang_script_is_an_evidence_gap(tmp_path, shebang):
         {
             "docs/adr/0001-pymongo.md": adr("We will not use pymongo."),
             "bin/work\ner": shebang + b"import pymongo\n",
-            "bin/elf\nbin": b"\x7fELF\x02\x01\x01import pymongo\n",  # not a script
             "src/ok.py": "import os\n",
         },
     )
     for commit in ("HEAD", WORKTREE):
-        assert [p for p, _ in load_snapshot(repo, commit).gaps()] == ["bin/work\\x0aer"], commit
-    res = scan(repo)
-    assert res.exit_code == 0, res.output
-    assert "0 HOLDING, 1 UNKNOWN" in res.output and "bin/work\\x0aer" in res.output
+        assert "bin/work\ner" in load_snapshot(repo, commit).texts, commit
+    if shebang.startswith(b"#!/usr/bin/env python3"):
+        res = scan(repo)
+        assert res.exit_code == 0, res.output
+        assert "0 HOLDING, 1 UNKNOWN" in res.output  # cited, refused by G2: fail closed
 
 
 def test_p2_nul_shebang_script_is_an_evidence_gap(tmp_path):

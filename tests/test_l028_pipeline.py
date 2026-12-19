@@ -16,7 +16,6 @@ from driftwarden.cli import app
 from driftwarden.config import Config
 from driftwarden.discover.adr import scan_adrs
 from driftwarden.grounding.ledger import Ledger
-from driftwarden.grounding.verify import escape_path
 from driftwarden.judge.judge import Judge
 from driftwarden.llm import OfflineProvider, RetryPolicy
 from driftwarden.models import Claim, Provenance
@@ -604,15 +603,11 @@ def test_line_separator_in_a_path_keeps_ledger_and_summary_whole(ch, make_repo, 
     rows = ledger.path.read_text(encoding="utf-8").split("\n")[:-1]
     assert r.grounding_summary.total == len(rows) == len([json.loads(x) for x in rows])
     v = by_id(r)["ADR-0001.c1"].verdict
-    # L-023 rule: a path with a control/separator character never verifies. Since L-039
-    # (N4) such a file is not cited at all: it is listed as not read under an escaped
-    # name, so the claim is UNKNOWN "evidence incomplete" (fail closed, never a fact and
-    # never HOLDING) and the file cannot demote evidence found in other files.
-    assert v.status == "UNKNOWN" and not v.evidence
-    assert "evidence incomplete" in v.rationale
-    (skipped,) = r.skipped_files
-    assert skipped.path == "app/odd" + escape_path(ch) + "name.py"
-    assert "control character" in skipped.reason and ch not in skipped.path
+    # L-023 rule: a path with a control/separator character never verifies, so the finding
+    # is Could not verify (fail closed) with the reason, never a crash and never a fact.
+    assert (v.status, v.grounding, v.proposed_status) == ("UNKNOWN", "MISMATCH", "VIOLATED")
+    assert any("control character" in x for x in v.reasons)
+    assert any(i.kind == "verdict" and i.claim_id == "ADR-0001.c1" for i in r.could_not_verify)
     assert not any(i.id.startswith("ledger-record-") for i in r.could_not_verify)
 
 
