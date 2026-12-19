@@ -68,7 +68,34 @@ links do not resolve in a comment; without those it shows plain text.
 
 **Known limit:** `report` can only check a saved file against itself. A JSON whose verifier
 records were forged along with its findings cannot be detected without re-scanning:
-`report` re-renders, `scan` verifies.
+`report` re-renders, `scan` verifies. The ADR quote shown for each claim is checked too:
+it must equal the claim's own VERIFIED G1 record in the report (`claims[].g1`); an edited
+quote or line range is *Could not verify* with check G1 (exit 3 with `--exit-code`).
+Reports written before this check have no claim record; their claim quotes must lie inside
+the decision's VERIFIED G1 record, or the finding is *Could not verify* (re-scan to fix).
+
+### Limits and conventions
+
+- **Per-file parse limit: 2 MiB** (`MAX_PARSE_BYTES`, 2,097,152 bytes) for source files; a
+  dependency manifest over 2,000,000 bytes is not parsed. A file at the limit is read; a
+  larger one is not. **Incomplete evidence fails closed:** while any file that could hold
+  evidence was not read (over the limit, a manifest that could not be parsed, a file that
+  could not be read), no claim is reported as HOLDING. A claim that would hold is UNKNOWN
+  "evidence incomplete", naming the files, even when the skipped file looks unrelated to the
+  claim. VIOLATED and DRIFTING found in the files that were read stand. The files are listed
+  in the terminal summary, the Markdown report, the PR comment, the HTML report and the
+  JSON (`skipped_files`). UNKNOWN does not change the exit code (0 when nothing is
+  VIOLATED), so read the "evidence incomplete" line before treating a pass as "all good",
+  or exclude generated files with `exclude` in the config. Binary files (NUL bytes) and
+  extensionless files over the limit are not counted as skipped source.
+- **Evidence lists are capped** at 50 items per group (relation, kind, production). Every
+  report states the true total ("300 found, 5 shown here (45 in the full report, 250 not
+  listed: the list is capped)"); SARIF results carry `evidenceTotal` / `evidenceOmitted`.
+- **Status:** only `accepted` decisions are judged; an ADR without a status is `unknown` and
+  is listed as not judged. **YAML front matter that is not valid YAML** (for example an
+  unclosed `[` or quote, or an unquoted `title: Use: Postgres`) is not guessed from: the
+  status is `unknown`, the decision is not judged, and a "front matter could not be parsed"
+  note is printed as a warning.
 
 All user-controlled text (ADR text, commit subjects, paths) is escaped in Markdown,
 `@mentions` cannot ping anyone, and draft ADRs are shown as inert source. Every reporter

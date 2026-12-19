@@ -554,6 +554,8 @@ def inject(payload: str) -> dict:
     for c in d["claims"]:
         c["verdict"]["rationale"] = payload
         c["claim"]["source"]["quote"] = payload
+        if c.get("g1"):  # L-037: a coordinated edit (claim and its G1 record)
+            c["g1"]["provenance"]["quote"] = payload
         c["claim"]["subject"] = payload
         for e in c["verdict"]["evidence"]:
             e["detail"] = payload
@@ -742,6 +744,8 @@ def test_compact_and_pr_comment_fit_with_10k_findings():
         c["claim"]["decision_id"] = f"ADR-{i:05d}"
         c["verdict"]["rationale"] = long
         c["claim"]["source"]["quote"] = long
+        if c.get("g1"):  # L-037: a coordinated edit (claim and its G1 record)
+            c["g1"]["provenance"]["quote"] = long
         c["verdict"]["status"] = ("VIOLATED", "DRIFTING", "HOLDING", "UNKNOWN")[i % 4]
         c["in_change"] = bool(i % 2)
         claims.append(c)

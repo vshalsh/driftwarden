@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+import yaml
+
 from driftwarden import git
 from driftwarden.config import Config
 from driftwarden.models import WORKTREE, AdrFormat, Decision, Provenance, Status
@@ -143,6 +145,7 @@ class _Doc:
     lines: list[str]
     body_start: int  # first line after front-matter
     front_matter: dict[str, str] = field(default_factory=dict)
+    front_matter_error: str | None = None
     h1_idx: int | None = None
     sections: list[_Section] = field(default_factory=list)
     code_lines: set[int] = field(default_factory=set)
@@ -160,24 +163,56 @@ def _norm_heading(text: str) -> str:
     return text.strip().rstrip(":").strip().strip("*_").lower()
 
 
-def _parse_front_matter(lines: list[str]) -> tuple[dict[str, str], int]:
+FRONT_MATTER_MAX_CHARS = 65_536
+FRONT_MATTER_BROKEN = "front matter could not be parsed"
+
+
+def front_matter_error(block: str) -> str | None:
+    """Why a YAML front-matter block is not a valid YAML mapping, or None (L-037, S2-7).
+
+    Checked with ``yaml.safe_load``; the values themselves are still read with the simple
+    ``key: value`` scan below. A block that is not valid YAML is never guessed from."""
+    if not block.strip():
+        return None
+    if len(block) > FRONT_MATTER_MAX_CHARS:
+        return f"longer than {FRONT_MATTER_MAX_CHARS} characters"
+    try:
+        data = yaml.safe_load(block)
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        problem = getattr(exc, "problem", None) or type(exc).__name__
+        where = f" at front-matter line {mark.line + 1}" if mark is not None else ""
+        return f"invalid YAML{where}: {problem}"
+    except (RecursionError, ValueError, TypeError) as exc:  # pathological input
+        return f"invalid YAML: {type(exc).__name__}"
+    if data is not None and not isinstance(data, dict):
+        return f"not a YAML mapping (a {type(data).__name__})"
+    return None
+
+
+def _parse_front_matter(lines: list[str]) -> tuple[dict[str, str], int, str | None]:
+    """``(fields, body_start, error)``. ``error`` is set (and ``fields`` empty) when the
+    block is not valid YAML: then nothing in it is used, so its status is unknown."""
     if not lines or lines[0].strip() != "---":
-        return {}, 0
+        return {}, 0, None
     for i in range(1, len(lines)):
         if lines[i].strip() in ("---", "..."):
+            error = front_matter_error("\n".join(lines[1:i]))
+            if error is not None:
+                return {}, i + 1, error
             fm: dict[str, str] = {}
             for raw in lines[1:i]:
                 m = re.match(r"^([A-Za-z][\w-]*)\s*:\s*(.*)$", raw)
                 if m:
                     fm[m.group(1).lower()] = m.group(2).strip().strip("\"'")
-            return fm, i + 1
-    return {}, 0  # unterminated: treat as body
+            return fm, i + 1, None
+    return {}, 0, None  # unterminated: treat as body
 
 
 def _structure(text: str) -> _Doc:
     lines = split_lines(text)
-    fm, body_start = _parse_front_matter(lines)
-    doc = _Doc(lines=lines, body_start=body_start, front_matter=fm)
+    fm, body_start, fm_error = _parse_front_matter(lines)
+    doc = _Doc(lines=lines, body_start=body_start, front_matter=fm, front_matter_error=fm_error)
     in_fence = False
     current: _Section | None = None
     for i in range(body_start, len(lines)):
@@ -331,7 +366,7 @@ def parse_adr(text: str, path: str, commit: str) -> Decision:
     context = consequences = chosen = None
     rng: tuple[int, int] | None = None
 
-    looks_madr = bool(doc.front_matter) or bool(names & MADR_SECTIONS)
+    looks_madr = bool(doc.front_matter or doc.front_matter_error) or bool(names & MADR_SECTIONS)
     outcome = doc.section("decision outcome")
     decision_sec = doc.section("decision", "decisions")
 
@@ -382,6 +417,14 @@ def parse_adr(text: str, path: str, commit: str) -> Decision:
     status, superseded_by = normalise_status(status_raw)
     if status == "superseded" and superseded_by is None:
         superseded_by = meta.get("superseded by") or doc.front_matter.get("superseded-by")
+    notes: list[str] = []
+    if doc.front_matter_error is not None:
+        # S2-7: never guess a status (or anything else) next to a broken metadata block.
+        status, superseded_by, date_raw = "unknown", None, None
+        notes.append(
+            f"{FRONT_MATTER_BROKEN} ({doc.front_matter_error}); its status is treated as "
+            "unknown, never guessed"
+        )
 
     return Decision(
         id=adr_id,
@@ -394,6 +437,7 @@ def parse_adr(text: str, path: str, commit: str) -> Decision:
         format=fmt,
         superseded_by=superseded_by,
         chosen_option=chosen,
+        notes=notes,
         source=Provenance(
             path=path,
             line_start=rng[0] + 1 if decision_text else 1,

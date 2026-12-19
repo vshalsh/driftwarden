@@ -358,6 +358,8 @@ def _injected(report: Report) -> Report:
         d["title"] = PAYLOAD
     for c in data["claims"]:
         c["claim"]["source"]["quote"] = PAYLOAD
+        if c.get("g1"):  # L-037: a coordinated edit (claim and its G1 record)
+            c["g1"]["provenance"]["quote"] = PAYLOAD
         if c["claim"]["kind"] == "only":
             c["claim"]["rule"]["only"] = [PAYLOAD]
         if c["verdict"]:

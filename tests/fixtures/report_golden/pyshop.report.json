@@ -22,6 +22,20 @@
         },
         "subject": "datastore"
       },
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+          "line_end": 13,
+          "line_start": 13,
+          "path": "docs/adr/0001-postgresql-only.md",
+          "quote": "PostgreSQL is the only datastore."
+        },
+        "reason": "docs/adr/0001-postgresql-only.md:13-13@c80cc5a0effc: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-0001.c1"
+      },
       "in_change": null,
       "judged": true,
       "not_judged_reason": null,
@@ -117,6 +131,7 @@
             "technology": "mongodb"
           }
         ],
+        "evidence_omitted": 0,
         "grounding": "VERIFIED",
         "notes": [],
         "origin": "rule",
@@ -149,6 +164,20 @@
           "quote": "No cloud SDK outside adapters/."
         },
         "subject": "cloud sdk"
+      },
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+          "line_end": 13,
+          "line_start": 13,
+          "path": "docs/adr/0002-cloud-sdk-in-adapters.md",
+          "quote": "No cloud SDK outside adapters/."
+        },
+        "reason": "docs/adr/0002-cloud-sdk-in-adapters.md:13-13@c80cc5a0effc: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-0002.c1"
       },
       "in_change": null,
       "judged": true,
@@ -191,6 +220,7 @@
             "technology": "aws-sdk"
           }
         ],
+        "evidence_omitted": 0,
         "grounding": "VERIFIED",
         "notes": [],
         "origin": "rule",
@@ -221,6 +251,20 @@
           "quote": "Services must not import the requests library."
         },
         "subject": "services"
+      },
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+          "line_end": 13,
+          "line_start": 13,
+          "path": "docs/adr/0003-no-requests.md",
+          "quote": "Services must not import the requests library."
+        },
+        "reason": "docs/adr/0003-no-requests.md:13-13@c80cc5a0effc: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-0003.c1"
       },
       "in_change": null,
       "judged": true,
@@ -317,6 +361,7 @@
             "technology": "requests"
           }
         ],
+        "evidence_omitted": 0,
         "grounding": "MISMATCH",
         "notes": [],
         "origin": "rule",
@@ -350,6 +395,20 @@
           "quote": "We will use structlog for logging."
         },
         "subject": "logging"
+      },
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+          "line_end": 13,
+          "line_start": 13,
+          "path": "docs/adr/0004-structured-logging.md",
+          "quote": "We will use structlog for logging."
+        },
+        "reason": "docs/adr/0004-structured-logging.md:13-13@c80cc5a0effc: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-0004.c1"
       },
       "in_change": null,
       "judged": true,
@@ -446,6 +505,7 @@
             "technology": "structlog"
           }
         ],
+        "evidence_omitted": 0,
         "grounding": "VERIFIED",
         "notes": [],
         "origin": "rule",
@@ -476,6 +536,20 @@
           "quote": "We will use RabbitMQ as the message broker."
         },
         "subject": "message broker"
+      },
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+          "line_end": 13,
+          "line_start": 13,
+          "path": "docs/adr/0005-message-broker.md",
+          "quote": "We will use RabbitMQ as the message broker."
+        },
+        "reason": "docs/adr/0005-message-broker.md:13-13@c80cc5a0effc: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-0005.c1"
       },
       "in_change": null,
       "judged": true,
@@ -572,6 +646,7 @@
             "technology": "kafka"
           }
         ],
+        "evidence_omitted": 0,
         "grounding": "VERIFIED",
         "notes": [],
         "origin": "rule",
@@ -600,6 +675,20 @@
         },
         "subject": "free"
       },
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
+          "line_end": 4,
+          "line_start": 4,
+          "path": "docs/adr/0007-health-endpoint.md",
+          "quote": "  free: \"Every service exposes /healthz\""
+        },
+        "reason": "docs/adr/0007-health-endpoint.md:4-4@c80cc5a0effc: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-0007.c1"
+      },
       "in_change": null,
       "judged": true,
       "not_judged_reason": null,
@@ -609,6 +698,7 @@
         "commit": "c80cc5a0effcd4597b75533195e1bbde44020a32",
         "consistency": null,
         "evidence": [],
+        "evidence_omitted": 0,
         "grounding": "VERIFIED",
         "notes": [],
         "origin": "rule",
@@ -2507,6 +2597,7 @@
     "tool_version": "0.0.1"
   },
   "notes": [],
+  "skipped_files": [],
   "summary": {
     "by_status": {
       "DRIFTING": 0,

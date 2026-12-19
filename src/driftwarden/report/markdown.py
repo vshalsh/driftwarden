@@ -212,12 +212,17 @@ class _Limits:
     drafts: bool = True
     text: int | None = 1000
     snippet: int = 200
+    skipped: int = 200  # files not read, listed by name (the count is always stated)
 
 
 _FULL = _Limits()
 _LADDER = (
-    _Limits(holding=20, unknown=20, evidence=5, reasons=5, notes=10, text=400, snippet=160),
-    _Limits(holding=20, unknown=20, evidence=5, reasons=5, notes=10, text=400, drafts=False),
+    _Limits(
+        holding=20, unknown=20, evidence=5, reasons=5, notes=10, text=400, snippet=160, skipped=20
+    ),
+    _Limits(
+        holding=20, unknown=20, evidence=5, reasons=5, notes=10, text=400, drafts=False, skipped=20
+    ),
     _Limits(
         holding=10,
         unknown=10,
@@ -228,6 +233,7 @@ _LADDER = (
         text=300,
         drafts=False,
         snippet=120,
+        skipped=10,
     ),
     _Limits(
         findings=50,
@@ -240,6 +246,7 @@ _LADDER = (
         text=200,
         drafts=False,
         snippet=100,
+        skipped=5,
     ),
     _Limits(
         findings=10,
@@ -252,6 +259,7 @@ _LADDER = (
         text=120,
         drafts=False,
         snippet=80,
+        skipped=3,
     ),
     _Limits(
         findings=0,
@@ -264,6 +272,7 @@ _LADDER = (
         text=80,
         drafts=False,
         snippet=60,
+        skipped=0,
     ),
 )
 
@@ -289,7 +298,11 @@ class _Ctx:
     h: str  # heading prefix, "##" or "###"
 
 
-def _evidence_lines(evs: tuple[Evidence, ...] | list[Evidence], ctx: _Ctx, indent: str) -> list:
+def _evidence_lines(
+    evs: tuple[Evidence, ...] | list[Evidence], ctx: _Ctx, indent: str, omitted: int = 0
+) -> list:
+    """The evidence list. ``omitted``: items the verdict found but does not list (cap),
+    so "and N more" always states the true total (L-037, S2-1)."""
     out: list[str] = []
     shown, more = _take(list(evs), ctx.lim.evidence)
     for ev in shown:
@@ -302,9 +315,23 @@ def _evidence_lines(evs: tuple[Evidence, ...] | list[Evidence], ctx: _Ctx, inden
         if snippet:
             line += f": {code(snippet, limit=ctx.lim.snippet)}"
         out.append(line)
-    if more:
-        out.append(f"{indent}- … and {more} more evidence item(s)")
+    out += omitted_lines(len(shown), more, omitted, indent)
     return out
+
+
+def omitted_lines(shown: int, more: int, omitted: int, indent: str = "") -> list[str]:
+    """``… and N more`` for a capped evidence list: ``more`` listed in the report but not
+    shown here, ``omitted`` found at scan time but not listed at all."""
+    if not (more or omitted):
+        return []
+    total = shown + more + omitted
+    if not omitted:
+        return [f"{indent}- … and {more} more evidence item(s)"]
+    where = f"{more} in the full report, " if more else ""
+    return [
+        f"{indent}- … and {more + omitted} more evidence item(s): {total} found, {shown} "
+        f"shown here ({where}{omitted} not listed: the list is capped)"
+    ]
 
 
 def _title(f: Finding) -> str:
@@ -342,7 +369,7 @@ def _finding(f: Finding, ctx: _Ctx) -> list[str]:
             out.append(f"  - … and {more} more reason(s)")
     if f.evidence:
         out.append("  - Evidence:")
-        out.extend(_evidence_lines(f.evidence, ctx, "    "))
+        out.extend(_evidence_lines(f.evidence, ctx, "    ", v.evidence_omitted))
     return out
 
 
@@ -473,6 +500,32 @@ def _summary(ctx: _Ctx) -> list[str]:
             "",
         ]
     return out
+
+
+def _skipped_section(ctx: _Ctx) -> list[str]:
+    """L-037: files that could hold evidence but were not read. Never only a JSON note:
+    while any is listed, no claim is holding, and the section says why."""
+    files = ctx.view.report.skipped_files
+    if not files:
+        return []
+    out = [
+        f"{ctx.h} Evidence incomplete: {len(files)} file(s) not read",
+        "",
+        "These files could hold evidence but were not read (for example over the 2 MiB "
+        "per-file parse limit). A violation inside them cannot be seen, so no claim is "
+        "reported as holding: a claim that would hold is Unknown.",
+        "",
+    ]
+    shown, more = _take(list(files), ctx.lim.skipped)
+    out += [
+        f"- {code(f.path, limit=ctx.lim.text)}: {esc(f.reason, limit=ctx.lim.text)}" for f in shown
+    ]
+    if more:
+        out.append(
+            f"- … and {more} more file(s) not read (list capped at {len(shown)}; all are in "
+            "the JSON report)"
+        )
+    return out + [""]
 
 
 def _findings_section(name: str, items: list[Finding], ctx: _Ctx, n: int | None) -> list[str]:
@@ -620,6 +673,7 @@ def _full(view: ReportView, lim: _Limits, link_base: str | None) -> str:
     ctx = _Ctx(view=view, lim=lim, link_base=link_base, h="##")
     out = _header(ctx, f"DriftWarden report: {esc(view.report.metadata.repo, limit=200)}")
     out += _summary(ctx)
+    out += _skipped_section(ctx)
     out += _findings_section("Violated", _in_change_first(view.violated), ctx, lim.findings)
     out += _findings_section("Drifting", _in_change_first(view.drifting), ctx, lim.findings)
     out += _cnv_section(ctx)
@@ -650,6 +704,7 @@ def _comment(view: ReportView, lim: _Limits, link_base: str | None) -> str:
         f"exit code {view_stats(view).exit_code}",
         "",
     ]
+    out += _skipped_section(ctx)
     if view.pr_mode:
         mine = [f for f in view.violated if f.in_change]
         before = [f for f in view.violated if not f.in_change]
