@@ -255,6 +255,20 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
 - `driftwarden verify` (re-verify a ledger on its own) is not available yet. `scan`
   verifies every record, and `report` re-gates a saved report.
 
+## Measured accuracy
+
+These are the numbers behind the claims above, measured on the repository at the release candidate. They are not all good, and they are listed together on purpose.
+
+| What | Result |
+|---|---|
+| VIOLATED precision and recall on the seeded benchmark (8 repos, 285 labelled records, offline pipeline) | precision 1.000, recall 0.935 (29 of 31). This corpus was used while the rule library was built, so it is an in-sample figure |
+| Findings shown as facts that passed their verifier | 69 of 69 |
+| Independent held-out ADR phrasings, written by a separate tester after the rules were frozen (two sets) | VIOLATED recall 0.833 on the first; 16.9 % (43 of 255) on the second, which uses realistic prose. Precision stayed at 100 % with no false VIOLATED verdict on clean repositories in both |
+| Real repository | [log4brains](examples/log4brains/README.md): 11 of 11 decisions quote-verified, 0 findings, 2 weak claims judged UNKNOWN |
+| Independent black-box tests (a tester with no source access) | Three rounds; see [tests/blackbox/REPORT.md](tests/blackbox/REPORT.md) |
+
+What this means for you: offline mode only reads the ADR phrasings its rule library knows (see Known limits). On free-form prose it mostly extracts nothing, and says so (`not judged`), so it stays quiet instead of guessing. The 16.9 % held-out recall is an upper bound, because scope qualifiers such as "only in the plugin directory" are not modelled in that measurement. Model-assisted extraction (`--mode llm`) is meant for free-form ADRs. It needs a provider key and was not measured for this release.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -295,4 +309,4 @@ Built with a fixed delivery crew: Vishal Sharma (Product Owner), Fable (PM and g
 
 ## Licence
 
-Apache-2.0 (pending Gate 1).
+Apache-2.0.
