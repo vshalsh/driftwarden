@@ -40,6 +40,11 @@ Properties the tests pin down:
 * Never raises: an unexpected failure replaces every non-empty line with
   ``[REDACTED:unredactable]`` (fail closed) instead of aborting the scan.
 * No recursion: PEM blocks are handled in one forward pass per line.
+* No length caps on values: a token, assignment value, query value or URL
+  userinfo is consumed whole up to its delimiter in one replacement (a capped
+  match used to leave the tail of a long secret in clear). Linear because every
+  unbounded run starts at a boundary that cannot occur inside another run of
+  the same pattern; the repeat-to-fixpoint loop is only a safety net.
 * Bounded growth: a match is replaced by a marker at most a small constant
   longer than the shortest text it can match.
 """
@@ -64,30 +69,30 @@ _TOK = r"A-Za-z0-9_\-"
 _SHAPES: list[tuple[str, re.Pattern[str]]] = [
     (
         "github-token",
-        re.compile(rf"(?<![{_TOK}])(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{{20,255}}(?![{_TOK}])"),
+        re.compile(rf"(?<![{_TOK}])(?:ghp|gho|ghu|ghs|ghr)_[{_TOK}]{{20,}}"),
     ),
-    ("github-token", re.compile(rf"(?<![{_TOK}])github_pat_[A-Za-z0-9_]{{20,255}}(?![{_TOK}])")),
+    ("github-token", re.compile(rf"(?<![{_TOK}])github_pat_[{_TOK}]{{20,}}")),
     (
         "aws-access-key-id",
         re.compile(
             r"(?<![A-Za-z0-9])(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[A-Z0-9]{16}(?![A-Za-z0-9])"
         ),
     ),
-    ("slack-token", re.compile(rf"(?<![{_TOK}])xox[abposr]-[A-Za-z0-9\-]{{10,255}}(?![{_TOK}])")),
+    ("slack-token", re.compile(rf"(?<![{_TOK}])xox[abposr]-[{_TOK}]{{10,}}")),
     (
         "slack-webhook",
-        re.compile(r"hooks\.slack\.com/services/[A-Za-z0-9_/]{20,255}(?![A-Za-z0-9_/])"),
+        re.compile(r"hooks\.slack\.com/services/[A-Za-z0-9_/\-]+"),
     ),
     (
         "stripe-key",
-        re.compile(rf"(?<![{_TOK}])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{{16,255}}(?![{_TOK}])"),
+        re.compile(rf"(?<![{_TOK}])(?:sk|rk)_(?:live|test)_[{_TOK}]{{16,}}"),
     ),
-    ("google-api-key", re.compile(rf"(?<![{_TOK}])AIza[A-Za-z0-9_\-]{{35}}(?![{_TOK}])")),
+    ("google-api-key", re.compile(rf"(?<![{_TOK}])AIza[{_TOK}]{{35,}}")),
     (
         "jwt",
         re.compile(
-            rf"(?<![{_TOK}.])eyJ[A-Za-z0-9_\-]{{8,4096}}\.eyJ[A-Za-z0-9_\-]{{8,4096}}"
-            rf"\.[A-Za-z0-9_\-]{{8,4096}}(?![{_TOK}])"
+            rf"(?<![{_TOK}.])eyJ[{_TOK}]{{8,}}\.eyJ[{_TOK}]{{8,}}"
+            rf"\.[{_TOK}]{{8,}}"
         ),
     ),
 ]
@@ -180,11 +185,11 @@ def _secret_name(name: str) -> bool:
 
 _ASSIGN_QUOTED = re.compile(
     r"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]{1,64}[\"']?[ \t]{0,5}(?:=>|:=|[:=])[ \t]{0,5})"
-    r"([\"'])([^\"'\s]{8,512})\2"
+    r"([\"'])([^\"'\s]{8,})\2"
 )
 _ASSIGN_BARE = re.compile(
     r"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]{1,64}[ \t]{0,5}[:=][ \t]{0,5})"
-    r"([A-Za-z0-9+/=_\-!@%^*~]{12,512})(?![^\s,;&#])"
+    r"([A-Za-z0-9+/_\-!@%^*~]{12,}={0,2})(?![^\s,;&#])"
 )  # stops at URL delimiters (& #) so other query parameters survive
 
 # ?token=VALUE / &access_token=VALUE / #sig=VALUE: only VALUE is replaced, and it
@@ -192,7 +197,7 @@ _ASSIGN_BARE = re.compile(
 _QUERY_SECRET = re.compile(
     r"([?&;#](?:access_token|refresh_token|private_token|auth_token|client_secret|"
     r"token|password|passwd|pwd|secret|api_key|apikey|key|sig|signature)=)"
-    r"([^&;#\s\"'<>]{1,512})",
+    r"([^&;#\s\"'<>]+)",
     re.IGNORECASE,
 )
 

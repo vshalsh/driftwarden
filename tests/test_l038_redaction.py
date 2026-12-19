@@ -813,3 +813,82 @@ def test_url_credentials_linear_time(unit):
 
     small, big = cost(10_000), cost(100_000)
     assert big < max(small, 0.002) * 30, (unit, small, big)
+
+
+# --------------------------------------------------------------------------- Codex round 5
+
+_OPAQUE = "FakeOpaqueAccessToken0123456789"
+
+
+def _long_value_lines(size: int) -> dict[str, str]:
+    """One line per value-consuming rule, each holding a ``size``-char secret."""
+    v = (_OPAQUE * (size // len(_OPAQUE) + 1))[:size]
+    return {
+        "query": f'url = "https://h.invalid/x?token={v}&ref=V1"',
+        "quoted": f'password = "{v}"',
+        "bare": f"API_KEY={v}",
+        "github": f'T = "ghp_{v}"',
+        "github-pat": f"G = github_pat_{v}",
+        "slack": f"S = xoxb-{v}",
+        "stripe": f"stripe(sk_live_{v})",
+        "google": f'g = "AIza{v}"',
+        "jwt": f"Authorization: Bearer eyJ{v}.eyJ{v}.{v}",
+        "url-password": f"pip install git+https://bob:{v}@h.invalid/r.git",
+        "url-token-user": f"clone https://{v}@h.invalid/r.git",
+        "slack-webhook": f'hook = "https://hooks.slack.com/services/{v}"',
+    }
+
+
+@pytest.mark.parametrize("size", [1_000, 10_000, 100_000])
+def test_long_secret_values_are_consumed_whole(size):
+    for rule, line in _long_value_lines(size).items():
+        out = redact_secrets(line)
+        assert "FakeOpaque" not in out and "0123456789Fake" not in out, (rule, out[:200])
+        assert redact_secrets(out) == out, rule
+        assert "&ref=V1" in out or rule != "query"
+
+
+def test_long_secret_values_scale_linearly():
+    def cost(size: int) -> float:
+        lines = list(_long_value_lines(size).values())
+        best = float("inf")
+        for _ in range(3):
+            t0 = time.process_time()
+            for ln in lines:
+                redact_secrets(ln)
+            best = min(best, time.process_time() - t0)
+        return best
+
+    small, big = cost(10_000), cost(100_000)
+    assert big < max(small, 0.002) * 30, (small, big)
+
+
+def test_long_secret_lines_capture_verify_symmetry(tmp_path):
+    """Capture and verification agree for every rule with 10 KB and 100 KB values:
+    redact(source window) == stored quote, redact(stored) == stored, G2 VERIFIED."""
+    lines = [*_long_value_lines(10_000).values(), *_long_value_lines(100_000).values()]
+    repo, sha = _repo(tmp_path, {"src/conf.py": "\n".join(lines) + "\n"})
+    for i, raw in enumerate(lines, 1):
+        stored = Provenance(path="src/conf.py", line_start=i, line_end=i, commit=sha, quote=raw)
+        assert stored.quote == redact_secrets(raw)  # capture == redact(source window)
+        assert redact_secrets(stored.quote) == stored.quote
+        assert "FakeOpaque" not in stored.quote
+        res = verify_source_quote(repo, stored, check_id="G2")
+        assert res.status == "VERIFIED", (i, res.reason)
+        assert "FakeOpaque" not in res.reason
+
+
+def test_fixture_shapes_capture_verify_symmetry(tmp_path):
+    lines = [
+        LINE,
+        f'aws_secret_access_key = "{AWS_SECRET}"',
+        f"Authorization: Bearer {JWT}",
+        f'g = "{GOOGLE}"; s = "{SLACK}"; k = "{STRIPE}"; p = "{GH_PAT}"',
+        "pip install git+https://bob:FakePass99@example.invalid/r.git",
+        'DB_PASSWORD = "fake-pass-1234"',
+    ]
+    repo, sha = _repo(tmp_path, {"src/c.py": "\n".join(lines) + "\n"})
+    for i, raw in enumerate(lines, 1):
+        stored = Provenance(path="src/c.py", line_start=i, line_end=i, commit=sha, quote=raw)
+        assert stored.quote == redact_secrets(raw) and redact_secrets(stored.quote) == stored.quote
+        assert verify_source_quote(repo, stored, check_id="G2").status == "VERIFIED"
