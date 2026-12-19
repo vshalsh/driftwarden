@@ -148,6 +148,9 @@ def test_property_idempotent_and_keeps_lines_and_bounded_growth():
         "x" * 63 + "=",
         "-----BEGIN RSA PRIVATE KEY-----",
         "hooks.slack.com/services/",
+        "Aa1+",  # base64 key-body shape (conservative line rule)
+        "Aa1/=",
+        "-----BEGIN RSA PRIVATE KEY-----x-----END RSA PRIVATE KEY-----",
         " ",
         "_",
     ],
@@ -346,3 +349,143 @@ def test_model_citation_and_prompt_never_carry_the_secret():
     assert pre.evidence and all(GH not in e.ref.quote for e in pre.evidence)
     assert pre.checks and all(GH not in (r.provenance.quote or "") for r in pre.checks)
     assert all(GH not in p for p in problems)
+
+
+# --------------------------------------------------------------------------- Codex round 1
+
+PEM_BODY = [
+    "MIIEowIBAAKCAQEAfakeFAKEfake0123456789abcdefFAKEfakeFAKE0123456789ab",
+    "FAKEfakeFAKE9876543210zyxwvuFAKEfakeFAKE9876543210zyxwvuFAKEfakeAB==",
+]
+
+
+def test_terraform_module_source_credentials_never_reach_any_output(tmp_path):
+    """P1: a module source with user:password is stored as DependencyRef.package and
+    copied into evidence detail and G3 reasons; it must be redacted everywhere while
+    the finding still matches the catalog and stays VERIFIED."""
+    repo, _ = _repo(
+        tmp_path,
+        {
+            "docs/adr/0001-no-mongo.md": (
+                "# 1. No MongoDB\n\nStatus: Accepted\n\n## Decision\n\nWe will not use MongoDB.\n"
+            ),
+            "infra/main.tf": (
+                'module "atlas" {\n'
+                '  source = "git::https://bob:FakePass99@example.invalid/mongodb/mongodbatlas"\n'
+                "}\n"
+            ),
+        },
+    )
+    out = tmp_path / "out"
+    res = runner.invoke(
+        app, ["scan", str(repo), "--mode", "offline", "--format", "json,md,html,sarif",
+              "--out", str(out)],
+    )  # fmt: skip
+    assert res.exit_code == 1, res.output  # still VIOLATED
+    assert "FakePass99" not in res.output
+    files = [p for p in out.rglob("*") if p.is_file()]
+    for p in files:
+        assert "FakePass99" not in p.read_text(encoding="utf-8", errors="replace"), p
+    report = json.loads((out / "driftwarden.json").read_text(encoding="utf-8"))
+    dumped = json.dumps(report)
+    assert "[REDACTED:url-credentials]@example.invalid/mongodb/mongodbatlas" in dumped
+    ledger = [
+        json.loads(x)
+        for p in files
+        if p.suffix == ".jsonl"
+        for x in p.read_text(encoding="utf-8").splitlines()
+    ]
+    g3 = [r for r in ledger if r.get("check_id") == "G3"]
+    assert g3 and all(r["status"] == "VERIFIED" for r in g3)
+    assert all(r["status"] == "VERIFIED" for r in ledger if r.get("check_id") in ("G1", "G2"))
+
+
+def test_g3_package_with_credentials_verifies_redacted_and_forgery_fails(tmp_path):
+    tf = 'module "m" {\n  source = "git::https://bob:FakePass99@example.invalid/org/mod"\n}\n'
+    repo, sha = _repo(tmp_path, {"main.tf": tf})
+    (ref,) = parse_manifest("main.tf", tf).refs
+    assert "FakePass99" not in ref.package
+    dep = ref.model_copy(update={"commit": sha})
+    assert verify_dependency(repo, dep).status == "VERIFIED"
+    forged = dep.model_copy(
+        update={"package": "git::https://[REDACTED:url-credentials]@example.invalid/org/other"}
+    )
+    res = verify_dependency(repo, forged)
+    assert res.status == "MISMATCH" and "FakePass99" not in res.reason
+
+
+def test_window_starting_inside_a_pem_body_is_redacted():
+    """A snippet or context window with no BEGIN line of its own: base64 key-body
+    lines are still replaced (conservative fallback)."""
+    window = "\n".join([*PEM_BODY, PEM_END, "import requests"])
+    out = redact_secrets(window)
+    assert all(b not in out for b in PEM_BODY)
+    assert out.split("\n")[-1] == "import requests"
+    assert out.count("\n") == window.count("\n")
+    assert redact_secrets(out) == out
+
+
+def test_llm_prompt_context_never_carries_pem_body(tmp_path):
+    """P1: the 3-line context window before ``import requests`` starts inside the
+    PEM body; the whole file is redacted before the window is cut."""
+    from driftwarden.judge.evidence import EvidenceSet, load_snapshot
+    from driftwarden.judge.judge import build_prompt
+    from driftwarden.models import Claim, Evidence
+
+    body = ["K = '''", PEM_BEGIN, *PEM_BODY, *PEM_BODY, PEM_END, "'''", "import requests"]
+    repo, sha = _repo(tmp_path, {"src/app.py": "\n".join(body) + "\n"})
+    n = len(body)
+    snap = load_snapshot(repo, sha)
+    adr = Provenance(path="docs/adr/0001.md", line_start=1, line_end=1, commit=sha, quote="x")
+    claim = Claim(
+        id="ADR-0001.c1", kind="forbid", subject="requests", rule={"forbid": ["requests"]},
+        source=adr, decision_id="ADR-0001",
+    )  # fmt: skip
+    ev = Evidence(
+        id="e1", kind="import", relation="forbidden",
+        ref=Provenance(path="src/app.py", line_start=n, line_end=n, commit=sha,
+                       quote="import requests"),
+    )  # fmt: skip
+    prompt = build_prompt(claim, EvidenceSet(claim_id=claim.id, commit=sha, candidates=[ev]), snap)
+    assert '"context"' in prompt and "import requests" in prompt
+    for b in PEM_BODY:
+        assert b not in prompt and b[:20] not in prompt
+
+
+@pytest.mark.parametrize("blocks", [1000, 5000])
+def test_many_inline_pem_blocks_do_not_recurse(blocks):
+    """P2: concatenated one-line PEM blocks used to recurse once per block."""
+    unit = f'K="{PEM_BEGIN}\\nMIIEfake\\n{PEM_END}"; '
+    out = redact_secrets(unit * blocks)
+    assert "MIIEfake" not in out and out.count("[REDACTED:private-key]") == blocks
+    assert redact_secrets(out) == out
+
+
+def test_inline_pem_blocks_scale_linearly():
+    unit = f'K="{PEM_BEGIN}\\nMIIEfake\\n{PEM_END}"; '
+
+    def cost(n: int) -> float:
+        text = unit * n
+        best = float("inf")
+        for _ in range(3):
+            t0 = time.process_time()
+            redact_secrets(text)
+            best = min(best, time.process_time() - t0)
+        return best
+
+    small, big = cost(300), cost(3000)
+    assert big < max(small, 0.002) * 30, (small, big)
+
+
+def test_redaction_never_raises(monkeypatch):
+    import driftwarden.redact as r
+
+    def boom(_text):
+        raise RecursionError("simulated")
+
+    monkeypatch.setattr(r, "_redact", boom)
+    text = f'T = "{GH}"\n\nimport requests'
+    out = r.redact_secrets(text)
+    assert GH not in out and "import requests" not in out
+    assert out.count("\n") == text.count("\n")
+    assert out.split("\n")[0] == "[REDACTED:unredactable]"

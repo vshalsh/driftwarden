@@ -105,11 +105,14 @@ class DependencyRef(BaseModel):
         default=None, description=f"Full commit SHA, or {WORKTREE!r}; None until resolved."
     )
 
-    @field_validator("version_spec")
+    @field_validator("package", "version_spec")
     @classmethod
     def _redact_spec(cls, v: str | None) -> str | None:
-        # "git+https://user:token@host/..." specs would otherwise reach reports.
-        # The G3 verifier re-parses into this model, so both sides are redacted.
+        # "git+https://user:token@host/..." specs and Terraform module sources
+        # ("git::https://user:pass@host/...", stored as the package) would otherwise
+        # reach reports. Only the credentials are replaced, so host and path still
+        # match catalog patterns; the G3 verifier re-parses into this model, so both
+        # sides are redacted the same way (L-038).
         return redact_optional(v)
 
 
@@ -132,6 +135,12 @@ class GroundingResult(BaseModel):
         "came from an LLM output (a claim quote proposed by the model, a judge citation), "
         "'rule' for everything deterministic code produced. S4 counts 'model' rows only.",
     )
+
+    @field_validator("reason")
+    @classmethod
+    def _redact_reason(cls, v: str) -> str:
+        # Reasons quote package names and manifest specs (L-038, defence in depth).
+        return redact_secrets(v)
 
 
 # --------------------------------------------------------------------------- claims
@@ -268,6 +277,12 @@ class Evidence(BaseModel):
         default=True, description="False for test files and dev/test/build-scoped dependencies."
     )
     detail: str = Field(default="", description='Human summary, e.g. "imports pymongo".')
+
+    @field_validator("detail")
+    @classmethod
+    def _redact_detail(cls, v: str) -> str:
+        # Built from package names / version specs (already redacted); defence in depth.
+        return redact_secrets(v)
 
 
 class RunVote(BaseModel):

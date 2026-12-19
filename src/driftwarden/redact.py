@@ -19,6 +19,8 @@ What is replaced (each with a visible ``[REDACTED:<kind>]`` marker):
 * Google API keys (``AIza`` + 35).
 * JWT-shaped tokens (``eyJ...``.``eyJ...``.``...``).
 * PEM private key blocks (``-----BEGIN ... PRIVATE KEY-----`` to its END line).
+* A line that is only a long base64 run (the shape of a key body), so a window
+  that starts inside a PEM block whose BEGIN line it does not include is safe.
 * Credentials in URLs (``scheme://user:password@host``).
 * The value of an assignment whose name says it is a secret (``password``,
   ``secret``, ``token``, ``api_key``, ...) when the value is long enough
@@ -35,6 +37,9 @@ Properties the tests pin down:
 * Line structure is kept: no ``\\n`` is added or removed, so line numbers hold.
 * Linear time: every pattern is bounded and anchored on a boundary lookbehind,
   so a 100 KB single line cannot trigger catastrophic backtracking.
+* Never raises: an unexpected failure replaces every non-empty line with
+  ``[REDACTED:unredactable]`` (fail closed) instead of aborting the scan.
+* No recursion: PEM blocks are handled in one forward pass per line.
 * Bounded growth: a match is replaced by a marker at most a small constant
   longer than the shortest text it can match.
 """
@@ -135,38 +140,74 @@ _PEM_END = re.compile(r"-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
 _PEM = marker("private-key")
 
 
+# A line that is nothing but a long base64 run (optionally indented, quoted or
+# followed by , ; or a quote) looks like the body of a key whose BEGIN line is
+# outside the text being redacted (a snippet or prompt window that starts inside
+# a PEM block). Conservative: such a line is replaced too. The character classes
+# after the run are disjoint from it, so matching stays linear.
+_B64_LINE = re.compile(r"([ \t]*)[\"']?[A-Za-z0-9+/]{40,}={0,2}[\"']?(?:\\n)?[\"']?[ \t,;)]*")
+_BLOB = marker("key-material")
+
+
+def _looks_like_key_body(line: str) -> bool:
+    m = _B64_LINE.fullmatch(line)
+    if m is None:
+        return False
+    core = line.strip().strip("\"',;) \t")
+    has = (any(c.isupper() for c in core), any(c.islower() for c in core))
+    return all(has) and any(c.isdigit() for c in core)
+
+
+def _pem_line(line: str, inside: bool) -> tuple[str, bool]:
+    """Redact one line given whether a PEM block is open before it; return the
+    line and whether a block is still open after it. Iterative (no recursion),
+    one forward pass over the line."""
+    out: list[str] = []
+    pos = 0
+    if inside:
+        e = _PEM_END.search(line)
+        if e is None:
+            return (_PEM if line.strip() else line), True
+        out.append(_PEM)
+        pos = e.end()
+    while True:
+        b = _PEM_BEGIN.search(line, pos)
+        if b is None:
+            out.append(line[pos:])
+            return "".join(out), False
+        out.append(line[pos : b.start()])
+        out.append(_PEM)
+        e = _PEM_END.search(line, b.end())
+        if e is None:
+            return "".join(out), True
+        pos = e.end()
+
+
 def _redact_pem(text: str) -> str:
     """Replace PEM private key blocks, line by line so line numbers survive.
 
     The BEGIN line keeps what precedes the marker; lines inside the block become
     the marker; the END line keeps what follows it. A block with no END runs to
-    the end of ``text``.
+    the end of ``text``. A line that looks like key body outside any visible
+    block (the BEGIN line is outside ``text``) is replaced as well.
     """
-    if "PRIVATE KEY" not in text:
-        return text
+    has_pem = "PRIVATE KEY" in text
     out: list[str] = []
     inside = False
     for line in text.split("\n"):
-        if not inside:
-            b = _PEM_BEGIN.search(line)
-            if b is None:
-                out.append(line)
+        if has_pem:
+            red, inside_after = _pem_line(line, inside)
+            if red != line or inside:
+                out.append(red)
+                inside = inside_after
                 continue
-            head = line[: b.start()]
-            e = _PEM_END.search(line, b.end())
-            if e is not None:  # one-line block (e.g. "\n"-escaped inside a string)
-                out.append(_redact_pem(head + _PEM + line[e.end() :]))
-                continue
-            out.append(head + _PEM)
-            inside = True
-            continue
-        e = _PEM_END.search(line)
-        if e is not None:
-            inside = False
-            out.append(_redact_pem(_PEM + line[e.end() :]))
-        else:
-            out.append(_PEM if line.strip() else line)
+            inside = inside_after
+        out.append(_leading_ws(line) + _BLOB if _looks_like_key_body(line) else line)
     return "\n".join(out)
+
+
+def _leading_ws(line: str) -> str:
+    return line[: len(line) - len(line.lstrip(" \t"))]
 
 
 def _assign_quoted(m: re.Match[str]) -> str:
@@ -190,6 +231,13 @@ def redact_secrets(text: str) -> str:
     """
     if not text:
         return text
+    try:
+        return _redact(text)
+    except Exception:  # never raise (a scan must not abort): fail closed instead
+        return "\n".join(marker("unredactable") if ln.strip() else ln for ln in text.split("\n"))
+
+
+def _redact(text: str) -> str:
     out = _redact_pem(text)
     for kind, rx in _SHAPES:
         out = rx.sub(marker(kind), out)
