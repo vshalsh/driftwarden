@@ -696,6 +696,11 @@ class EvidenceSet(BaseModel):
         description="``group_key(relation, kind, production)`` -> evidence items found but "
         "not listed (per-group cap).",
     )
+    uncitable: list[tuple[str, str]] = Field(
+        default_factory=list,
+        description="``(relation, where)`` of occurrences that matched the claim but have "
+        "no source text to cite (L-040: no HOLDING, and no VIOLATED that rests on absence).",
+    )
     cap: int = Field(default=DEFAULT_MAX_PER_RELATION, description="The per-group cap.")
     required_terms: dict[str, list[str]] = Field(
         default_factory=dict, description="require: each required term -> its technology ids."
@@ -726,6 +731,8 @@ class _Collector:
         self.seen: set[tuple] = set()
         self.counts: dict[str, int] = {}
         self.notes: list[str] = []
+        self.uncitable: list[tuple[str, str]] = []
+        """``(relation, where)`` of matching occurrences that could not be cited (L-040)."""
         self.actor: Callable[[str], bool] | None = None
         """Only occurrences in files of the claim's actor count (None: whole repo)."""
 
@@ -741,6 +748,7 @@ class _Collector:
             assert d is not None
             if d.line is None:
                 self.notes.append(f"{d.manifest_path}: {d.package} has no line; not citable")
+                self.uncitable.append((relation, f"{d.manifest_path}: {d.package}"))
                 return
             start = end = d.line
             path = d.manifest_path
@@ -758,6 +766,7 @@ class _Collector:
         snippet = _snippet(self.snap, path, start, end)
         if snippet is None:
             self.notes.append(f"{path}:{start}-{end}: no source text; not citable")
+            self.uncitable.append((relation, f"{path}:{start}-{end}"))
             return
         self.counts[relation] = self.counts.get(relation, 0) + 1
         ref = Provenance(
@@ -1543,6 +1552,7 @@ def collect_evidence(
         c.keywords(_rule_terms(claim.rule), limit)
     es.candidates = c.build()
     es.dropped = dict(c.dropped)
+    es.uncitable = list(c.uncitable)
     es.cap = c.max
     es.notes.extend(c.notes)
     gaps = snap.gaps()

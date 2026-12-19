@@ -62,7 +62,7 @@ import posixpath
 import re
 import sys
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -275,6 +275,31 @@ _PY_LINE_RE = re.compile(
 )
 
 
+_LONE_CR = re.compile(r"\r(?!\n)")
+_PY_NEWLINE = re.compile(r"\r\n|\r|\n")
+
+
+def _python_line_map(text: str) -> Callable[[int], int]:
+    """Python line number -> DriftWarden line number (L-040).
+
+    Python's parser ends a line at ``\\n``, ``\\r\\n`` and at a lone ``\\r``; every
+    citation in DriftWarden counts ``\\n`` only (``text.split_lines``, as git and the
+    verifier do). In a file with a lone ``\\r`` the two disagree, and an ``ast`` line
+    number used as is points past the end of the file, so the import could not be
+    cited and was dropped (a real violation read as HOLDING). The map returns the
+    ``\\n``-counted line that holds the start of the Python line."""
+    if not _LONE_CR.search(text):
+        return lambda line: line
+    starts = [0] + [m.end() for m in _PY_NEWLINE.finditer(text)]
+    newlines = [m.start() for m in re.finditer("\n", text)]
+
+    def line_of(line: int) -> int:
+        offset = starts[min(max(line, 1), len(starts)) - 1]
+        return bisect.bisect_left(newlines, offset) + 1
+
+    return line_of
+
+
 def extract_python(text: str) -> tuple[list[RawImport], str | None]:
     """Imports in Python source. Returns ``(imports, error)``; ``error`` is set when the
     file did not parse and the regex fallback was used."""
@@ -282,14 +307,15 @@ def extract_python(text: str) -> tuple[list[RawImport], str | None]:
         tree = ast.parse(text)
     except (SyntaxError, ValueError) as exc:
         return _extract_python_regex(text), f"python syntax error, used regex fallback: {exc}"
+    line_of = _python_line_map(text)
     out: list[RawImport] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
                 out.append(
                     RawImport(
-                        node.lineno,
-                        node.end_lineno or node.lineno,
+                        line_of(node.lineno),
+                        line_of(node.end_lineno or node.lineno),
                         a.name,
                         "import",
                         alias=a.asname,
@@ -298,8 +324,8 @@ def extract_python(text: str) -> tuple[list[RawImport], str | None]:
         elif isinstance(node, ast.ImportFrom):
             out.append(
                 RawImport(
-                    node.lineno,
-                    node.end_lineno or node.lineno,
+                    line_of(node.lineno),
+                    line_of(node.end_lineno or node.lineno),
                     node.module or "",
                     "from",
                     names=tuple(a.name for a in node.names),
@@ -309,7 +335,14 @@ def extract_python(text: str) -> tuple[list[RawImport], str | None]:
         elif isinstance(node, ast.Call):
             mod = _python_dynamic(node)
             if mod is not None:
-                out.append(RawImport(node.lineno, node.end_lineno or node.lineno, mod, "dynamic"))
+                out.append(
+                    RawImport(
+                        line_of(node.lineno),
+                        line_of(node.end_lineno or node.lineno),
+                        mod,
+                        "dynamic",
+                    )
+                )
     out.sort(key=lambda r: (r.line, r.module))
     return out, None
 

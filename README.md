@@ -10,7 +10,9 @@ DriftWarden reads your Architecture Decision Records and design docs, then check
 
 Every finding comes with `file:line@commit` evidence that a deterministic verifier has checked. If the evidence doesn't check out, DriftWarden tells you it *could not verify* the finding rather than presenting a guess as fact.
 
-> 🚧 **Under active development.** v0.1.0 is targeted for 2026-11-02. Progress is tracked in [DELIVERY_LOG.md](DELIVERY_LOG.md).
+> 🚧 **Under active development; v0.1.0 is not released yet** (the original target, 2026-11-02, has passed). Progress is tracked in [DELIVERY_LOG.md](DELIVERY_LOG.md), and user-visible changes in [CHANGELOG.md](CHANGELOG.md).
+>
+> **Last updated 2026-12-19 (L-040, review hardening):** an independent review found three ways a wrong result could get through, and all three are fixed. A violation in a Python file with unusual line endings is now reported instead of read as HOLDING. A scan no longer runs programs named in the scanned repository's `.git/config`. In LLM mode, a claim built on a fragment of a sentence ("Kafka" out of "We will not use Kafka.") is refused. See [Scanning a repository you did not create](#scanning-a-repository-you-did-not-create) and [Known limits](#known-limits).
 
 ## Quick start
 
@@ -112,6 +114,16 @@ the decision's VERIFIED G1 record, or the finding is *Could not verify* (re-scan
   VIOLATED), so read the "evidence incomplete" line before treating a pass as "all good",
   or exclude generated files with `exclude` in the config. Binary files (NUL bytes) and
   extensionless files over the limit are not counted as skipped source.
+- **A match that cannot be quoted fails closed** (L-040). When DriftWarden finds an
+  occurrence that matches a claim but has no source text it can cite (a line number it
+  cannot resolve, a dependency with no line), the claim is not reported as HOLDING: it is
+  UNKNOWN "evidence incomplete", naming the place. A `require` claim is not reported as
+  VIOLATED for "required technology not found" either, because the technology that could
+  not be cited may be the required one. A VIOLATED or DRIFTING that other, cited evidence
+  demonstrates stands. In LLM mode the model cannot overturn that UNKNOWN.
+- **Line numbers count `\n` only**, as git and editors do. A Python file with a lone
+  `\r` (old Mac line endings, or one stray carriage return) is still read: an import in
+  it is cited at the `\n`-counted line that holds it.
 - **Evidence lists are capped** at 50 items per group (relation, kind, production). Every
   report states the true total ("300 found, 5 shown here (45 in the full report, 250 not
   listed: the list is capped)"); SARIF results carry `evidenceTotal` / `evidenceOmitted`.
@@ -126,6 +138,28 @@ All user-controlled text (ADR text, commit subjects, paths) is escaped in Markdo
 also re-checks, without git, that each evidence item matches its own VERIFIED verifier
 record inside the report; a finding that fails (for example, a saved JSON edited by hand)
 is shown under *Could not verify* and never becomes a violation or a SARIF location.
+
+### Scanning a repository you did not create
+
+`git` runs programs that a repository's own `.git/config` names. That file is never part
+of a clone, so a repository you cloned yourself is not affected. It does travel inside an
+unpacked archive, a copied directory, a shared checkout or a CI cache. Since L-040 every
+git call DriftWarden makes:
+
+- turns off `core.fsmonitor`, hooks (`core.hooksPath`), `log.showSignature` and every
+  `filter.<name>` clean / smudge / process command the repository's configuration defines;
+- never pages, never prompts, and takes no optional locks, so it does not rewrite the
+  index;
+- stops after 300 seconds (`DRIFTWARDEN_GIT_TIMEOUT=<seconds>`; `0` means no limit) with an
+  error instead of hanging;
+- refuses a revision or commit that starts with `-` before git sees it.
+
+What this does not cover: your own global and system git configuration is trusted. A
+partial clone may still fetch a missing object from its configured remote. Because filters
+are off, a file that a filter rewrites (Git LFS, for example) reads as modified, so an ADR
+stored that way is read from the working tree, not from HEAD. Treat a directory from
+someone you do not trust with the same care you would give any code you are about to run
+tools on.
 
 ### GitHub code scanning (SARIF)
 
@@ -227,6 +261,13 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
   claim was extracted`. It gets no verdict, never a false one, and it does not change the
   exit code.
 - Free-form prose needs LLM mode (`--mode llm` or `auto` with a provider key).
+- In LLM mode a model claim must quote a whole statement and must not contradict what
+  the rules read from the same decision; otherwise it is listed under *Could not verify*
+  and is not judged (L-040). What remains: when the rules cannot read a sentence at all, a
+  model claim that quotes the whole sentence and still misstates it is judged as written.
+  The quote check proves the words are in the ADR, not that the claim follows from them.
+  The same holds for a model verdict on a free-form claim: its citation is checked to
+  exist, and three runs must agree, but relevance is the model's judgement.
 - Contradictory ADRs (for example "We will use X." and "We will not use X.", both
   accepted) are not detected. Each one is judged on its own.
 - Files over the size limit (2 MiB) are not read, and they make the verdicts that depend
@@ -269,4 +310,4 @@ Built with a fixed delivery crew: Vishal Sharma (Product Owner), Fable (PM and g
 
 ## Licence
 
-Apache-2.0 (pending Gate 1).
+Apache-2.0. See [LICENSE](LICENSE).

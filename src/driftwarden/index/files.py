@@ -427,12 +427,20 @@ def _git_listing(root: Path, untracked: bool) -> tuple[list[str], set[str]] | No
         return None
 
     def ls(*extra: str) -> list[str]:
-        proc = subprocess.run(
-            ["git", "-c", "core.quotePath=false", "ls-files", "-z", *extra, "--", "."],
-            cwd=str(root),
-            capture_output=True,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                git.git_command(
+                    ["-c", "core.quotePath=false", "ls-files", "-z", *extra, "--", "."], root
+                ),
+                cwd=str(root),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                check=False,
+                env=git.git_env(),
+                timeout=git.git_timeout(),
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise git.GitError(f"git ls-files did not finish in {exc.timeout:g} s") from exc
         if proc.returncode != 0:
             raise git.GitError(proc.stderr.decode("utf-8", "replace").strip())
         return [os.fsdecode(p) for p in proc.stdout.split(b"\0") if p]

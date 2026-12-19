@@ -6,6 +6,28 @@
 
 The language model is used for the parts that need judgement: reading prose decisions, turning them into testable claims, weighing evidence, and drafting ADRs. **Every fact the model asserts is re-checked by deterministic code before anything reaches the user.** A finding that fails the check is shown as *Could not verify*. It is never shown as a violation and never dropped silently.
 
+What the deterministic check proves, and what it does not (L-040): it proves that a quote
+is in the file at the cited lines and commit. It does not prove that the quote supports
+the statement built on it. Three rules close the gap where code can:
+
+- a match the tool cannot quote never becomes "nothing found": the claim is UNKNOWN
+  "evidence incomplete", not HOLDING (`judge/judge.py::_demote_uncitable`);
+- a model claim must quote a whole statement, not a fragment of one
+  (`claims/structure.py::fragment_reason`);
+- a model claim that contradicts the rules' reading of the same decision is refused
+  (`claims/structure.py::contradiction_reason`).
+
+Where code cannot decide (free-form claims and verdicts), three runs must agree (G6), and
+the README lists the limit.
+
+## Trust boundary
+
+The scanned repository is untrusted input: its file contents, file names, commit subjects
+and its `.git/config`. Text from it is escaped or redacted before it is shown, and git is
+run so that the repository's configuration cannot start a program (`git.py::git_command`,
+`git.py::git_env`; see the module docstring for the known limits). Git calls have a time
+limit and never receive a revision that could be read as an option.
+
 ## Pipeline
 
 ```

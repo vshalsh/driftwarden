@@ -438,12 +438,15 @@ def incomplete_reason(es: EvidenceSet) -> str | None:
 
 
 def is_incomplete_holding(v: Verdict, es: EvidenceSet) -> bool:
-    """True for the UNKNOWN a would-be HOLDING became because evidence was incomplete."""
+    """True for the UNKNOWN a rule verdict became because evidence was incomplete: a
+    would-be HOLDING with files not read (L-037), or a verdict that rested on the absence
+    of an occurrence that was found but could not be cited (L-040). It is final: the
+    model saw no more than the rules did."""
     return (
-        bool(es.skipped)
+        bool(es.skipped or es.uncitable)
         and v.status == "UNKNOWN"
         and v.grounding == "VERIFIED"
-        and v.proposed_status == "HOLDING"
+        and v.proposed_status is not None
         and v.rationale.startswith(INCOMPLETE_PREFIX)
     )
 
@@ -480,6 +483,39 @@ def _demote_incomplete(v: Verdict, es: EvidenceSet) -> Verdict:
     return Verdict.model_validate(data)
 
 
+# Relations whose presence a verdict can depend on: losing one of these occurrences
+# can turn a satisfied claim into "required technology not found" (a false VIOLATED).
+_PRESENCE = frozenset({"required", "allowed", "inside_boundary"})
+
+
+def _demote_uncitable(v: Verdict, es: EvidenceSet) -> Verdict:
+    """L-040 fail-closed rule: an occurrence that matched the claim but has no source
+    text to cite (a line number past the end of the file as DriftWarden counts lines, a
+    dependency with no line) is evidence that exists and cannot be shown. It was dropped
+    with only a note, so a real violation could read as HOLDING. Now:
+
+    * a would-be HOLDING is UNKNOWN (the uncited occurrence may break the claim);
+    * a VIOLATED or DRIFTING is UNKNOWN when an uncited occurrence is of a presence
+      relation (the "missing" technology may be the one that could not be cited).
+
+    A VIOLATED / DRIFTING that other, cited evidence demonstrates stands."""
+    if not es.uncitable or v.status == "UNKNOWN":
+        return v
+    if v.status != "HOLDING" and not any(rel in _PRESENCE for rel, _ in es.uncitable):
+        return v
+    shown = ", ".join(where for _, where in es.uncitable[:5])
+    more = f" (+{len(es.uncitable) - 5} more)" if len(es.uncitable) > 5 else ""
+    data = v.model_dump()
+    data.update(
+        status="UNKNOWN",
+        proposed_status=v.status,
+        rationale=f"{INCOMPLETE_PREFIX}: {len(es.uncitable)} matching occurrence(s) found "
+        f"but not citable ({shown}{more}), so the claim cannot be {v.status}. From the "
+        f"evidence that can be cited: {v.status} ({v.rationale})"[:2000],
+    )
+    return Verdict.model_validate(data)
+
+
 def _rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
     base = {"claim_id": claim.id, "commit": es.commit, "origin": "rule", "notes": list(es.notes)}
 
@@ -498,7 +534,8 @@ def _rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
             **base,
         )
         # L-037: files that were not read make every HOLDING UNKNOWN (fail closed).
-        return _demote_incomplete(out, es)
+        # L-040: nor does a verdict stand on an occurrence that could not be cited.
+        return _demote_uncitable(_demote_incomplete(out, es), es)
 
     if es.undecidable:
         return v("UNKNOWN", [], f"rules cannot decide: {es.undecidable}")
@@ -894,7 +931,7 @@ class Judge:
             )
             return Verdict.model_validate(data)
         # L-037: the model cannot claim HOLDING over files nobody read either.
-        return _demote_incomplete(proposed, es)
+        return _demote_uncitable(_demote_incomplete(proposed, es), es)
 
     def _two_readings(self, claim: Claim, ruled: Verdict) -> tuple[Verdict, str | None]:
         """D-L025-5: "Services must not import X" where a services/ directory exists
