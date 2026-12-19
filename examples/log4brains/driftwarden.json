@@ -1,0 +1,523 @@
+{
+  "claims": [
+    {
+      "claim": {
+        "decision_id": "ADR-20201016",
+        "id": "ADR-20201016.c1",
+        "kind": "forbid",
+        "origin": "rule",
+        "pattern": "forbid-must-not",
+        "rule": {
+          "action": "use",
+          "forbid": [
+            "ADR numbers"
+          ]
+        },
+        "source": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 14,
+          "line_start": 14,
+          "path": "docs/adr/20201016-use-the-adr-slug-as-its-unique-id.md",
+          "quote": "From now on, we won't use ADR numbers anymore."
+        },
+        "subject": "codebase"
+      },
+      "in_change": null,
+      "judged": true,
+      "not_judged_reason": null,
+      "verdict": {
+        "checks": [],
+        "claim_id": "ADR-20201016.c1",
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "consistency": null,
+        "evidence": [],
+        "grounding": "VERIFIED",
+        "notes": [],
+        "origin": "rule",
+        "proposed_status": null,
+        "rationale": "rules cannot decide: cannot map 'ADR numbers' to a technology",
+        "reasons": [],
+        "status": "UNKNOWN"
+      }
+    },
+    {
+      "claim": {
+        "decision_id": "ADR-20201103",
+        "id": "ADR-20201103.c1",
+        "kind": "require",
+        "origin": "rule",
+        "pattern": "require-chosen-option",
+        "rule": {
+          "require": [
+            "Option 2: Lunr.js"
+          ]
+        },
+        "source": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 24,
+          "line_start": 24,
+          "path": "docs/adr/20201103-use-lunr-for-search.md",
+          "quote": "Chosen option: \"Option 2: Lunr.js\"."
+        },
+        "subject": "chosen option"
+      },
+      "in_change": null,
+      "judged": true,
+      "not_judged_reason": null,
+      "verdict": {
+        "checks": [],
+        "claim_id": "ADR-20201103.c1",
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "consistency": null,
+        "evidence": [],
+        "grounding": "VERIFIED",
+        "notes": [],
+        "origin": "rule",
+        "proposed_status": null,
+        "rationale": "rules cannot decide: cannot map 'Option 2: Lunr.js' to a technology",
+        "reasons": [],
+        "status": "UNKNOWN"
+      }
+    }
+  ],
+  "could_not_verify": [],
+  "decisions": [
+    {
+      "claim_ids": [],
+      "date": "2020-09-24",
+      "format": "madr",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 37,
+          "line_start": 22,
+          "path": "docs/adr/20200924-use-markdown-architectural-decision-records.md",
+          "quote": "Chosen option: \"MADR 2.1.2 with Log4brains patch\", because\n\n- Implicit assumptions should be made explicit.\n  Design documentation is important to enable people understanding the decisions later on.\n  See also [A rational design process: How and why to fake it](https://doi.org/10.1109/TSE.1986.6312940).\n- The MADR format is lean and fits our development style.\n- The MADR structure is comprehensible and facilitates usage & maintenance.\n- The MADR project is vivid.\n- Version 2.1.2 is the latest one available when starting to document ADRs.\n- The Log4brains patch adds more features, like tags.\n\nThe \"Log4brains patch\" performs the following modifications to the original template:\n\n- Change the ADR filenames format (`NNN-adr-name` becomes `YYYYMMDD-adr-name`), to avoid conflicts during Git merges.\n- Add a `draft` status, to enable collaborative writing.\n- Add a `Tags` field."
+        },
+        "reason": "docs/adr/20200924-use-markdown-architectural-decision-records.md:22-37@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20200924"
+      },
+      "id": "ADR-20200924",
+      "judged": false,
+      "not_judged_reason": "no testable claim was extracted from the decision text",
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 37,
+        "line_start": 22,
+        "path": "docs/adr/20200924-use-markdown-architectural-decision-records.md",
+        "quote": "Chosen option: \"MADR 2.1.2 with Log4brains patch\", because\n\n- Implicit assumptions should be made explicit.\n  Design documentation is important to enable people understanding the decisions later on.\n  See also [A rational design process: How and why to fake it](https://doi.org/10.1109/TSE.1986.6312940).\n- The MADR format is lean and fits our development style.\n- The MADR structure is comprehensible and facilitates usage & maintenance.\n- The MADR project is vivid.\n- Version 2.1.2 is the latest one available when starting to document ADRs.\n- The Log4brains patch adds more features, like tags.\n\nThe \"Log4brains patch\" performs the following modifications to the original template:\n\n- Change the ADR filenames format (`NNN-adr-name` becomes `YYYYMMDD-adr-name`), to avoid conflicts during Git merges.\n- Add a `draft` status, to enable collaborative writing.\n- Add a `Tags` field."
+      },
+      "status": "accepted",
+      "superseded_by": null,
+      "title": "Use Markdown Architectural Decision Records"
+    },
+    {
+      "claim_ids": [],
+      "date": "2020-09-25",
+      "format": "madr",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 35,
+          "line_start": 32,
+          "path": "docs/adr/20200925-multi-packages-architecture-in-a-monorepo-with-yarn-and-lerna.md",
+          "quote": "Chosen option: \"Multi-packages, monorepo, with Yarn and Lerna\", because\n\n- We don't want a monolith because we want the core library/API to be very well tested and probably developed with DDD and hexagonal architecture. The other packages will just call this core API, they will contain fewer business rules as possible. As we are not so sure about the features we will provide in the future, this is good for extensibility.\n- Yarn + Lerna seems to be a very good practice used by a lot of other open-source projects to publish npm packages."
+        },
+        "reason": "docs/adr/20200925-multi-packages-architecture-in-a-monorepo-with-yarn-and-lerna.md:32-35@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20200925"
+      },
+      "id": "ADR-20200925",
+      "judged": false,
+      "not_judged_reason": "no testable claim was extracted from the decision text",
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 35,
+        "line_start": 32,
+        "path": "docs/adr/20200925-multi-packages-architecture-in-a-monorepo-with-yarn-and-lerna.md",
+        "quote": "Chosen option: \"Multi-packages, monorepo, with Yarn and Lerna\", because\n\n- We don't want a monolith because we want the core library/API to be very well tested and probably developed with DDD and hexagonal architecture. The other packages will just call this core API, they will contain fewer business rules as possible. As we are not so sure about the features we will provide in the future, this is good for extensibility.\n- Yarn + Lerna seems to be a very good practice used by a lot of other open-source projects to publish npm packages."
+      },
+      "status": "accepted",
+      "superseded_by": null,
+      "title": "Multi-packages architecture in a monorepo with Yarn and Lerna"
+    },
+    {
+      "claim_ids": [],
+      "date": "2020-09-25",
+      "format": "madr",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 33,
+          "line_start": 23,
+          "path": "docs/adr/20200925-use-prettier-eslint-airbnb-for-the-code-style.md",
+          "quote": "Chosen option: \"Prettier-ESLint with Airbnb code style\", because\n\n- Airbnb code style is widely used (see [npm trends](https://www.npmtrends.com/eslint-config-airbnb-vs-eslint-config-google-vs-standard-vs-eslint-config-standard))\n- Prettier-ESLint enforce some additional code style. We like it because the more opinionated the code style is, the less debates there will be :-)\n\nIn addition, we use also Prettier to format json and markdown files.\n\n### Positive Consequences <!-- optional -->\n\n- Developers are encouraged to use the [Prettier ESLint](https://marketplace.visualstudio.com/items?itemName=rvest.vs-code-prettier-eslint) and [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode) VSCode extensions while developing to auto-format the files on save\n- And they are encouraged to use the [ESLint VS Code extension](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) as well to highlight linting issues while developing"
+        },
+        "reason": "docs/adr/20200925-use-prettier-eslint-airbnb-for-the-code-style.md:23-33@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20200925~2"
+      },
+      "id": "ADR-20200925~2",
+      "judged": false,
+      "not_judged_reason": "no testable claim was extracted from the decision text",
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 33,
+        "line_start": 23,
+        "path": "docs/adr/20200925-use-prettier-eslint-airbnb-for-the-code-style.md",
+        "quote": "Chosen option: \"Prettier-ESLint with Airbnb code style\", because\n\n- Airbnb code style is widely used (see [npm trends](https://www.npmtrends.com/eslint-config-airbnb-vs-eslint-config-google-vs-standard-vs-eslint-config-standard))\n- Prettier-ESLint enforce some additional code style. We like it because the more opinionated the code style is, the less debates there will be :-)\n\nIn addition, we use also Prettier to format json and markdown files.\n\n### Positive Consequences <!-- optional -->\n\n- Developers are encouraged to use the [Prettier ESLint](https://marketplace.visualstudio.com/items?itemName=rvest.vs-code-prettier-eslint) and [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode) VSCode extensions while developing to auto-format the files on save\n- And they are encouraged to use the [ESLint VS Code extension](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) as well to highlight linting issues while developing"
+      },
+      "status": "accepted",
+      "superseded_by": null,
+      "title": "Use Prettier-ESLint Airbnb for the code style"
+    },
+    {
+      "claim_ids": [],
+      "date": "2020-09-26",
+      "format": "madr",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 25,
+          "line_start": 21,
+          "path": "docs/adr/20200926-use-the-adr-number-as-its-unique-id.md",
+          "quote": "Chosen option: \"ADR number\", because\n\n- It is possible to have duplicated titles\n- The filename is too long to enter without autocompletion, but we could support it as a second possible identifier for the CLI in the future\n- Other ADR tools like [adr-tools](https://github.com/npryce/adr-tools) already use the number as a unique ID"
+        },
+        "reason": "docs/adr/20200926-use-the-adr-number-as-its-unique-id.md:21-25@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20200926"
+      },
+      "id": "ADR-20200926",
+      "judged": false,
+      "not_judged_reason": "status is superseded; only accepted decisions are judged (superseded by 20201016-use-the-adr-slug-as-its-unique-id)",
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 25,
+        "line_start": 21,
+        "path": "docs/adr/20200926-use-the-adr-number-as-its-unique-id.md",
+        "quote": "Chosen option: \"ADR number\", because\n\n- It is possible to have duplicated titles\n- The filename is too long to enter without autocompletion, but we could support it as a second possible identifier for the CLI in the future\n- Other ADR tools like [adr-tools](https://github.com/npryce/adr-tools) already use the number as a unique ID"
+      },
+      "status": "superseded",
+      "superseded_by": "20201016-use-the-adr-slug-as-its-unique-id",
+      "title": "Use the ADR number as its unique ID"
+    },
+    {
+      "claim_ids": [],
+      "date": "2020-09-27",
+      "format": "nygard",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 8,
+          "line_start": 8,
+          "path": "docs/adr/20200927-avoid-default-exports.md",
+          "quote": "We will avoid default exports in all our codebase, and use named exports instead."
+        },
+        "reason": "docs/adr/20200927-avoid-default-exports.md:8-8@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20200927"
+      },
+      "id": "ADR-20200927",
+      "judged": false,
+      "not_judged_reason": "no testable claim was extracted from the decision text",
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 8,
+        "line_start": 8,
+        "path": "docs/adr/20200927-avoid-default-exports.md",
+        "quote": "We will avoid default exports in all our codebase, and use named exports instead."
+      },
+      "status": "accepted",
+      "superseded_by": null,
+      "title": "Avoid default exports"
+    },
+    {
+      "claim_ids": [
+        "ADR-20201016.c1"
+      ],
+      "date": "2020-10-16",
+      "format": "madr",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 26,
+          "line_start": 14,
+          "path": "docs/adr/20201016-use-the-adr-slug-as-its-unique-id.md",
+          "quote": "From now on, we won't use ADR numbers anymore.\nAn ADR will be uniquely identified by its slug (ie. its filename without the extension), and its filename will have the following format: `YYYYMMDD-adr-title.md`, with `YYYYMMDD` being the date of creation of the file.\n\nAs a result, there won't have conflicts anymore and the files will still be correctly sorted in the IDE thanks to the date.\n\nFinally, the ADRs will be sorted with these rules (ordered by priority):\n\n1. By Date field, in the markdown file (if present)\n2. By Git creation date (does not follow renames)\n3. By file creation date if no versioned yet\n4. By slug\n\nThe core library is responsible for sorting."
+        },
+        "reason": "docs/adr/20201016-use-the-adr-slug-as-its-unique-id.md:14-26@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20201016"
+      },
+      "id": "ADR-20201016",
+      "judged": true,
+      "not_judged_reason": null,
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 26,
+        "line_start": 14,
+        "path": "docs/adr/20201016-use-the-adr-slug-as-its-unique-id.md",
+        "quote": "From now on, we won't use ADR numbers anymore.\nAn ADR will be uniquely identified by its slug (ie. its filename without the extension), and its filename will have the following format: `YYYYMMDD-adr-title.md`, with `YYYYMMDD` being the date of creation of the file.\n\nAs a result, there won't have conflicts anymore and the files will still be correctly sorted in the IDE thanks to the date.\n\nFinally, the ADRs will be sorted with these rules (ordered by priority):\n\n1. By Date field, in the markdown file (if present)\n2. By Git creation date (does not follow renames)\n3. By file creation date if no versioned yet\n4. By slug\n\nThe core library is responsible for sorting."
+      },
+      "status": "accepted",
+      "superseded_by": null,
+      "title": "Use the ADR slug as its unique ID"
+    },
+    {
+      "claim_ids": [],
+      "date": "2020-10-26",
+      "format": "madr",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 33,
+          "line_start": 24,
+          "path": "docs/adr/20201026-the-core-api-is-responsible-for-enhancing-the-adr-markdown-body-with-mdx.md",
+          "quote": "Chosen option: \"Option 2: the core API is responsible (with MDX)\".\nBecause if we develop the VSCode extension, it is better to add more business logic into the core package, and it is better tested.\n\n### Positive Consequences <!-- optional -->\n\n- The metadata in the header is simply removed\n\n### Negative Consequences <!-- optional -->\n\n- Each UI package will have to implement its own Header component"
+        },
+        "reason": "docs/adr/20201026-the-core-api-is-responsible-for-enhancing-the-adr-markdown-body-with-mdx.md:24-33@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20201026"
+      },
+      "id": "ADR-20201026",
+      "judged": false,
+      "not_judged_reason": "no testable claim was extracted from the decision text",
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 33,
+        "line_start": 24,
+        "path": "docs/adr/20201026-the-core-api-is-responsible-for-enhancing-the-adr-markdown-body-with-mdx.md",
+        "quote": "Chosen option: \"Option 2: the core API is responsible (with MDX)\".\nBecause if we develop the VSCode extension, it is better to add more business logic into the core package, and it is better tested.\n\n### Positive Consequences <!-- optional -->\n\n- The metadata in the header is simply removed\n\n### Negative Consequences <!-- optional -->\n\n- Each UI package will have to implement its own Header component"
+      },
+      "status": "accepted",
+      "superseded_by": null,
+      "title": "The core API is responsible for enhancing the ADR markdown body with MDX"
+    },
+    {
+      "claim_ids": [
+        "ADR-20201103.c1"
+      ],
+      "date": "2020-11-03",
+      "format": "madr",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 24,
+          "line_start": 24,
+          "path": "docs/adr/20201103-use-lunr-for-search.md",
+          "quote": "Chosen option: \"Option 2: Lunr.js\"."
+        },
+        "reason": "docs/adr/20201103-use-lunr-for-search.md:24-24@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20201103"
+      },
+      "id": "ADR-20201103",
+      "judged": true,
+      "not_judged_reason": null,
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 24,
+        "line_start": 24,
+        "path": "docs/adr/20201103-use-lunr-for-search.md",
+        "quote": "Chosen option: \"Option 2: Lunr.js\"."
+      },
+      "status": "accepted",
+      "superseded_by": null,
+      "title": "Use Lunr for search"
+    },
+    {
+      "claim_ids": [],
+      "date": "2021-01-13",
+      "format": "madr",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 42,
+          "line_start": 32,
+          "path": "docs/adr/20210113-distribute-log4brains-as-a-global-npm-package.md",
+          "quote": "The new installation procedure is now language agnostic and will be the following:\n\n```bash\nnpm install -g log4brains\nlog4brains init\n```\n\nLog4brains will be distributed as a global NPM package named `log4brains`, which provides a global `log4brains` command.\n\n- This global package will require the existing `@log4brains/cli` and `@log4brains/web` packages\n- `init-log4brains` will be renamed to `@log4brains/init` and required as a dependency"
+        },
+        "reason": "docs/adr/20210113-distribute-log4brains-as-a-global-npm-package.md:32-42@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20210113"
+      },
+      "id": "ADR-20210113",
+      "judged": false,
+      "not_judged_reason": "no testable claim was extracted from the decision text",
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 42,
+        "line_start": 32,
+        "path": "docs/adr/20210113-distribute-log4brains-as-a-global-npm-package.md",
+        "quote": "The new installation procedure is now language agnostic and will be the following:\n\n```bash\nnpm install -g log4brains\nlog4brains init\n```\n\nLog4brains will be distributed as a global NPM package named `log4brains`, which provides a global `log4brains` command.\n\n- This global package will require the existing `@log4brains/cli` and `@log4brains/web` packages\n- `init-log4brains` will be renamed to `@log4brains/init` and required as a dependency"
+      },
+      "status": "accepted",
+      "superseded_by": null,
+      "title": "Distribute Log4brains as a global NPM package"
+    },
+    {
+      "claim_ids": [],
+      "date": "2024-09-26",
+      "format": "madr",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 28,
+          "line_start": 28,
+          "path": "docs/adr/20240926-transition-to-simplified-git-flow.md",
+          "quote": "Chosen option: **Simplified Git Flow**, because it provides structure (separating development from stable releases) without excessive complexity. It also allows for automated canary/beta releases and easier delegation for merging feature branches to `develop`."
+        },
+        "reason": "docs/adr/20240926-transition-to-simplified-git-flow.md:28-28@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20240926"
+      },
+      "id": "ADR-20240926",
+      "judged": false,
+      "not_judged_reason": "status is superseded; only accepted decisions are judged (superseded by 20241217-switch-back-to-github-flow)",
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 28,
+        "line_start": 28,
+        "path": "docs/adr/20240926-transition-to-simplified-git-flow.md",
+        "quote": "Chosen option: **Simplified Git Flow**, because it provides structure (separating development from stable releases) without excessive complexity. It also allows for automated canary/beta releases and easier delegation for merging feature branches to `develop`."
+      },
+      "status": "superseded",
+      "superseded_by": "20241217-switch-back-to-github-flow",
+      "title": "Transition to Simplified Git Flow"
+    },
+    {
+      "claim_ids": [],
+      "date": "2024-12-17",
+      "format": "madr",
+      "g1": {
+        "check_id": "G1",
+        "origin": "rule",
+        "provenance": {
+          "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+          "line_end": 31,
+          "line_start": 29,
+          "path": "docs/adr/20241217-switch-back-to-github-flow.md",
+          "quote": "Chosen option: \"Option 2: Switch back to Github Flow, but keeping the automated beta releases\", because it fullfils all the requirements.\nIn fact, we can still merge quickly pull requests without releasing a stable release, while keeping the automated beta release.\nThe stable release is a manual script executed by maintainers."
+        },
+        "reason": "docs/adr/20241217-switch-back-to-github-flow.md:29-31@17e32021a8c5: quote found in range",
+        "status": "VERIFIED",
+        "subject": "ADR-20241217"
+      },
+      "id": "ADR-20241217",
+      "judged": false,
+      "not_judged_reason": "no testable claim was extracted from the decision text",
+      "source": {
+        "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+        "line_end": 31,
+        "line_start": 29,
+        "path": "docs/adr/20241217-switch-back-to-github-flow.md",
+        "quote": "Chosen option: \"Option 2: Switch back to Github Flow, but keeping the automated beta releases\", because it fullfils all the requirements.\nIn fact, we can still merge quickly pull requests without releasing a stable release, while keeping the automated beta release.\nThe stable release is a manual script executed by maintainers."
+      },
+      "status": "accepted",
+      "superseded_by": null,
+      "title": "Switch back to GitHub Flow, but keeping the automated beta releases"
+    }
+  ],
+  "drafts": [],
+  "grounding_summary": {
+    "by_check": {
+      "G1": {
+        "mismatch": 0,
+        "pass_rate": 1.0,
+        "total": 13,
+        "verified": 13
+      },
+      "G2": {
+        "mismatch": 0,
+        "pass_rate": null,
+        "total": 0,
+        "verified": 0
+      },
+      "G3": {
+        "mismatch": 0,
+        "pass_rate": null,
+        "total": 0,
+        "verified": 0
+      },
+      "G4": {
+        "mismatch": 0,
+        "pass_rate": null,
+        "total": 0,
+        "verified": 0
+      },
+      "G5": {
+        "mismatch": 0,
+        "pass_rate": null,
+        "total": 0,
+        "verified": 0
+      },
+      "G6": {
+        "mismatch": 0,
+        "pass_rate": null,
+        "total": 0,
+        "verified": 0
+      }
+    },
+    "mismatch": 0,
+    "pass_rate": 1.0,
+    "total": 13,
+    "verified": 13
+  },
+  "metadata": {
+    "changed_paths": null,
+    "commit": "17e32021a8c5130386f17e921d4efa6da7709a66",
+    "draft_adrs": false,
+    "mode": "offline",
+    "model": null,
+    "provider": null,
+    "repo": "log4brains",
+    "requested_mode": "offline",
+    "scanned_at": "2026-12-19T00:07:07Z",
+    "schema_version": 1,
+    "tool": "driftwarden",
+    "tool_version": "0.0.1"
+  },
+  "notes": [],
+  "summary": {
+    "by_status": {
+      "DRIFTING": 0,
+      "HOLDING": 0,
+      "UNKNOWN": 2,
+      "VIOLATED": 0
+    },
+    "claims": 2,
+    "claims_judged": 2,
+    "could_not_verify": 0,
+    "decisions": 11,
+    "decisions_judged": 2,
+    "drafts": 0,
+    "drift_score": null,
+    "exit_code": 0,
+    "undocumented": 0,
+    "unknown": 2
+  },
+  "timeline": [],
+  "undocumented": [],
+  "unverified_claims": []
+}
