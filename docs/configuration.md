@@ -91,10 +91,12 @@ terminal and the grounding ledger. A secret on such a line would be published wi
 
 So DriftWarden replaces secret-like text with a visible marker such as
 `[REDACTED:github-token]` when the evidence is captured, before anything is stored,
-rendered or sent to an LLM. Dependency names and version specs (for example a Terraform
-module source `git::https://user:password@host/...`), evidence summaries and verifier
-reasons are redacted the same way. Only the secret part is replaced, so the host and path
-still match the technology catalog. Context lines sent to an LLM are cut from a file that
+rendered or sent to an LLM. Evidence summaries and verifier reasons are redacted the
+same way. Dependency names and version specs (for example a Terraform module source
+`git::https://user:password@host/...?token=...`) are identities, so they get only the
+narrow URL rules (`url-credentials` and `url-secret`); the other shapes never touch them,
+so the host, path and other parameters still match the technology catalog and the G3
+verifier. Context lines sent to an LLM are cut from a file that
 was redacted as a whole. If redaction itself fails, every non-empty line is replaced by
 `[REDACTED:unredactable]` rather than the scan stopping.
 
@@ -109,6 +111,7 @@ was redacted as a whole. If redaction itself fails, every non-empty line is repl
 | `jwt` | JWT-shaped tokens: three dot-separated parts, the first two starting `eyJ` |
 | `private-key` | PEM private key blocks, from `-----BEGIN ... PRIVATE KEY-----` to the END line. Each line of the block keeps its place, so line numbers do not change |
 | `key-material` | A line that is only a long base64 run (40+ characters, mixed case and digits), the shape of a key body. This catches a quote or context window that starts inside a PEM block whose BEGIN line is outside it |
+| `url-secret` | The value of a secret URL query or fragment parameter (`token=`, `access_token=`, `password=`, `key=`, `secret=`, `sig=`...). Other parameters, such as `ref=`, are kept |
 | `url-credentials` | The `user:password` part of a URL such as `https://user:password@host/` |
 | `secret` | The value assigned to a name that says it is a secret (`password`, `passwd`, `pwd`, `pass`, `secret`, `token`, `api_key`, `access_key`, `private_key`, `credential`...): 8 or more characters in quotes, or 12 or more without quotes |
 

@@ -132,8 +132,24 @@ _ASSIGN_QUOTED = re.compile(
 )
 _ASSIGN_BARE = re.compile(
     r"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]{1,64}[ \t]{0,5}[:=][ \t]{0,5})"
-    r"([A-Za-z0-9+/=_\-!@#%^&*~]{12,512})(?![^\s,;])"
+    r"([A-Za-z0-9+/=_\-!@%^*~]{12,512})(?![^\s,;&#])"
+)  # stops at URL delimiters (& #) so other query parameters survive
+
+# ?token=VALUE / &access_token=VALUE / #sig=VALUE: only VALUE is replaced, and it
+# stops at the next & ; # quote or whitespace, so ref=V1 vs ref=V2 stay distinct.
+_QUERY_SECRET = re.compile(
+    r"([?&;#](?:access_token|refresh_token|private_token|auth_token|client_secret|"
+    r"token|password|passwd|pwd|secret|api_key|apikey|key|sig|signature)=)"
+    r"([^&;#\s\"'<>]{1,512})",
+    re.IGNORECASE,
 )
+
+
+def _query_secret(m: re.Match[str]) -> str:
+    if _ONE_MARKER.fullmatch(m.group(2)):
+        return m.group(0)
+    return m.group(1) + marker("url-secret")
+
 
 _PEM_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
 _PEM_END = re.compile(r"-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
@@ -249,9 +265,14 @@ def redact_secrets(text: str) -> str:
 _MAX_ROUNDS = 4
 
 
+def _redact_url_secrets(text: str) -> str:
+    out = _URL_CREDS.sub(lambda m: m.group(1) + marker("url-credentials") + "@", text)
+    return _QUERY_SECRET.sub(_query_secret, out)
+
+
 def _redact_once(text: str) -> str:
     out = _redact_pem(text)
-    out = _URL_CREDS.sub(lambda m: m.group(1) + marker("url-credentials") + "@", out)
+    out = _redact_url_secrets(out)
     out = _AWS_SECRET.sub(lambda m: m.group(1) + marker("aws-secret-key"), out)
     for kind, rx in _SHAPES:
         out = rx.sub(marker(kind), out)
@@ -275,4 +296,29 @@ def redact_optional(text: str | None) -> str | None:
     return None if text is None else redact_secrets(text)
 
 
-__all__ = ["MARKER_PREFIX", "marker", "redact_optional", "redact_secrets"]
+def redact_identity(text: str | None) -> str | None:
+    """The NARROW redactor for identity fields (dependency package names and
+    version specs, L-038 round 3): only URL userinfo credentials
+    (``user:pass@``) and secret-valued URL query/fragment parameters (``token=``,
+    ``access_token=``, ``password=``, ``key=``, ``secret=``, ``sig=``...).
+
+    Never the token shapes, the key-body heuristic or the assignment rules: a
+    package name such as ``AcmeInfrastructureModules2026/mongodb/mongodbatlas``
+    must stay intact so catalog matching and G3 comparisons keep working. Same
+    guarantees as :func:`redact_secrets`: idempotent, linear, never raises.
+    """
+    if not text:
+        return text
+    try:
+        out = text
+        for _ in range(_MAX_ROUNDS):
+            new = _redact_url_secrets(out)
+            if new == out:
+                return out
+            out = new
+        return out
+    except Exception:  # never raise: fail closed
+        return marker("unredactable")
+
+
+__all__ = ["MARKER_PREFIX", "marker", "redact_identity", "redact_optional", "redact_secrets"]

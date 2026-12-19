@@ -597,3 +597,94 @@ def test_timeline_subject_with_secrets_stays_verified_and_redacted(tmp_path):
         if p.is_file():
             text = p.read_text(encoding="utf-8", errors="replace")
             assert GH not in text and AWS_ID not in text, p
+
+
+# --------------------------------------------------------------------------- Codex round 3
+
+_MONGO_ADR = "# 1. No MongoDB\n\nStatus: Accepted\n\n## Decision\n\nWe will not use MongoDB.\n"
+
+
+def test_identity_redactor_is_narrow():
+    from driftwarden.redact import redact_identity
+
+    name = "AcmeInfrastructureModules2026/mongodb/mongodbatlas"
+    assert redact_identity(name) == name  # no key-body heuristic on identities
+    assert redact_identity(GH) == GH  # no token shapes either (not in a URL)
+    assert redact_identity('password = "hunter2hunter2"') == 'password = "hunter2hunter2"'
+    cred = redact_identity("git::https://bob:FakePass99@example.invalid/foo")
+    assert cred == "git::https://[REDACTED:url-credentials]@example.invalid/foo"
+    q = redact_identity("git::https://h.invalid/m?token=FakePass990000&ref=V1#sig=FakeSig123")
+    assert (
+        q == "git::https://h.invalid/m?token=[REDACTED:url-secret]&ref=V1#sig=[REDACTED:url-secret]"
+    )
+    assert redact_identity(q) == q
+    d = DependencyRef(package=name, manifest_path="main.tf")
+    assert d.package == name
+
+
+def test_module_path_like_base64_still_matches_catalog_and_is_violated(tmp_path):
+    """P2 (false HOLDING): a module source that looks like a base64 run must not be
+    replaced wholesale, or the MongoDB catalog pattern no longer matches."""
+    repo, _ = _repo(
+        tmp_path,
+        {
+            "docs/adr/0001-no-mongo.md": _MONGO_ADR,
+            "main.tf": (
+                'module "atlas" {\n'
+                '  source = "AcmeInfrastructureModules2026/mongodb/mongodbatlas"\n'
+                "}\n"
+            ),
+        },
+    )
+    out = tmp_path / "out"
+    res = runner.invoke(
+        app, ["scan", str(repo), "--mode", "offline", "--format", "json", "--out", str(out)]
+    )
+    assert res.exit_code == 1, res.output  # VIOLATED, not HOLDING
+    report = (out / "driftwarden.json").read_text(encoding="utf-8")
+    assert "AcmeInfrastructureModules2026/mongodb/mongodbatlas" in report
+
+
+def test_credential_module_source_still_redacted_and_matches(tmp_path):
+    repo, _ = _repo(
+        tmp_path,
+        {
+            "docs/adr/0001-no-mongo.md": _MONGO_ADR,
+            "main.tf": (
+                'module "atlas" {\n'
+                '  source = "git::https://bob:FakePass99@example.invalid/mongodb/mongodbatlas"\n'
+                "}\n"
+            ),
+        },
+    )
+    out = tmp_path / "out"
+    res = runner.invoke(
+        app, ["scan", str(repo), "--mode", "offline", "--format", "json", "--out", str(out)]
+    )
+    assert res.exit_code == 1, res.output
+    for p in out.rglob("*"):
+        if p.is_file():
+            assert "FakePass99" not in p.read_text(encoding="utf-8", errors="replace"), p
+
+
+def test_g3_query_token_redacted_but_other_params_still_compared(tmp_path):
+    """P2: the secret query value is replaced, the rest of the query is kept, so a
+    claim with ref=V2 against a manifest with ref=V1 stays MISMATCH."""
+    tf = (
+        'module "m" {\n'
+        '  source = "git::https://example.invalid/org/mod?token=FakePass990000&ref=V1"\n'
+        "}\n"
+    )
+    repo, sha = _repo(tmp_path, {"main.tf": tf})
+    (ref,) = parse_manifest("main.tf", tf).refs
+    assert "FakePass990000" not in ref.package and "ref=V1" in ref.package
+    dep = ref.model_copy(update={"commit": sha})
+    ok = verify_dependency(repo, dep)
+    assert ok.status == "VERIFIED" and "FakePass990000" not in ok.reason
+    forged = dep.model_copy(update={"package": ref.package.replace("ref=V1", "ref=V2")})
+    bad = verify_dependency(repo, forged)
+    assert bad.status == "MISMATCH" and "FakePass990000" not in bad.reason
+    line = '  source = "git::https://example.invalid/org/mod?token=FakePass990000&ref=V1"'
+    red = redact_secrets(line)
+    assert "FakePass990000" not in red and "&ref=V1" in red
+    assert redact_secrets("TOKEN=FakePass990000&ref=V1") == "TOKEN=[REDACTED:secret]&ref=V1"

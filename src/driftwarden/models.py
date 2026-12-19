@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from driftwarden.redact import redact_optional, redact_secrets
+from driftwarden.redact import redact_identity, redact_secrets
 
 WORKTREE = "WORKTREE"
 """Sentinel commit: the text was read from the working tree, not from a commit."""
@@ -113,7 +113,9 @@ class DependencyRef(BaseModel):
         # reach reports. Only the credentials are replaced, so host and path still
         # match catalog patterns; the G3 verifier re-parses into this model, so both
         # sides are redacted the same way (L-038).
-        return redact_optional(v)
+        # Identity fields: the NARROW redactor only (URL credentials and secret
+        # query parameters), never the evidence-text heuristics (Codex round 3).
+        return redact_identity(v)
 
 
 GroundingOrigin = Literal["model", "rule"]
