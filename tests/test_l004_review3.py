@@ -44,11 +44,13 @@ def _bounded(text: str):
     return res
 
 
+@pytest.mark.timing
 def test_maven_self_referencing_property_bomb_is_bounded():
     res = _bounded(_pom("<v>" + "${v}" * 10 + "</v>"))
     assert res.refs == [] and res.errors and "cycle" in res.errors[0]
 
 
+@pytest.mark.timing
 def test_maven_chained_property_bomb_hits_size_budget():
     props = "<p0>xxxxxxxxxx</p0>" + "".join(
         f"<p{i}>" + f"${{p{i - 1}}}" * 10 + f"</p{i}>" for i in range(1, 12)
@@ -57,6 +59,7 @@ def test_maven_chained_property_bomb_hits_size_budget():
     assert res.refs == [] and res.errors and "budget" in res.errors[0]
 
 
+@pytest.mark.timing
 def test_maven_mutual_cycle_is_an_error():
     res = _bounded(_pom("<a>${b}</a><b>${a}</b>", "${a}"))
     assert res.refs == [] and "cycle" in res.errors[0]

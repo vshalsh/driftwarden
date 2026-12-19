@@ -366,6 +366,7 @@ def test_rejection_or_hedge_never_yields_require_or_only(sentence):
         ("All services use Redis.", "All services do not use Redis.", "forbid"),
     ],
 )
+@pytest.mark.timing
 def test_must_vs_must_not_are_opposite_kinds(positive, negative, neg_kind):
     pos = match_sentence(positive)
     neg = match_sentence(negative)
@@ -421,6 +422,7 @@ def test_D2_neither_nor_is_not_a_require_claim():
     assert [m for m in ms if m.kind == "require"] == []
 
 
+@pytest.mark.timing
 def test_D3_dont_x_use_y_does_not_forbid_the_alternative():
     """1. "Don't use MongoDB, use PostgreSQL." forbids MongoDB only. 2. Code: the term
     list swallows ', use PostgreSQL' -> forbid ['MongoDB', 'use PostgreSQL']. 3. MEDIUM:
@@ -431,6 +433,7 @@ def test_D3_dont_x_use_y_does_not_forbid_the_alternative():
     assert forbidden == ["MongoDB"], forbidden
 
 
+@pytest.mark.timing
 def test_D4_use_of_x_is_prohibited_term_is_x():
     """1. 'Use of MongoDB is prohibited' -> forbid ['MongoDB']. 2. Code: subject capture
     keeps the preposition: forbid ['of MongoDB']. 3. LOW/MEDIUM: term can never match code
@@ -466,6 +469,7 @@ def test_D5_rejected_or_reported_proposals_are_not_claims(sentence):
         "We will use Kafka instead of RabbitMQ.",
     ],
 )
+@pytest.mark.timing
 def test_D6_alternatives_and_bounds_are_not_flattened(sentence):
     """1. 'X or Y', 'X rather than Y', 'X or later' must not become a require of only X
     (or of the garbled phrase). 2. Code: _STOP words cut the term at 'or'/'instead' (loses
@@ -523,6 +527,7 @@ def test_D10_bom_front_matter_hints_not_silently_ignored(make_repo):
     assert seen, "hint block vanished without trace"
 
 
+@pytest.mark.timing
 def test_D11_duplicate_yaml_key_not_silently_dropped(make_repo):
     """1. Two 'forbid:' keys in the hint block: both lists are team statements; one must
     not vanish silently. 2. Code: yaml.safe_load keeps the last duplicate key and the
@@ -704,6 +709,7 @@ def test_mixed_line_endings_and_lone_cr(make_repo):
     assert_all_verified(repo, cs)
 
 
+@pytest.mark.timing
 def test_unicode_adr_g1(make_repo):
     body = (
         "PostgreSQL is the only datastore. We will use “résumé” as the format.\n"
@@ -781,6 +787,7 @@ def test_emphasis_links_and_markup_in_sentences_always_verify_fuzz(make_repo):
     assert total > 60 and unverified == 0
 
 
+@pytest.mark.timing
 def test_very_long_adr_is_fast_and_ids_are_sequential(make_repo):
     """Runner-independent budget (as L-024 did for the 5000-claim perf tests): a
     hard wall-clock limit failed on slow macOS runners (61.8 s). The check is that
@@ -806,6 +813,7 @@ def test_very_long_adr_is_fast_and_ids_are_sequential(make_repo):
     assert cs.claims[1499].source.line_start == d.source.line_start + 1499
 
 
+@pytest.mark.timing
 def test_very_long_single_line_is_roughly_linear():
     def t(n):
         s = "We will use " + "a b " * n + " as "

@@ -41,6 +41,9 @@ packages = ["src/driftwarden"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "timing: wall-clock / performance-budget test; skipped by the coverage job (tracing inflates runtime), run in the py3.10-3.13 matrix",
+]
 
 [tool.ruff]
 line-length = 100

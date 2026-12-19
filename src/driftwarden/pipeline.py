@@ -81,7 +81,7 @@ from pydantic import ValidationError
 from driftwarden import __version__, git
 from driftwarden.claims.structure import resolve_mode, structure_scan
 from driftwarden.config import Config
-from driftwarden.discover.adr import AdrScan, scan_adrs, scan_adrs_at
+from driftwarden.discover.adr import FRONT_MATTER_BROKEN, AdrScan, scan_adrs, scan_adrs_at
 from driftwarden.grounding.ledger import Ledger
 from driftwarden.grounding.verify import verify_source_quote
 from driftwarden.index.manifests import detect as detect_manifest
@@ -106,6 +106,7 @@ from driftwarden.report.model import (
     GroundingSummary,
     Metadata,
     Report,
+    SkippedFile,
     Summary,
     UnverifiedItem,
     natural_key,
@@ -190,6 +191,9 @@ def _not_judged_reason(dec: Decision, g1: GroundingResult) -> str | None:
         why = f"status is {dec.status}; only accepted decisions are judged"
         if dec.superseded_by:
             why += f" (superseded by {dec.superseded_by})"
+        broken = [n for n in dec.notes if n.startswith(FRONT_MATTER_BROKEN)]
+        if broken:
+            why += f"; {broken[0]}"
         return why
     if g1.status != "VERIFIED":
         return "the decision's own quote failed G1, so its claims are not structured or judged"
@@ -403,6 +407,8 @@ def run_scan(
         notes.append(f"could not read ADR {rel}: {msg}")
     for rel, note in scan.skipped:
         notes.append(f"skipped ADR {rel}: {note}")
+    for dec in sorted(scan.decisions, key=lambda d: natural_key(d.id)):
+        notes.extend(f"{dec.id} ({dec.source.path}): {n}" for n in dec.notes)
     if target == WORKTREE:
         notes.append("repository has no commits; the working tree was judged")
 
@@ -422,6 +428,21 @@ def run_scan(
         (c for s in sets for c in s.claims), key=lambda c: natural_key(c.id)
     )
     unverified = sorted((u for s in sets for u in s.unverified), key=lambda u: natural_key(u.id))
+    # Each claim's own VERIFIED G1 row, carried into the report so reporters can check
+    # the quote they display against it (L-037, S2-5).
+    claim_g1: dict[str, GroundingResult] = {}
+    for s in sets:
+        for c in s.claims:
+            row = next(
+                (
+                    g
+                    for g in s.grounding
+                    if g.check_id == "G1" and g.status == "VERIFIED" and g.provenance == c.source
+                ),
+                None,
+            )
+            if row is not None:
+                claim_g1[c.id] = row
     for s in sets:
         notes.extend(f"{s.decision_id}: {n}" for n in s.notes)
 
@@ -456,7 +477,15 @@ def run_scan(
                 cited += [e for vote in verdict.consistency.votes for e in vote.evidence]
             full = full.model_copy(update={"candidates": [*full.candidates, *cited]})
             in_change = claim_touches(claim, full, changed, absent=absent, manifests=manifests)
-        results.append(ClaimResult(claim=claim, judged=True, verdict=verdict, in_change=in_change))
+        results.append(
+            ClaimResult(
+                claim=claim,
+                judged=True,
+                verdict=verdict,
+                in_change=in_change,
+                g1=claim_g1.get(claim.id),
+            )
+        )
         # A model failure behind a verdict is a report note too, so the CLI shows it.
         notes.extend(f"{claim.id}: {n}" for n in verdict.notes if n.startswith("LLM judge failed"))
 
@@ -669,6 +698,7 @@ def run_scan(
         undocumented=found,
         drafts=sorted(drafts, key=lambda d: natural_key(d.record_id)),
         timeline=entries,
+        skipped_files=[SkippedFile(path=p, reason=why) for p, why in snap.gaps()],
         grounding_summary=grounding_summary(rows),
         summary=Summary(
             decisions=len(decisions),

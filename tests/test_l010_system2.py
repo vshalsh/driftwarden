@@ -96,6 +96,7 @@ def test_polish_rejects_unicode_tricks(world, text):
     assert polish_problems(text, ctx, rec)
 
 
+@pytest.mark.timing
 def test_polish_long_paragraph_is_fast_and_bounded(world):
     _, rec, _, ctx = world
     t0 = time.time()
@@ -199,6 +200,7 @@ def test_hole_sanitise_unicode_colon_and_fullwidth_hex_are_kept():
     assert "\uff1a" not in out and "\uff41" not in out
 
 
+@pytest.mark.timing
 def test_sanitise_adversarial_100k_is_linear():
     t0 = time.time()
     for s in [
@@ -215,6 +217,7 @@ def test_sanitise_adversarial_100k_is_linear():
     assert time.time() - t0 < 3
 
 
+@pytest.mark.timing
 def test_polish_adversarial_100k_is_linear(world):
     _, rec, _, ctx = world
     t0 = time.time()

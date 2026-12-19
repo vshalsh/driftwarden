@@ -796,6 +796,7 @@ def test_regex_metacharacters_in_terms():
     assert technology_terms("redis", "cache", ["re(dis", "a|b", "[x"])  # builds
 
 
+@pytest.mark.timing
 def test_huge_manifests_perf(tmp_path):
     import time
 

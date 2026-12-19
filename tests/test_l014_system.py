@@ -699,6 +699,8 @@ def test_comment_cap_with_hostile_astral_everything():
         d["title"] = astral
     for c in data["claims"]:
         c["claim"]["source"]["quote"] = astral
+        if c.get("g1"):  # L-037: a coordinated edit (claim and its G1 record)
+            c["g1"]["provenance"]["quote"] = astral
         if c["verdict"]:
             c["verdict"]["rationale"] = astral
     for i in data["could_not_verify"]:

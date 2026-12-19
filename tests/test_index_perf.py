@@ -82,6 +82,7 @@ def big_repo(tmp_path_factory):
     return root, expected
 
 
+@pytest.mark.timing
 def test_index_5k_files_under_30s(big_repo):
     root, expected_local = big_repo
     t0 = time.perf_counter()
@@ -103,6 +104,7 @@ def test_index_5k_files_under_30s(big_repo):
     assert ix.imports.errors == []
 
 
+@pytest.mark.timing
 def test_index_5k_files_walk_mode_under_30s(big_repo):
     from driftwarden.index import build_import_graph, index_files
 

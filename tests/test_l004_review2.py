@@ -83,6 +83,7 @@ def _merge_chain(levels: int) -> str:
     return "".join(out)
 
 
+@pytest.mark.timing
 def test_compose_merge_chain_is_linear():
     text = _merge_chain(40)
     t = time.perf_counter()

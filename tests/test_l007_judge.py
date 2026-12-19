@@ -1002,8 +1002,9 @@ def test_d4_large_file_is_never_a_silent_holding(tmp_path):
     repo = _repo_with(tmp_path, {"src/big.py": big, "src/a.py": "x = 1\n"})
     for commit in ("HEAD", WORKTREE):
         v = Judge(repo, mode="offline", commit=commit).judge(_claim("forbid", MONGO_FORBID))
-        assert v.status == "HOLDING"
-        assert "incomplete" in v.rationale
+        # L-037: fail closed. A file that was not read may hold the violation.
+        assert v.status == "UNKNOWN" and v.proposed_status == "HOLDING"
+        assert v.rationale.startswith("evidence incomplete") and "src/big.py" in v.rationale
         assert any("src/big.py" in n and "skipped" in n for n in v.notes)
 
 
@@ -1210,7 +1211,9 @@ def test_d8_unreadable_large_manifest_is_noted(tmp_path):
     repo = _repo_with(tmp_path, {"requirements.txt": big, "src/a.py": "x = 1\n"})
     for commit in ("HEAD", WORKTREE):
         v = Judge(repo, mode="offline", commit=commit).judge(_claim("forbid", MONGO_FORBID))
-        assert v.status == "HOLDING" and "incomplete" in v.rationale
+        # L-037: fail closed (UNKNOWN, never HOLDING) while a manifest is unread.
+        assert v.status == "UNKNOWN" and "evidence incomplete" in v.rationale
+        assert "requirements.txt" in v.rationale
         assert any("requirements.txt" in n and "manifest not read" in n for n in v.notes)
 
 

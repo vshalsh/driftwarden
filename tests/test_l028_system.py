@@ -1120,9 +1120,11 @@ def test_report_json_schema_is_stable_and_complete():
     a = Report.model_json_schema()
     b = Report.model_json_schema()
     assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    # skipped_files: L-037
     assert list(a["properties"]) == [
         "metadata", "decisions", "claims", "unverified_claims", "could_not_verify",
-        "undocumented", "drafts", "timeline", "grounding_summary", "summary", "notes",
+        "undocumented", "drafts", "timeline", "skipped_files", "grounding_summary", "summary",
+        "notes",
     ]  # fmt: skip
     for model in (ClaimResult, UnverifiedItem, TimelineEntry, GroundingSummary, Summary):
         assert model.model_json_schema()
@@ -1243,6 +1245,7 @@ def test_not_a_git_repo_raises_a_git_error(tmp_path):
 # --------------------------------------------------------------------------- performance
 
 
+@pytest.mark.timing
 def test_performance_2000_files_10_adrs_offline(tmp_path):
     files: dict[str, str] = {}
     sents = [s[0] for s in SENTENCES]

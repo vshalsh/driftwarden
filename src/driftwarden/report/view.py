@@ -13,6 +13,13 @@ its own VERIFIED verifier record *in this report*:
 * undocumented decisions are held to the same rule (subject ``<record id>/<evidence id>``);
 * a finding with any evidence item that fails this check is **not** shown under its
   status: it moves to *Could not verify* with the reason, anchored on the ADR line;
+* the ADR quote shown for a claim (``claim.source``) must equal the claim's own VERIFIED
+  G1 record (``ClaimResult.g1``); an edited quote or line range is *Could not verify*
+  with check G1 (exit 3). Without a claim record (reports before L-037) the quote must
+  lie inside its decision's VERIFIED G1 record. A decision whose ``source`` differs from
+  its VERIFIED G1 provenance is *Could not verify* (G1) too (L-037, S2-5);
+* a report that lists ``skipped_files`` (evidence not read) shows no HOLDING: such a
+  verdict is *Could not verify* "evidence incomplete" (L-037, S1-1);
 * a drift-timeline entry (L-034) is shown as a fact ("first violated at commit C") only
   when it is G4 VERIFIED, FOUND or TRUNCATED, belongs to a claim shown as VIOLATED, was
   built from that verdict's commit, carries its own G4 rows (all VERIFIED, subject
@@ -34,7 +41,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from driftwarden.grounding.verify import g4_date_subject_row
+from driftwarden.grounding.verify import g4_date_subject_row, normalise
 from driftwarden.models import (
     WORKTREE,
     Claim,
@@ -101,6 +108,67 @@ def evidence_verified(
     ):
         return f"{ev.id}: dependency {ev.dependency.package} does not match its VERIFIED G3 record"
     return None
+
+
+def claim_quote_problem(
+    cr: ClaimResult, decision: DecisionResult | None
+) -> tuple[str, bool] | None:
+    """None when the ADR quote a reporter would display for ``cr`` (``claim.source``) is
+    backed by a VERIFIED G1 record in this report; else ``(reason, contradicted)``.
+
+    ``contradicted`` is True when the claim's own G1 record exists and says something
+    else (a G1 mismatch: exit 3). A report written before L-037 has no claim record; then
+    the quote must lie inside its decision's VERIFIED G1 record (same file and commit,
+    lines inside, normalised quote contained), else it is not shown (L-037, S2-5)."""
+    c = cr.claim
+    src = c.source
+    g1 = cr.g1
+    if g1 is not None:
+        if g1.check_id != "G1" or g1.status != "VERIFIED":
+            return f"{c.id}: the claim's G1 record is not a VERIFIED G1 row", True
+        if g1.provenance != src:
+            return (
+                f"{c.id}: the claim's ADR quote or location does not match its VERIFIED G1 "
+                "record (edited after the scan?)",
+                True,
+            )
+        return None
+    if decision is None:
+        return f"{c.id}: no G1 record for the claim or its decision in this report", False
+    d = decision.g1
+    dp = d.provenance
+    if d.check_id != "G1" or d.status != "VERIFIED" or not isinstance(dp, Provenance):
+        return f"{c.id}: its decision {decision.id} has no VERIFIED G1 record", False
+    inside = (
+        src.path == dp.path
+        and src.commit == dp.commit
+        and dp.line_start <= src.line_start <= src.line_end <= dp.line_end
+        and bool(normalise(src.quote))
+        and normalise(src.quote) in normalise(dp.quote)
+    )
+    if not inside:
+        return (
+            f"{c.id}: the claim's ADR quote is not inside the VERIFIED G1 record of "
+            f"{decision.id} (and the report holds no G1 record for the claim)",
+            False,
+        )
+    return None
+
+
+def decision_quote_problem(d: DecisionResult) -> str | None:
+    """A decision whose VERIFIED G1 record names another source than the one shown."""
+    if d.g1.status == "VERIFIED" and d.g1.provenance != d.source:
+        return (
+            f"{d.id}: the decision's ADR quote or location does not match its VERIFIED G1 "
+            "record (edited after the scan?)"
+        )
+    return None
+
+
+INCOMPLETE_REASON = (
+    "evidence incomplete: the report lists {n} file(s) not read, so no claim may be shown "
+    "as HOLDING"
+)
 
 
 @dataclass(frozen=True)
@@ -468,6 +536,22 @@ def build_view(report: Report) -> ReportView:
             )
         )
     listed_verdicts = {u.claim_id for u in cnv if u.kind == "verdict"}
+    listed = {(u.kind, u.id) for u in cnv}
+    for d in report.decisions:
+        why = decision_quote_problem(d)
+        if why is not None and ("decision", d.id) not in listed:
+            cnv.append(
+                Unverified(
+                    kind="decision",
+                    id=d.id,
+                    check_id="G1",
+                    reasons=(why,),
+                    decision_id=d.id,
+                    provenance=d.g1.provenance,
+                    anchor=None,
+                    report_check=True,
+                )
+            )
 
     for cr in report.claims:
         v = cr.verdict
@@ -490,6 +574,44 @@ def build_view(report: Report) -> ReportView:
                         proposed_status=v.proposed_status,
                     )
                 )
+            continue
+        quote = claim_quote_problem(cr, decisions.get(claim.decision_id))
+        if quote is not None:
+            # The ADR sentence a reporter would display is not the verified one (S2-5).
+            why, contradicted = quote
+            cnv.append(
+                Unverified(
+                    kind="verdict",
+                    id=claim.id,
+                    check_id="G1" if contradicted else None,
+                    reasons=(why,),
+                    decision_id=claim.decision_id,
+                    claim_id=claim.id,
+                    provenance=cr.g1.provenance if cr.g1 is not None else None,
+                    anchor=cr.g1.provenance
+                    if cr.g1 is not None and isinstance(cr.g1.provenance, Provenance)
+                    else None,
+                    proposed_status=v.status,
+                    report_check=True,
+                )
+            )
+            continue
+        if v.status == "HOLDING" and report.skipped_files:
+            # L-037: a saved report that lists files not read cannot hold a HOLDING.
+            cnv.append(
+                Unverified(
+                    kind="verdict",
+                    id=claim.id,
+                    check_id=None,
+                    reasons=(INCOMPLETE_REASON.format(n=len(report.skipped_files)),),
+                    decision_id=claim.decision_id,
+                    claim_id=claim.id,
+                    provenance=claim.source,
+                    anchor=claim.source,
+                    proposed_status=v.status,
+                    report_check=True,
+                )
+            )
             continue
         commit = v.commit or report.metadata.commit
         problems = [
@@ -748,6 +870,8 @@ __all__ = [
     "REGATE_REASON",
     "build_view",
     "canonical_path",
+    "claim_quote_problem",
+    "decision_quote_problem",
     "drift_score",
     "exit_code_for",
     "evidence_verified",

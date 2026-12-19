@@ -1304,6 +1304,7 @@ def test_cli_html_only_format_writes_only_html(tmp_path):
 # =========================================================================== 8. size and performance
 
 
+@pytest.mark.timing
 def test_one_thousand_findings_under_5mb_and_2s():
     r = gen_report(7, n=1000)
     assert len(r.claims) == 1000
@@ -1318,6 +1319,7 @@ def test_one_thousand_findings_under_5mb_and_2s():
     assert best < 2.0, best
 
 
+@pytest.mark.timing
 def test_one_thousand_findings_page_opens_in_a_browser(browser, tmp_path):
     r = gen_report(7, n=1000)
     p = tmp_path / "big.html"

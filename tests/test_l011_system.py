@@ -1053,6 +1053,7 @@ def test_ledger_every_result_is_g4_and_jsonl_is_valid(tmp_path):
 # ------------------------------------------------------------------------ performance
 
 
+@pytest.mark.timing
 def test_perf_500_commits(tmp_path):
     n = 500
     k = 337
@@ -1259,6 +1260,7 @@ def test_g4_wrong_head_argument_is_mismatch(tmp_path):
     )
 
 
+@pytest.mark.timing
 def test_perf_300_exhaustive_within_20s(tmp_path):
     n, k = 300, 211
     v = [i >= k for i in range(n)]

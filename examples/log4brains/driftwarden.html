@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; script-src &#39;unsafe-inline&#39;; img-src data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="generator" content="driftwarden 0.0.1">
+<title>DriftWarden report: log4brains @ 17e3202</title>
+<script>(function () {
+  "use strict";
+  // Apply a stored theme before first paint. Storage may be unavailable (file://,
+  // private windows, blocked site data): fall back to the OS preference.
+  try {
+    var t = window.localStorage.getItem("driftwarden-theme");
+    if (t === "light" || t === "dark") {
+      document.documentElement.setAttribute("data-theme", t);
+    }
+  } catch (e) {}
+  document.documentElement.classList.add("dw-js");
+})();
+</script>
+<style>
+/*
+ * DriftWarden design tokens
+ * Source of truth: ../DESIGN_TOKENS.md (research, rationale, WCAG AA ratios).
+ * All text/background pairs listed there pass 4.5:1 in both themes.
+ *
+ * Theme resolution:
+ *   1. :root                              light defaults
+ *   2. @media (prefers-color-scheme: dark) dark, unless [data-theme="light"] is set
+ *   3. [data-theme="dark"]                 explicit dark, overrides OS preference
+ *   4. [data-theme="light"]                explicit light (restates defaults)
+ */
+
+:root {
+  /* ---- Neutral base scale ------------------------------------------- */
+  --dw-neutral-0:   #FFFFFF;
+  --dw-neutral-50:  #F4F6F8;
+  --dw-neutral-100: #EAEEF2;
+  --dw-neutral-200: #D3DAE1;
+  --dw-neutral-300: #B0BAC5;
+  --dw-neutral-400: #8A95A1;
+  --dw-neutral-500: #67737F;
+  --dw-neutral-600: #5A6673;
+  --dw-neutral-700: #363F4A;
+  --dw-neutral-800: #171D24;
+  --dw-neutral-850: #161C23;
+  --dw-neutral-900: #0E1217;
+  --dw-neutral-950: #090C10;
+
+  /* ---- Surfaces & text (light) -------------------------------------- */
+  --dw-bg:        var(--dw-neutral-0);
+  --dw-bg-muted:  var(--dw-neutral-50);
+  --dw-bg-inset:  var(--dw-neutral-100);
+  --dw-border:    var(--dw-neutral-200);
+  --dw-fg:        var(--dw-neutral-800);
+  --dw-fg-muted:  var(--dw-neutral-600);
+  --dw-fg-subtle: var(--dw-neutral-500);
+  --dw-code-bg:   var(--dw-neutral-50);
+
+  /* ---- Brand (light) ------------------------------------------------ */
+  --dw-primary:       #0B6E6A;
+  --dw-primary-hover: #085955;
+  --dw-on-primary:    #FFFFFF;
+  --dw-accent:        #A4461A;
+  --dw-on-accent:     #FFFFFF;
+  --dw-accent-2:      #3451C6;
+  --dw-link:          var(--dw-primary);
+  --dw-focus:         var(--dw-primary);
+
+  /* ---- Status (light) ----------------------------------------------- */
+  --dw-status-holding-fg:      #1A7A3C;
+  --dw-status-holding-bg:      #E3F5E8;
+  --dw-status-drifting-fg:     #8A5A00;
+  --dw-status-drifting-bg:     #FCF1D8;
+  --dw-status-violated-fg:     #C0202B;
+  --dw-status-violated-bg:     #FCE6E7;
+  --dw-status-undocumented-fg: #2456C8;
+  --dw-status-undocumented-bg: #E4ECFB;
+  --dw-status-unverified-fg:   #6B40B8;
+  --dw-status-unverified-bg:   #EFE7FA;
+
+  /* ---- Typography --------------------------------------------------- */
+  --dw-font-ui:   "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                  "Helvetica Neue", Arial, sans-serif;
+  --dw-font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas,
+                  "Liberation Mono", monospace;
+  --dw-text-xs:   12px;
+  --dw-text-sm:   13px;
+  --dw-text-md:   14px;
+  --dw-text-lg:   18px;
+  --dw-text-xl:   24px;
+  --dw-leading:   1.5;
+  --dw-leading-tight: 1.4;
+  --dw-weight-regular: 400;
+  --dw-weight-medium:  500;
+  --dw-weight-semibold: 600;
+
+  /* ---- Spacing & shape --------------------------------------------- */
+  --dw-space-1: 4px;
+  --dw-space-2: 8px;
+  --dw-space-3: 12px;
+  --dw-space-4: 16px;
+  --dw-space-6: 24px;
+  --dw-space-8: 32px;
+  --dw-row-height: 32px;
+  --dw-radius-sm: 4px;
+  --dw-radius-md: 6px;
+  --dw-border-width: 1px;
+  --dw-focus-ring: 2px solid var(--dw-focus);
+  --dw-focus-offset: 2px;
+
+  color-scheme: light;
+  background: var(--dw-bg);
+  color: var(--dw-fg);
+}
+
+/* ---- Dark via OS preference (unless the page pins light) ----------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --dw-bg:        var(--dw-neutral-900);
+    --dw-bg-muted:  var(--dw-neutral-850);
+    --dw-bg-inset:  var(--dw-neutral-950);
+    --dw-border:    var(--dw-neutral-700);
+    --dw-fg:        #E8EDF2;
+    --dw-fg-muted:  #98A3AF;
+    --dw-fg-subtle: var(--dw-neutral-400);
+    --dw-code-bg:   var(--dw-neutral-850);
+
+    --dw-primary:       #3CC0B6;
+    --dw-primary-hover: #5FD1C8;
+    --dw-on-primary:    #06201E;
+    --dw-accent:        #E58A5B;
+    --dw-on-accent:     #2A1409;
+    --dw-accent-2:      #8FA6FF;
+    --dw-link:          var(--dw-primary);
+    --dw-focus:         var(--dw-primary);
+
+    --dw-status-holding-fg:      #4CC46A;
+    --dw-status-holding-bg:      #10301C;
+    --dw-status-drifting-fg:     #E0A531;
+    --dw-status-drifting-bg:     #33270C;
+    --dw-status-violated-fg:     #FF6B65;
+    --dw-status-violated-bg:     #3A1518;
+    --dw-status-undocumented-fg: #7FA3FF;
+    --dw-status-undocumented-bg: #13213F;
+    --dw-status-unverified-fg:   #B79CF5;
+    --dw-status-unverified-bg:   #271A42;
+
+    color-scheme: dark;
+  }
+}
+
+/* ---- Explicit dark ------------------------------------------------- */
+:root[data-theme="dark"] {
+  --dw-bg:        var(--dw-neutral-900);
+  --dw-bg-muted:  var(--dw-neutral-850);
+  --dw-bg-inset:  var(--dw-neutral-950);
+  --dw-border:    var(--dw-neutral-700);
+  --dw-fg:        #E8EDF2;
+  --dw-fg-muted:  #98A3AF;
+  --dw-fg-subtle: var(--dw-neutral-400);
+  --dw-code-bg:   var(--dw-neutral-850);
+
+  --dw-primary:       #3CC0B6;
+  --dw-primary-hover: #5FD1C8;
+  --dw-on-primary:    #06201E;
+  --dw-accent:        #E58A5B;
+  --dw-on-accent:     #2A1409;
+  --dw-accent-2:      #8FA6FF;
+  --dw-link:          var(--dw-primary);
+  --dw-focus:         var(--dw-primary);
+
+  --dw-status-holding-fg:      #4CC46A;
+  --dw-status-holding-bg:      #10301C;
+  --dw-status-drifting-fg:     #E0A531;
+  --dw-status-drifting-bg:     #33270C;
+  --dw-status-violated-fg:     #FF6B65;
+  --dw-status-violated-bg:     #3A1518;
+  --dw-status-undocumented-fg: #7FA3FF;
+  --dw-status-undocumented-bg: #13213F;
+  --dw-status-unverified-fg:   #B79CF5;
+  --dw-status-unverified-bg:   #271A42;
+
+  color-scheme: dark;
+}
+
+/* ---- Explicit light (restates defaults so it wins over OS dark) ----- */
+:root[data-theme="light"] {
+  --dw-bg:        var(--dw-neutral-0);
+  --dw-bg-muted:  var(--dw-neutral-50);
+  --dw-bg-inset:  var(--dw-neutral-100);
+  --dw-border:    var(--dw-neutral-200);
+  --dw-fg:        var(--dw-neutral-800);
+  --dw-fg-muted:  var(--dw-neutral-600);
+  --dw-fg-subtle: var(--dw-neutral-500);
+  --dw-code-bg:   var(--dw-neutral-50);
+
+  --dw-primary:       #0B6E6A;
+  --dw-primary-hover: #085955;
+  --dw-on-primary:    #FFFFFF;
+  --dw-accent:        #A4461A;
+  --dw-on-accent:     #FFFFFF;
+  --dw-accent-2:      #3451C6;
+  --dw-link:          var(--dw-primary);
+  --dw-focus:         var(--dw-primary);
+
+  --dw-status-holding-fg:      #1A7A3C;
+  --dw-status-holding-bg:      #E3F5E8;
+  --dw-status-drifting-fg:     #8A5A00;
+  --dw-status-drifting-bg:     #FCF1D8;
+  --dw-status-violated-fg:     #C0202B;
+  --dw-status-violated-bg:     #FCE6E7;
+  --dw-status-undocumented-fg: #2456C8;
+  --dw-status-undocumented-bg: #E4ECFB;
+  --dw-status-unverified-fg:   #6B40B8;
+  --dw-status-unverified-bg:   #EFE7FA;
+
+  color-scheme: light;
+}
+
+/* ---- Base element defaults ---------------------------------------- */
+body {
+  margin: 0;
+  background: var(--dw-bg);
+  color: var(--dw-fg);
+  font-family: var(--dw-font-ui);
+  font-size: var(--dw-text-md);
+  line-height: var(--dw-leading);
+  font-feature-settings: "tnum" 1;
+}
+
+code, kbd, pre, .dw-mono {
+  font-family: var(--dw-font-mono);
+  font-size: 0.92em;
+  background: var(--dw-code-bg);
+  border-radius: var(--dw-radius-sm);
+}
+
+a { color: var(--dw-link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+:focus-visible { outline: var(--dw-focus-ring); outline-offset: var(--dw-focus-offset); }
+
+/* Status badge helper: colour + icon + label; never colour alone. */
+.dw-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-1);
+  padding: 0 var(--dw-space-2);
+  height: 20px;
+  border-radius: 999px;
+  font-size: var(--dw-text-xs);
+  font-weight: var(--dw-weight-medium);
+  line-height: 20px;
+}
+.dw-badge--holding      { color: var(--dw-status-holding-fg);      background: var(--dw-status-holding-bg); }
+.dw-badge--drifting     { color: var(--dw-status-drifting-fg);     background: var(--dw-status-drifting-bg); }
+.dw-badge--violated     { color: var(--dw-status-violated-fg);     background: var(--dw-status-violated-bg); }
+.dw-badge--undocumented { color: var(--dw-status-undocumented-fg); background: var(--dw-status-undocumented-bg); }
+.dw-badge--unverified   { color: var(--dw-status-unverified-fg);   background: var(--dw-status-unverified-bg); }
+
+/* DriftWarden HTML report components (L-013).
+ * Uses only the --dw-* tokens from tokens.css: no colour literals here. */
+
+[hidden] { display: none !important; }
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { overflow-wrap: anywhere; }
+
+.dw-wrap { max-width: 1120px; margin: 0 auto; padding: 0 var(--dw-space-4); }
+.dw-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.dw-visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.dw-skip { position: absolute; left: var(--dw-space-2); top: -100px; padding: var(--dw-space-2); background: var(--dw-bg); }
+.dw-skip:focus { top: var(--dw-space-2); }
+
+.dw-icon { width: 14px; height: 14px; flex: none; vertical-align: -2px; }
+.dw-mono, code { font-family: var(--dw-font-mono); }
+code { padding: 0 var(--dw-space-1); font-size: var(--dw-text-sm); }
+.dw-loc { color: var(--dw-fg); unicode-bidi: isolate; overflow-wrap: anywhere; }
+
+/* ---- Header ---------------------------------------------------------- */
+.dw-header { border-bottom: var(--dw-border-width) solid var(--dw-border); padding: var(--dw-space-4) 0 var(--dw-space-3); }
+.dw-header__top { display: flex; align-items: center; justify-content: space-between; gap: var(--dw-space-2); flex-wrap: wrap; }
+.dw-brand { margin: 0; color: var(--dw-fg-muted); font-size: var(--dw-text-xs); font-weight: var(--dw-weight-medium); letter-spacing: 0.04em; text-transform: uppercase; }
+.dw-h1 { margin: var(--dw-space-1) 0 var(--dw-space-2); font-size: var(--dw-text-xl); font-weight: var(--dw-weight-semibold); line-height: var(--dw-leading-tight); }
+.dw-meta { display: flex; flex-wrap: wrap; gap: var(--dw-space-1) var(--dw-space-6); margin: 0; font-size: var(--dw-text-sm); }
+.dw-meta div { display: flex; gap: var(--dw-space-2); min-width: 0; }
+.dw-meta dt { color: var(--dw-fg-muted); }
+.dw-meta dd { margin: 0; min-width: 0; }
+
+/* ---- Buttons & controls ---------------------------------------------- */
+/* Interactive-control boundaries (buttons, the filter input, the "before" chip) use
+ * --dw-neutral-500 for WCAG 1.4.11 (>= 3:1): on canvas 4.84:1 light / 3.88:1 dark, on the
+ * muted surface 4.47:1 / 3.54:1. Decorative dividers keep --dw-border. */
+.dw-btn {
+  font: inherit; font-size: var(--dw-text-sm); color: var(--dw-fg); background: var(--dw-bg-muted);
+  border: var(--dw-border-width) solid var(--dw-neutral-500); border-radius: var(--dw-radius-md);
+  padding: var(--dw-space-1) var(--dw-space-3); cursor: pointer; line-height: var(--dw-leading-tight);
+}
+.dw-btn:hover { border-color: var(--dw-fg-muted); }
+.dw-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dw-space-2); margin: var(--dw-space-4) 0 0; }
+.dw-search { flex: 1 1 240px; min-width: 0; }
+.dw-search input {
+  width: 100%; font: inherit; color: var(--dw-fg); background: var(--dw-bg);
+  border: var(--dw-border-width) solid var(--dw-neutral-500); border-radius: var(--dw-radius-md);
+  padding: var(--dw-space-1) var(--dw-space-3); min-height: var(--dw-row-height);
+}
+.dw-search input::placeholder { color: var(--dw-fg-subtle); opacity: 1; }
+.dw-filter-count { color: var(--dw-fg-muted); font-size: var(--dw-text-sm); }
+
+/* ---- Summary strip --------------------------------------------------- */
+.dw-summary { border-bottom: var(--dw-border-width) solid var(--dw-border); padding: var(--dw-space-3) 0; background: var(--dw-bg-muted); }
+.dw-score { margin: 0 0 var(--dw-space-2); display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--dw-space-2); }
+.dw-score abbr { font-weight: var(--dw-weight-medium); text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.dw-score__value { font-size: var(--dw-text-lg); font-weight: var(--dw-weight-semibold); }
+.dw-score__def { color: var(--dw-fg-muted); font-size: var(--dw-text-sm); }
+.dw-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--dw-space-2); }
+.dw-chips a { text-decoration: none; border-radius: 999px; display: inline-flex; }
+.dw-chips a:hover .dw-badge { text-decoration: underline; }
+.dw-count { font-weight: var(--dw-weight-semibold); }
+.dw-scope { margin: var(--dw-space-2) 0 0; color: var(--dw-fg-muted); font-size: var(--dw-text-sm); }
+
+/* Neutral badge for UNKNOWN: --dw-fg on --dw-bg-inset (AA-checked pair). */
+.dw-badge--unknown { color: var(--dw-fg); background: var(--dw-bg-inset); }
+.dw-badge { white-space: nowrap; }
+
+/* ---- Sections -------------------------------------------------------- */
+.dw-section { margin: var(--dw-space-6) 0; }
+.dw-h2 { display: flex; align-items: center; gap: var(--dw-space-2); margin: 0 0 var(--dw-space-3); font-size: var(--dw-text-lg); font-weight: var(--dw-weight-semibold); line-height: var(--dw-leading-tight); }
+.dw-h2 .dw-icon { width: 16px; height: 16px; }
+.dw-h2 .dw-count { color: var(--dw-fg-muted); font-weight: var(--dw-weight-medium); }
+#violated-h .dw-icon { color: var(--dw-status-violated-fg); }
+#drifting-h .dw-icon { color: var(--dw-status-drifting-fg); }
+#cnv-h .dw-icon { color: var(--dw-status-unverified-fg); }
+#undoc-h .dw-icon { color: var(--dw-status-undocumented-fg); }
+#holding-h .dw-icon { color: var(--dw-status-holding-fg); }
+.dw-lede { margin: 0 0 var(--dw-space-3); color: var(--dw-fg-muted); max-width: 80ch; }
+.dw-empty { margin: 0; padding: var(--dw-space-3); color: var(--dw-fg-muted); border: var(--dw-border-width) dashed var(--dw-border); border-radius: var(--dw-radius-md); }
+.dw-empty--ok .dw-icon { color: var(--dw-status-holding-fg); }
+
+/* Could not verify is always visible and always violet, never red. */
+.dw-section--unverified { padding: var(--dw-space-4); border: var(--dw-border-width) solid var(--dw-status-unverified-fg); border-radius: var(--dw-radius-md); background: var(--dw-bg); }
+.dw-section--unverified .dw-h2 { color: var(--dw-status-unverified-fg); }
+.dw-section--unverified .dw-h2 .dw-count { color: var(--dw-status-unverified-fg); }
+
+/* ---- Cards ----------------------------------------------------------- */
+.dw-card {
+  background: var(--dw-bg); border: var(--dw-border-width) solid var(--dw-border);
+  border-left: var(--dw-space-1) solid var(--dw-border); border-radius: var(--dw-radius-md);
+  padding: var(--dw-space-3) var(--dw-space-4); margin: 0 0 var(--dw-space-3); min-width: 0;
+}
+.dw-card--violated { border-left-color: var(--dw-status-violated-fg); }
+.dw-card--drifting { border-left-color: var(--dw-status-drifting-fg); }
+.dw-card--unverified { border-left-color: var(--dw-status-unverified-fg); }
+.dw-card--undocumented { border-left-color: var(--dw-status-undocumented-fg); }
+.dw-card__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dw-space-2); }
+.dw-card__title { margin: 0; font-size: var(--dw-text-md); font-weight: var(--dw-weight-semibold); line-height: var(--dw-leading-tight); min-width: 0; }
+.dw-id { color: var(--dw-fg-muted); font-weight: var(--dw-weight-medium); }
+.dw-kind { color: var(--dw-fg-muted); font-weight: var(--dw-weight-regular); }
+.dw-card__foot { margin-top: var(--dw-space-3); }
+
+.dw-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dw-space-1) var(--dw-space-3); margin: var(--dw-space-3) 0 0; font-size: var(--dw-text-sm); }
+.dw-kv dt { color: var(--dw-fg-muted); }
+.dw-kv dd { margin: 0; min-width: 0; }
+.dw-kv q { quotes: "\201C" "\201D"; }
+.dw-rule { color: var(--dw-fg); }
+.dw-sub { margin: var(--dw-space-3) 0 var(--dw-space-2); font-size: var(--dw-text-sm); font-weight: var(--dw-weight-semibold); color: var(--dw-fg-muted); }
+
+.dw-evidence, .dw-reasons, .dw-commits { margin: 0; padding: 0; list-style: none; }
+.dw-evidence li { margin: 0 0 var(--dw-space-2); min-width: 0; }
+.dw-evidence__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--dw-space-1) var(--dw-space-2); font-size: var(--dw-text-sm); }
+.dw-evidence__detail { color: var(--dw-fg-muted); font-size: var(--dw-text-xs); }
+.dw-tags { color: var(--dw-fg-muted); font-size: var(--dw-text-xs); }
+.dw-reasons li { padding: var(--dw-space-1) 0; border-top: var(--dw-border-width) solid var(--dw-border); font-size: var(--dw-text-sm); }
+.dw-reasons li:first-child { border-top: 0; }
+.dw-commits li { margin: 0 0 var(--dw-space-1); }
+
+pre.dw-snippet {
+  margin: var(--dw-space-1) 0 0; padding: var(--dw-space-2) var(--dw-space-3);
+  border: var(--dw-border-width) solid var(--dw-border); color: var(--dw-fg);
+  overflow-x: auto; max-width: 100%; white-space: pre; overflow-wrap: normal;
+  font-size: var(--dw-text-sm); line-height: var(--dw-leading-tight); tab-size: 4;
+}
+pre.dw-snippet code { padding: 0; background: none; font-size: inherit; }
+
+/* Grounding badge: neutral, --dw-fg on --dw-bg-inset; check counts in mono. */
+.dw-ground {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--dw-space-1) var(--dw-space-2);
+  padding: var(--dw-space-1) var(--dw-space-2); border-radius: var(--dw-radius-sm);
+  background: var(--dw-bg-inset); color: var(--dw-fg); font-size: var(--dw-text-xs);
+}
+.dw-ground .dw-icon { color: var(--dw-status-holding-fg); }
+.dw-ground--partial .dw-icon { color: var(--dw-status-unverified-fg); }
+.dw-ground .dw-mono { font-size: var(--dw-text-xs); }
+
+/* ---- Draft ADR ------------------------------------------------------- */
+.dw-draft { margin-top: var(--dw-space-3); border: var(--dw-border-width) solid var(--dw-border); border-radius: var(--dw-radius-md); }
+.dw-draft > summary { padding: var(--dw-space-2) var(--dw-space-3); cursor: pointer; font-size: var(--dw-text-sm); font-weight: var(--dw-weight-medium); }
+.dw-draft__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dw-space-2); padding: 0 var(--dw-space-3) var(--dw-space-2); }
+.dw-draft__bar .dw-btn { margin-left: auto; color: var(--dw-on-accent); background: var(--dw-accent); border-color: var(--dw-accent); }
+.dw-draft__md { margin: 0; border-width: var(--dw-border-width) 0 0; border-radius: 0 0 var(--dw-radius-md) var(--dw-radius-md); max-height: 480px; overflow: auto; }
+
+/* ---- Collapsible lists ----------------------------------------------- */
+.dw-fold > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: var(--dw-space-2); }
+.dw-fold > summary::-webkit-details-marker { display: none; }
+.dw-fold > summary::before { content: "\25B8"; color: var(--dw-fg-muted); width: var(--dw-space-3); }
+.dw-fold[open] > summary::before { content: "\25BE"; }
+.dw-fold > summary .dw-h2 { margin: 0; }
+.dw-fold[open] > summary { margin-bottom: var(--dw-space-3); }
+.dw-rows { list-style: none; margin: 0; padding: 0; border: var(--dw-border-width) solid var(--dw-border); border-radius: var(--dw-radius-md); }
+.dw-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--dw-space-1) var(--dw-space-2);
+  min-height: var(--dw-row-height); padding: var(--dw-space-1) var(--dw-space-3);
+  border-top: var(--dw-border-width) solid var(--dw-border); font-size: var(--dw-text-sm);
+}
+.dw-row:first-child { border-top: 0; }
+.dw-row__title { font-weight: var(--dw-weight-medium); }
+.dw-row__loc { color: var(--dw-fg-muted); }
+.dw-row__why { flex-basis: 100%; color: var(--dw-fg-muted); font-size: var(--dw-text-xs); }
+
+/* ---- Tables ---------------------------------------------------------- */
+.dw-table-wrap { overflow-x: auto; border: var(--dw-border-width) solid var(--dw-border); border-radius: var(--dw-radius-md); }
+.dw-table { width: 100%; border-collapse: collapse; font-size: var(--dw-text-sm); }
+.dw-table th, .dw-table td { text-align: left; padding: var(--dw-space-1) var(--dw-space-3); height: var(--dw-row-height); border-top: var(--dw-border-width) solid var(--dw-border); vertical-align: middle; }
+.dw-table thead th { background: var(--dw-bg-inset); border-top: 0; font-weight: var(--dw-weight-semibold); white-space: nowrap; }
+.dw-table tbody th { font-weight: var(--dw-weight-regular); }
+.dw-table tfoot th, .dw-table tfoot td { font-weight: var(--dw-weight-semibold); }
+.dw-num { text-align: right !important; white-space: nowrap; }
+.dw-mismatch { color: var(--dw-status-unverified-fg); display: inline-flex; gap: var(--dw-space-1); align-items: center; }
+
+/* ---- Footer ---------------------------------------------------------- */
+.dw-footer { border-top: var(--dw-border-width) solid var(--dw-border); margin-top: var(--dw-space-8); padding: var(--dw-space-4) 0 var(--dw-space-6); color: var(--dw-fg-muted); font-size: var(--dw-text-sm); }
+.dw-footer p { margin: 0 0 var(--dw-space-1); }
+
+/* ---- Focus ----------------------------------------------------------- */
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline: var(--dw-focus-ring); outline-offset: var(--dw-focus-offset);
+}
+.dw-search input:focus-visible { outline-offset: 0; }
+
+/* ---- Narrow screens -------------------------------------------------- */
+@media (max-width: 480px) {
+  .dw-kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .dw-kv dd { margin-bottom: var(--dw-space-1); }
+  .dw-card { padding: var(--dw-space-3); }
+  .dw-section--unverified { padding: var(--dw-space-3); }
+  .dw-meta { gap: var(--dw-space-1) var(--dw-space-4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+/* ---- Print: expand everything, drop controls ------------------------- */
+@media print {
+  [data-dw-controls], .dw-skip, [data-dw-copy] { display: none !important; }
+  details > summary::before { content: none; }
+  details::details-content { content-visibility: visible; display: contents; }
+  pre.dw-snippet, .dw-draft__md { white-space: pre-wrap; overflow: visible; max-height: none; }
+  .dw-card, .dw-row, tr { break-inside: avoid; }
+  .dw-summary { background: var(--dw-bg); }
+}
+
+/* ---- PR mode & ADR links (merge with L-012) --------------------------- */
+/* "In this change": rust accent = human attention (DESIGN_TOKENS §4.2), outlined so it is
+ * never read as a status. Accent text on canvas: 6.05:1 light, 7.26:1 dark. */
+.dw-change {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 var(--dw-space-2);
+  border: var(--dw-border-width) solid var(--dw-accent); border-radius: 999px;
+  color: var(--dw-accent); background: var(--dw-bg);
+  font-size: var(--dw-text-xs); font-weight: var(--dw-weight-medium); white-space: nowrap;
+}
+.dw-change--before { border-color: var(--dw-neutral-500); color: var(--dw-fg-muted); font-weight: var(--dw-weight-regular); }
+.dw-adr-link { text-decoration: none; }
+.dw-adr-link:hover .dw-loc { text-decoration: underline; }
+.dw-adr-link .dw-loc { color: var(--dw-link); }
+
+</style>
+</head>
+<body>
+<svg class="dw-sprite" aria-hidden="true" focusable="false">
+<symbol id="dw-i-holding" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8.3l2 2 4-4.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="dw-i-drifting" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 0 0 13z" fill="currentColor"/></symbol>
+<symbol id="dw-i-violated" viewBox="0 0 16 16"><path d="M5.1 1.5h5.8l3.6 3.6v5.8l-3.6 3.6H5.1l-3.6-3.6V5.1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+<symbol id="dw-i-undocumented" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 1.7"/><path d="M8 5v6M5 8h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+<symbol id="dw-i-unverified" viewBox="0 0 16 16"><path d="M8 1.1L14.9 8 8 14.9 1.1 8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.4 6.4a1.7 1.7 0 1 1 2.4 1.5c-.5.3-.8.6-.8 1.2v.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.1" r=".85" fill="currentColor"/></symbol>
+<symbol id="dw-i-unknown" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+</svg>
+<a class="dw-skip" href="#main">Skip to findings</a>
+<header class="dw-header">
+<div class="dw-wrap">
+<div class="dw-header__top">
+<p class="dw-brand">DriftWarden report</p>
+<div class="dw-controls" data-dw-controls hidden>
+<button type="button" class="dw-btn" data-dw-theme aria-live="polite">Theme: system</button>
+</div>
+</div>
+<h1 class="dw-h1">log4brains</h1>
+<dl class="dw-meta">
+<div><dt>Commit</dt><dd><code class="dw-mono" title="17e32021a8c5130386f17e921d4efa6da7709a66">17e3202</code></dd></div>
+<div><dt>Scanned</dt><dd><time datetime="2026-12-19T00:07:07Z">2026-12-19T00:07:07Z</time></dd></div>
+<div><dt>Mode</dt><dd>offline</dd></div>
+<div><dt>Tool</dt><dd>driftwarden 0.0.1</dd></div>
+<div><dt>Exit code</dt><dd><code class="dw-mono">0</code></dd></div>
+</dl>
+</div>
+</header>
+
+<nav class="dw-summary" aria-label="Summary">
+<div class="dw-wrap">
+<p class="dw-score"><abbr title="Share of decided claims that are not holding: (drifting + violated) / (holding + drifting + violated), counting only claims of accepted decisions with a verified verdict. Unknown and Could-not-verify claims are left out of both sides.">Drift score</abbr> <strong class="dw-score__value">n/a</strong>
+<span class="dw-score__def">No claim was decided, so there is no score. <span class="dw-visually-hidden">Definition: Share of decided claims that are not holding: (drifting + violated) / (holding + drifting + violated), counting only claims of accepted decisions with a verified verdict. Unknown and Could-not-verify claims are left out of both sides.</span></span></p>
+<ul class="dw-chips">
+<li><a href="#violated"><span class="dw-badge dw-badge--violated"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-violated"></use></svg><span>Violated</span> <span class="dw-count">0</span></span></a></li>
+<li><a href="#drifting"><span class="dw-badge dw-badge--drifting"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-drifting"></use></svg><span>Drifting</span> <span class="dw-count">0</span></span></a></li>
+<li><a href="#could-not-verify"><span class="dw-badge dw-badge--unverified"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-unverified"></use></svg><span>Could not verify</span> <span class="dw-count">0</span></span></a></li>
+<li><a href="#undocumented"><span class="dw-badge dw-badge--undocumented"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-undocumented"></use></svg><span>Undocumented</span> <span class="dw-count">0</span></span></a></li>
+<li><a href="#holding"><span class="dw-badge dw-badge--holding"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-holding"></use></svg><span>Holding</span> <span class="dw-count">0</span></span></a></li>
+<li><a href="#unknown"><span class="dw-badge dw-badge--unknown"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-unknown"></use></svg><span>Unknown</span> <span class="dw-count">2</span></span></a></li>
+</ul>
+<p class="dw-scope">2 of 11 decisions judged · 2 of 2 claims judged · 13 of 13 verifier checks passed</p>
+</div>
+</nav>
+
+<main id="main" class="dw-wrap">
+<div class="dw-toolbar" data-dw-controls hidden>
+<label class="dw-search"><span class="dw-visually-hidden">Filter findings</span><input type="search" placeholder="Filter by ADR, claim, path or text" data-dw-search autocomplete="off" spellcheck="false"></label>
+<span class="dw-filter-count" data-dw-count aria-live="polite"></span>
+<button type="button" class="dw-btn" data-dw-expand>Expand all</button>
+<button type="button" class="dw-btn" data-dw-collapse>Collapse all</button>
+</div>
+
+<section id="violated" class="dw-section" aria-labelledby="violated-h">
+<h2 id="violated-h" class="dw-h2"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-violated"></use></svg> Violated <span class="dw-count">0</span></h2>
+<p class="dw-empty">No ADR constraint is violated by verified evidence.</p></section>
+
+<section id="drifting" class="dw-section" aria-labelledby="drifting-h">
+<h2 id="drifting-h" class="dw-h2"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-drifting"></use></svg> Drifting <span class="dw-count">0</span></h2>
+<p class="dw-empty">No drift detected in verified evidence.</p></section>
+
+<section id="could-not-verify" class="dw-section dw-section--unverified" aria-labelledby="cnv-h">
+<h2 id="cnv-h" class="dw-h2"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-unverified"></use></svg> Could not verify <span class="dw-count">0</span></h2>
+<p class="dw-lede">DriftWarden could not ground these items in repository evidence, so they are not reported as findings. They are not violations. Each one lists the verifier's reason.</p>
+<p class="dw-empty dw-empty--ok"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-holding"></use></svg> Nothing here: every decision, claim, verdict, evidence item and draft in this run passed its grounding checks (13 of 13 verifier checks).</p>
+</section>
+
+<section id="undocumented" class="dw-section" aria-labelledby="undoc-h">
+<h2 id="undoc-h" class="dw-h2"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-undocumented"></use></svg> Undocumented decisions <span class="dw-count">0</span></h2>
+<p class="dw-empty">No undocumented technology choice found.</p></section>
+
+<section id="holding" class="dw-section" aria-labelledby="holding-h">
+<details class="dw-fold">
+<summary><h2 id="holding-h" class="dw-h2"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-holding"></use></svg> Holding <span class="dw-count">0</span></h2></summary>
+<p class="dw-empty">No claim was verified as holding.</p></details>
+</section>
+
+<section id="unknown" class="dw-section" aria-labelledby="unknown-h">
+<details class="dw-fold">
+<summary><h2 id="unknown-h" class="dw-h2"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-unknown"></use></svg> Unknown <span class="dw-count">2</span></h2></summary>
+<p class="dw-lede">Judged claims the rules could not decide (for example free-form text). Their evidence verified, but there is no verdict to report.</p>
+<ul class="dw-rows">
+<li class="dw-row dw-filterable">
+<span class="dw-badge dw-badge--unknown"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-unknown"></use></svg><span>Unknown</span></span>
+<code class="dw-mono">ADR-20201016.c1</code>
+<code class="dw-rule">forbid [ADR numbers]</code>
+<span class="dw-row__title">Use the ADR slug as its unique ID</span>
+<a class="dw-adr-link dw-row__loc" href="../oss/log4brains/docs/adr/20201016-use-the-adr-slug-as-its-unique-id.md#L14"><code class="dw-loc" dir="ltr">docs/adr/20201016-use-the-adr-slug-as-its-unique-id.md:L14-L14@17e3202</code></a>
+<span class="dw-row__why">rules cannot decide: cannot map &#39;ADR numbers&#39; to a technology</span></li>
+<li class="dw-row dw-filterable">
+<span class="dw-badge dw-badge--unknown"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-unknown"></use></svg><span>Unknown</span></span>
+<code class="dw-mono">ADR-20201103.c1</code>
+<code class="dw-rule">require [Option 2: Lunr.js]</code>
+<span class="dw-row__title">Use Lunr for search</span>
+<a class="dw-adr-link dw-row__loc" href="../oss/log4brains/docs/adr/20201103-use-lunr-for-search.md#L24"><code class="dw-loc" dir="ltr">docs/adr/20201103-use-lunr-for-search.md:L24-L24@17e3202</code></a>
+<span class="dw-row__why">rules cannot decide: cannot map &#39;Option 2: Lunr.js&#39; to a technology</span></li>
+</ul>
+</details>
+</section>
+
+<section id="not-judged" class="dw-section" aria-labelledby="nj-h">
+<details class="dw-fold">
+<summary><h2 id="nj-h" class="dw-h2"><svg class="dw-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16"><use href="#dw-i-unknown"></use></svg> Not judged <span class="dw-count">9</span></h2></summary>
+<ul class="dw-rows">
+<li class="dw-row dw-filterable"><code class="dw-mono">ADR-20200924</code> <span class="dw-row__title">Use Markdown Architectural Decision Records</span> <span class="dw-tags">status accepted</span><span class="dw-row__why">no testable claim was extracted from the decision text</span></li>
+<li class="dw-row dw-filterable"><code class="dw-mono">ADR-20200925</code> <span class="dw-row__title">Multi-packages architecture in a monorepo with Yarn and Lerna</span> <span class="dw-tags">status accepted</span><span class="dw-row__why">no testable claim was extracted from the decision text</span></li>
+<li class="dw-row dw-filterable"><code class="dw-mono">ADR-20200925~2</code> <span class="dw-row__title">Use Prettier-ESLint Airbnb for the code style</span> <span class="dw-tags">status accepted</span><span class="dw-row__why">no testable claim was extracted from the decision text</span></li>
+<li class="dw-row dw-filterable"><code class="dw-mono">ADR-20200926</code> <span class="dw-row__title">Use the ADR number as its unique ID</span> <span class="dw-tags">status superseded</span><span class="dw-row__why">status is superseded; only accepted decisions are judged (superseded by 20201016-use-the-adr-slug-as-its-unique-id)</span></li>
+<li class="dw-row dw-filterable"><code class="dw-mono">ADR-20200927</code> <span class="dw-row__title">Avoid default exports</span> <span class="dw-tags">status accepted</span><span class="dw-row__why">no testable claim was extracted from the decision text</span></li>
+<li class="dw-row dw-filterable"><code class="dw-mono">ADR-20201026</code> <span class="dw-row__title">The core API is responsible for enhancing the ADR markdown body with MDX</span> <span class="dw-tags">status accepted</span><span class="dw-row__why">no testable claim was extracted from the decision text</span></li>
+<li class="dw-row dw-filterable"><code class="dw-mono">ADR-20210113</code> <span class="dw-row__title">Distribute Log4brains as a global NPM package</span> <span class="dw-tags">status accepted</span><span class="dw-row__why">no testable claim was extracted from the decision text</span></li>
+<li class="dw-row dw-filterable"><code class="dw-mono">ADR-20240926</code> <span class="dw-row__title">Transition to Simplified Git Flow</span> <span class="dw-tags">status superseded</span><span class="dw-row__why">status is superseded; only accepted decisions are judged (superseded by 20241217-switch-back-to-github-flow)</span></li>
+<li class="dw-row dw-filterable"><code class="dw-mono">ADR-20241217</code> <span class="dw-row__title">Switch back to GitHub Flow, but keeping the automated beta releases</span> <span class="dw-tags">status accepted</span><span class="dw-row__why">no testable claim was extracted from the decision text</span></li>
+</ul>
+</details>
+</section>
+
+
+<section id="grounding" class="dw-section" aria-labelledby="gs-h">
+<h2 id="gs-h" class="dw-h2">Grounding summary</h2>
+<p class="dw-lede">Every row is a deterministic verifier run recorded in this scan's grounding ledger. A check with no rows did not apply to this run.</p>
+<div class="dw-table-wrap">
+<table class="dw-table">
+<caption class="dw-visually-hidden">Verifier checks by grounding requirement</caption>
+<thead><tr><th scope="col">Check</th><th scope="col">What is verified</th><th scope="col" class="dw-num">Total</th><th scope="col" class="dw-num">Verified</th><th scope="col" class="dw-num">Mismatch</th><th scope="col" class="dw-num">Pass rate</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code class="dw-mono">G1</code></th><td>Claim quote is at its cited ADR lines</td><td class="dw-num">13</td><td class="dw-num">13</td><td class="dw-num">0</td><td class="dw-num">100.0%</td></tr>
+<tr><th scope="row"><code class="dw-mono">G2</code></th><td>Code evidence is at its cited lines</td><td class="dw-num">0</td><td class="dw-num">0</td><td class="dw-num">0</td><td class="dw-num">not run</td></tr>
+<tr><th scope="row"><code class="dw-mono">G3</code></th><td>Dependency re-parsed from its manifest</td><td class="dw-num">0</td><td class="dw-num">0</td><td class="dw-num">0</td><td class="dw-num">not run</td></tr>
+<tr><th scope="row"><code class="dw-mono">G4</code></th><td>First violating commit (timeline)</td><td class="dw-num">0</td><td class="dw-num">0</td><td class="dw-num">0</td><td class="dw-num">not run</td></tr>
+<tr><th scope="row"><code class="dw-mono">G5</code></th><td>Draft ADR cites only real commits and evidence</td><td class="dw-num">0</td><td class="dw-num">0</td><td class="dw-num">0</td><td class="dw-num">not run</td></tr>
+<tr><th scope="row"><code class="dw-mono">G6</code></th><td>Verdict stable across independent runs</td><td class="dw-num">0</td><td class="dw-num">0</td><td class="dw-num">0</td><td class="dw-num">not run</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">All</th><td></td><td class="dw-num">13</td><td class="dw-num">13</td><td class="dw-num">0</td><td class="dw-num">100.0%</td></tr></tfoot>
+</table>
+</div>
+</section>
+
+</main>
+
+<footer class="dw-footer">
+<div class="dw-wrap">
+<p>Every finding above was re-checked against the repository by a deterministic verifier (G1–G6). Items that failed are listed under <a href="#could-not-verify">Could not verify</a>, never as violations.</p>
+<p>Generated by driftwarden 0.0.1 · <a href="https://github.com/vshalsh/driftwarden" rel="noopener noreferrer">https://github.com/vshalsh/driftwarden</a></p>
+</div>
+</footer>
+<script>(function () {
+  "use strict";
+  // Progressive enhancement only: the page is complete without this script.
+  var KEY = "driftwarden-theme";
+  var root = document.documentElement;
+
+  function each(sel, fn) {
+    Array.prototype.forEach.call(document.querySelectorAll(sel), fn);
+  }
+
+  each("[data-dw-controls]", function (el) { el.hidden = false; });
+  each("[data-dw-copy]", function (el) { el.hidden = false; });
+
+  // ---- Theme: system -> light -> dark -> system --------------------------
+  var themeBtn = document.querySelector("[data-dw-theme]");
+  function currentTheme() {
+    var t = root.getAttribute("data-theme");
+    return t === "light" || t === "dark" ? t : "system";
+  }
+  function showTheme() {
+    if (themeBtn) themeBtn.textContent = "Theme: " + currentTheme();
+  }
+  if (themeBtn) {
+    showTheme();
+    themeBtn.addEventListener("click", function () {
+      var next = { system: "light", light: "dark", dark: "system" }[currentTheme()];
+      if (next === "system") root.removeAttribute("data-theme");
+      else root.setAttribute("data-theme", next);
+      try {
+        if (next === "system") window.localStorage.removeItem(KEY);
+        else window.localStorage.setItem(KEY, next);
+      } catch (e) {}
+      showTheme();
+    });
+  }
+
+  // ---- Filter ------------------------------------------------------------
+  var input = document.querySelector("[data-dw-search]");
+  var count = document.querySelector("[data-dw-count]");
+  var items = document.querySelectorAll(".dw-filterable");
+  var texts = null;
+  function filter() {
+    if (texts === null) {
+      texts = Array.prototype.map.call(items, function (el) {
+        return el.textContent.toLowerCase();
+      });
+    }
+    var q = input.value.trim().toLowerCase();
+    var shown = 0;
+    for (var i = 0; i < items.length; i++) {
+      var hit = !q || texts[i].indexOf(q) !== -1;
+      items[i].hidden = !hit;
+      if (hit) shown++;
+    }
+    if (q) {
+      each("details.dw-fold", function (d) {
+        if (d.querySelector(".dw-filterable:not([hidden])")) d.open = true;
+      });
+    }
+    if (count) count.textContent = q ? shown + " of " + items.length + " shown" : "";
+  }
+  if (input) input.addEventListener("input", filter);
+
+  // ---- Expand / collapse -------------------------------------------------
+  function setAll(open) {
+    each("details", function (d) { d.open = open; });
+  }
+  var ex = document.querySelector("[data-dw-expand]");
+  var co = document.querySelector("[data-dw-collapse]");
+  if (ex) ex.addEventListener("click", function () { setAll(true); });
+  if (co) co.addEventListener("click", function () { setAll(false); });
+
+  // Print: expand everything, then restore.
+  var before = [];
+  window.addEventListener("beforeprint", function () {
+    before = [];
+    each("details", function (d) { before.push(d.open); d.open = true; });
+  });
+  window.addEventListener("afterprint", function () {
+    var i = 0;
+    each("details", function (d) { if (i < before.length) d.open = before[i]; i++; });
+  });
+
+  // ---- Copy draft Markdown ----------------------------------------------
+  function fallbackCopy(el) {
+    var range = document.createRange();
+    range.selectNodeContents(el);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    return ok;
+  }
+  each("[data-dw-copy]", function (btn) {
+    btn.addEventListener("click", function () {
+      var el = document.getElementById(btn.getAttribute("data-dw-copy"));
+      if (!el) return;
+      var text = el.textContent;
+      function done(ok) {
+        btn.textContent = ok ? "Copied" : "Selected: press Ctrl+C";
+        window.setTimeout(function () { btn.textContent = "Copy Markdown"; }, 2000);
+      }
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(
+          function () { done(true); },
+          function () { done(fallbackCopy(el)); }
+        );
+      } else {
+        done(fallbackCopy(el));
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>

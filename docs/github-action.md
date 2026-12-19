@@ -169,6 +169,10 @@ driftwarden and its dependencies into a virtualenv under `$RUNNER_TEMP`.
 
 ## Limits
 
+- Files over the 2 MiB per-file parse limit (and unparseable manifests) are not read. While
+  any is listed, no claim is HOLDING (it is UNKNOWN "evidence incomplete"), the files are
+  listed in the comment and the job summary, and `gate` prints "evidence incomplete". This
+  does not fail the check on its own; see the README "Limits and conventions".
 - Linux and macOS runners (bash); Windows is not tested.
 - `base-ref` must be a SHA or a ref that exists in the clone (`origin/main`, not `main`).
 - The comment is updated, never deleted: a PR that stops producing findings keeps a

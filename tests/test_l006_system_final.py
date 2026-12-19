@@ -48,17 +48,20 @@ def timed(fn, *a):
 # ------------------------------------------------------------------------- perf (held)
 
 
+@pytest.mark.timing
 def test_perf_100kb_single_sentence_many_matches(perf_factor):
     s = "We will use A, we will use B, " * 3400  # ~100 KB, no full stop
     assert 90_000 < len(s) < 110_000
     assert timed(match_sentence, s) < 5.0 * perf_factor
 
 
+@pytest.mark.timing
 def test_perf_100kb_single_sentence_dropped_qualifiers(perf_factor):
     s = "Services must not use Redis except for tests, " * 2200  # ~100 KB
     assert timed(match_sentence, s) < 5.0 * perf_factor
 
 
+@pytest.mark.timing
 def test_perf_100kb_abbreviation_dense_block(perf_factor):
     s = "e.g. i.e. etc. " * 6700
     assert 90_000 < len(s) < 110_000
@@ -69,6 +72,7 @@ def test_perf_100kb_abbreviation_dense_block(perf_factor):
     )
 
 
+@pytest.mark.timing
 def test_perf_5000_claim_adr_end_to_end_and_all_g1_verified(make_repo, perf_factor):
     """Linear scaling (500 -> 5000 claims, same process) plus a ceiling calibrated on the
     measured per-claim G1 cost of this runner (`git show` subprocess), not a flat wall clock."""

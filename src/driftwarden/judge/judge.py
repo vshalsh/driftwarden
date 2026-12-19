@@ -47,6 +47,17 @@ Two paths:
   is a claim with ``between`` (communication scope) or an actor that names
   nothing in the repository.
 
+  Incomplete evidence (L-037, fail closed): when any file that could hold
+  evidence was not read (``EvidenceSet.skipped``: a source file over the parse
+  limit, a manifest that could not be parsed, a file that could not be read),
+  every would-be HOLDING becomes UNKNOWN "evidence incomplete", naming the
+  skipped files, with ``proposed_status`` HOLDING. A file that was not read may
+  hold the violation, so absence cannot be claimed; this applies even when the
+  skipped file looks unrelated to the claim. VIOLATED and DRIFTING found in the
+  files that were read stand (a skipped file cannot un-find them). In llm mode
+  such an UNKNOWN is final like a decided rule verdict: the model saw the same
+  files, so its proposal is only a note.
+
   Fail-closed net: ``HONOURED_FIELDS`` lists the rule fields each kind
   evaluates. Any other non-empty field ("unless", "for" on a forbid, "scope" on
   a require...) is a qualifier the rules did not evaluate; the verdict becomes
@@ -110,6 +121,7 @@ from driftwarden.judge.evidence import (
     Snapshot,
     ambiguous_generic_actor,
     collect_evidence,
+    group_key,
     load_snapshot,
 )
 from driftwarden.llm.base import LLMError, Provider
@@ -413,15 +425,80 @@ def rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
     return Verdict.model_validate(data)
 
 
+INCOMPLETE_PREFIX = "evidence incomplete"
+
+
+def incomplete_reason(es: EvidenceSet) -> str | None:
+    """Why absence cannot be claimed from ``es`` (files that were not read), or None."""
+    if not es.skipped:
+        return None
+    shown = ", ".join(es.skipped[:5])
+    more = f" (+{len(es.skipped) - 5} more)" if len(es.skipped) > 5 else ""
+    return f"{INCOMPLETE_PREFIX}: {len(es.skipped)} file(s) not read ({shown}{more})"
+
+
+def is_incomplete_holding(v: Verdict, es: EvidenceSet) -> bool:
+    """True for the UNKNOWN a would-be HOLDING became because evidence was incomplete."""
+    return (
+        bool(es.skipped)
+        and v.status == "UNKNOWN"
+        and v.grounding == "VERIFIED"
+        and v.proposed_status == "HOLDING"
+        and v.rationale.startswith(INCOMPLETE_PREFIX)
+    )
+
+
+def evidence_omitted(evidence: list[Evidence], es: EvidenceSet) -> int:
+    """How many evidence items of the groups ``evidence`` cites (same relation, kind and
+    production flag) were found but are not in it: candidates the verdict left out of
+    its list, plus items the per-group cap dropped before the verdict (L-037, S2-1:
+    reporters state the true count, never only the listed one)."""
+    if not evidence:
+        return 0
+    groups = {group_key(e.relation, e.kind, e.production) for e in evidence}
+    cited = {e.id for e in evidence}
+    left_out = sum(
+        1
+        for c in es.candidates
+        if c.id not in cited and group_key(c.relation, c.kind, c.production) in groups
+    )
+    return left_out + sum(n for g, n in es.dropped.items() if g in groups)
+
+
+def _demote_incomplete(v: Verdict, es: EvidenceSet) -> Verdict:
+    """L-037 fail-closed rule: a HOLDING with files not read is UNKNOWN (see module doc)."""
+    why = incomplete_reason(es)
+    if why is None or v.status != "HOLDING":
+        return v
+    data = v.model_dump()
+    data.update(
+        status="UNKNOWN",
+        proposed_status="HOLDING",
+        rationale=f"{why}; a file that was not read may break the claim, so it cannot be "
+        f"HOLDING. In the files read: HOLDING ({v.rationale})"[:2000],
+    )
+    return Verdict.model_validate(data)
+
+
 def _rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
     base = {"claim_id": claim.id, "commit": es.commit, "origin": "rule", "notes": list(es.notes)}
 
     def v(status: VerdictStatus, evidence: list[Evidence], rationale: str) -> Verdict:
-        if status == "HOLDING" and es.skipped:
-            # Policy for files too large to read: the verdict stays HOLDING (a generated
-            # file must not turn every claim UNKNOWN) but says it is incomplete.
-            rationale += f"; incomplete: {len(es.skipped)} file(s) not read, see notes"
-        return Verdict(status=status, evidence=evidence, rationale=rationale, **base)
+        omitted = evidence_omitted(evidence, es)
+        if omitted:
+            rationale += (
+                f"; {len(evidence)} evidence item(s) listed, {omitted} further item(s) of the "
+                f"same kind found but not listed (cap {es.cap} per group)"
+            )
+        out = Verdict(
+            status=status,
+            evidence=evidence,
+            rationale=rationale,
+            evidence_omitted=omitted,
+            **base,
+        )
+        # L-037: files that were not read make every HOLDING UNKNOWN (fail closed).
+        return _demote_incomplete(out, es)
 
     if es.undecidable:
         return v("UNKNOWN", [], f"rules cannot decide: {es.undecidable}")
@@ -784,7 +861,9 @@ class Judge:
             ]
             return Verdict.model_validate(data)
 
-        if ruled.status != "UNKNOWN":
+        if ruled.status != "UNKNOWN" or is_incomplete_holding(ruled, es):
+            # A decided rule verdict stands; so does the fail-closed UNKNOWN of a
+            # would-be HOLDING on incomplete evidence (L-037): the model saw no more files.
             note = f"model proposed {pre.status}"
             if proposed.grounding != "VERIFIED":
                 note += (
@@ -793,7 +872,8 @@ class Judge:
             note += f"; rule verdict {ruled.status} stands (deterministic evidence decides)"
             data = ruled.model_dump()
             data["notes"] = [*ruled.notes, note]
-            data["proposed_status"] = pre.status
+            if ruled.status != "UNKNOWN":  # incomplete: keep the rules' would-be HOLDING
+                data["proposed_status"] = pre.status
             return Verdict.model_validate(data)
 
         if net and proposed.grounding == "VERIFIED" and proposed.status != "UNKNOWN":
@@ -813,7 +893,8 @@ class Judge:
                 ],
             )
             return Verdict.model_validate(data)
-        return proposed
+        # L-037: the model cannot claim HOLDING over files nobody read either.
+        return _demote_incomplete(proposed, es)
 
     def _two_readings(self, claim: Claim, ruled: Verdict) -> tuple[Verdict, str | None]:
         """D-L025-5: "Services must not import X" where a services/ directory exists

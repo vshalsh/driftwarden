@@ -466,6 +466,7 @@ def _long_adr(n_lines: int, decision_at: int) -> tuple[str, list[str]]:
 
 
 @pytest.mark.parametrize("n,at", [(2100, 2000), (2500, 1200), (5000, 4000)])
+@pytest.mark.timing
 def test_very_long_adr_line_numbers_and_speed(tmp_path, n, at):
     text, lines = _long_adr(n, at)
     assert len(lines) > 2000
@@ -491,6 +492,7 @@ def test_very_long_adr_wrong_range_reports_true_location(tmp_path):
     assert r.status == "MISMATCH" and f"found at lines {s.line_start}-{s.line_end}" in r.reason
 
 
+@pytest.mark.timing
 def test_very_long_single_line_adr(tmp_path):
     body = "word " * 200_000
     text = f"# 12. Huge line\n\n## Decision\n\n{body}end.\n"
