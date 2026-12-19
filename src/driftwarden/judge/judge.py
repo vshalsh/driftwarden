@@ -486,21 +486,36 @@ def _demote_incomplete(v: Verdict, es: EvidenceSet) -> Verdict:
     return Verdict.model_validate(data)
 
 
-def _cite_citable(evidence: list[Evidence]) -> tuple[list[Evidence], list[Evidence]]:
+# Relations where each item on its own demonstrates a VIOLATED / DRIFTING verdict
+# (a forbidden technology, another technology than the only allowed one, a use
+# outside the boundary). Presence-of-required and per-term coverage are not here.
+_SELF_SUFFICIENT = frozenset({"forbidden", "alternative", "outside_boundary"})
+
+
+def _cite_citable(
+    evidence: list[Evidence], status: VerdictStatus
+) -> tuple[list[Evidence], list[Evidence]]:
     """L-039 N4: split off evidence whose path the G2 verifier can never cite (a
-    newline, tab or backslash in a file name), but only when every (relation,
-    production) group the verdict cites keeps at least one citable item, so the
-    verdict still rests on verifiable evidence of each relation it uses. One odd file
-    name then no longer turns a violation found in other files into Could not verify.
-    When a group has nothing else, the items stay cited and the gate fails closed
-    (UNKNOWN / MISMATCH), as before."""
+    newline, tab or backslash in a file name), so one odd file name does not turn a
+    violation found in other files into Could not verify.
+
+    Conservative: only for VIOLATED / DRIFTING verdicts whose every cited item is of a
+    self-sufficient relation (each item alone demonstrates the verdict), and only when
+    every (relation, production, technology) group cited keeps at least one citable
+    item, so no technology the verdict names loses its evidence. Anything else (a
+    required technology, HOLDING, UNKNOWN, mixed per-term coverage) keeps every item
+    cited and the gate fails closed (UNKNOWN / MISMATCH), as before."""
+    if status not in ("VIOLATED", "DRIFTING"):
+        return evidence, []
     odd = [e for e in evidence if path_problem(e.ref.path) is not None]
-    if not odd:
+    if not odd or any(e.relation not in _SELF_SUFFICIENT for e in evidence):
         return evidence, []
     keep = [e for e in evidence if path_problem(e.ref.path) is None]
-    groups = {(e.relation, e.production) for e in evidence}
-    kept = {(e.relation, e.production) for e in keep}
-    if groups != kept:
+
+    def key(e: Evidence) -> tuple[str, bool, str | None]:
+        return (e.relation, e.production, e.technology)
+
+    if {key(e) for e in evidence} != {key(e) for e in keep}:
         return evidence, []
     return keep, odd
 
@@ -509,7 +524,7 @@ def _rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
     base = {"claim_id": claim.id, "commit": es.commit, "origin": "rule", "notes": list(es.notes)}
 
     def v(status: VerdictStatus, evidence: list[Evidence], rationale: str) -> Verdict:
-        evidence, uncited = _cite_citable(evidence)
+        evidence, uncited = _cite_citable(evidence, status)
         notes = list(es.notes)
         if uncited:
             shown = ", ".join(escape_path(e.ref.path) for e in uncited[:5])

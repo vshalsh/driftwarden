@@ -491,23 +491,109 @@ def test_n4_unrepresentable_path_alone_still_fails_closed(tmp_path):
     assert any("control character" in r for r in v["reasons"])
 
 
-def test_n4_cite_citable_keeps_every_relation_group():
+def test_n4_cite_citable_is_conservative():
     from driftwarden.judge.judge import _cite_citable
     from driftwarden.models import Evidence
 
-    def ev(i: int, path: str, relation: str) -> Evidence:
+    def ev(i: int, path: str, relation: str, tech: str = "t") -> Evidence:
         ref = Provenance(path="x.py", line_start=1, line_end=1, commit="a" * 40, quote="q")
         ref = ref.model_construct(**{**ref.model_dump(), "path": path})
         return Evidence.model_construct(
-            id=f"e{i}", ref=ref, relation=relation, kind="import", production=True
-        )
+            id=f"e{i}", ref=ref, relation=relation, kind="import", production=True,
+            technology=tech,
+        )  # fmt: skip
 
     odd, ok = ev(1, "a\nb.py", "forbidden"), ev(2, "x.py", "forbidden")
-    assert _cite_citable([odd, ok]) == ([ok], [odd])
-    alt_odd, req_ok = ev(3, "c\td.py", "alternative"), ev(4, "y.py", "required")
-    assert _cite_citable([alt_odd, req_ok]) == ([alt_odd, req_ok], [])  # alt would vanish
-    assert _cite_citable([odd]) == ([odd], [])
-    assert _cite_citable([ok]) == ([ok], [])
+    assert _cite_citable([odd, ok], "VIOLATED") == ([ok], [odd])
+    assert _cite_citable([odd, ok], "DRIFTING") == ([ok], [odd])
+    for status in ("HOLDING", "UNKNOWN"):
+        assert _cite_citable([odd, ok], status) == ([odd, ok], [])
+    # another technology would lose its only evidence: keep everything (fail closed)
+    other = ev(3, "c\nd.py", "forbidden", tech="u")
+    assert _cite_citable([other, ok], "VIOLATED") == ([other, ok], [])
+    # required (per-term coverage) is never thinned, nor a mixed list
+    r_odd, r_ok = ev(4, "e\nf.py", "required", "s"), ev(5, "y.py", "required", "h")
+    assert _cite_citable([r_odd, r_ok], "HOLDING") == ([r_odd, r_ok], [])
+    alt_odd, req_ok = ev(6, "c\td.py", "alternative"), ev(7, "y.py", "required")
+    assert _cite_citable([alt_odd, req_ok], "DRIFTING") == ([alt_odd, req_ok], [])
+    assert _cite_citable([odd], "VIOLATED") == ([odd], [])
+    assert _cite_citable([ok], "VIOLATED") == ([ok], [])
+
+
+def test_n4_required_term_only_in_odd_file_is_never_verified_holding(tmp_path):
+    """Codex P2: require httpx AND structlog, structlog only in a newline-named file:
+    must not be VERIFIED HOLDING; the odd citation stays and the gate fails closed."""
+    if not _newline_name_supported(tmp_path):
+        pytest.skip("file system does not allow a newline in a file name")
+    from driftwarden.judge import Judge
+    from driftwarden.models import Claim
+
+    repo = make(
+        tmp_path,
+        {
+            "src/ok.py": "import httpx\n",
+            "src/sub/a\nb.py": "import structlog\n",
+        },
+    )
+    claim = Claim(
+        id="T.c1",
+        kind="require",
+        subject="subject",
+        rule={"require": ["httpx", "structlog"]},
+        source=Provenance(
+            path="docs/adr/0001-x.md", line_start=1, line_end=1, commit=WORKTREE, quote="q"
+        ),
+        decision_id="T",
+    )
+    for commit in ("HEAD", WORKTREE):
+        v = Judge(repo, commit=commit, mode="offline").judge(claim)
+        assert not (v.status == "HOLDING" and v.grounding == "VERIFIED"), (commit, v)
+        assert v.status == "UNKNOWN", (commit, v)
+
+
+def test_n4_forbid_two_technologies_each_needs_a_citable_item(tmp_path):
+    if not _newline_name_supported(tmp_path):
+        pytest.skip("file system does not allow a newline in a file name")
+    adr_text = adr("We will not use requests or pymongo.")
+    both = make(
+        tmp_path,
+        {
+            "docs/adr/0001-x.md": adr_text,
+            "src/a\nb.py": "import requests\nimport pymongo\n",
+            "src/r.py": "import requests\n",
+            "src/m.py": "import pymongo\n",
+        },
+        name="both",
+    )
+    res = scan(both, "--json-out", str(tmp_path / "both.json"))
+    data = json.loads((tmp_path / "both.json").read_text(encoding="utf-8"))
+    verdicts = [c["verdict"] for c in data["claims"] if c["verdict"]]
+    assert verdicts and all(
+        (v["status"], v["grounding"]) == ("VIOLATED", "VERIFIED") for v in verdicts
+    ), res.output
+    assert res.exit_code == 1
+    for v in verdicts:
+        assert all("\n" not in e["ref"]["path"] for e in v["evidence"])
+    # pymongo only in the odd file: whatever verdict cites pymongo must fail closed
+    one = make(
+        tmp_path,
+        {
+            "docs/adr/0001-x.md": adr_text,
+            "src/a\nb.py": "import pymongo\n",
+            "src/r.py": "import requests\n",
+        },
+        name="one",
+    )
+    scan(one, "--json-out", str(tmp_path / "one.json"))
+    data = json.loads((tmp_path / "one.json").read_text(encoding="utf-8"))
+    (c,) = data["claims"]
+    v = c["verdict"]
+    assert (v["status"], v["grounding"], v["proposed_status"]) == (
+        "UNKNOWN",
+        "MISMATCH",
+        "VIOLATED",
+    )
+    assert any("\n" in e["ref"]["path"] for e in v["evidence"])  # odd item kept: fail closed
 
 
 def test_n4_escape_path_unit():
