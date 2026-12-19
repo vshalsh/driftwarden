@@ -115,7 +115,6 @@ from driftwarden.claims.structure import Mode, resolve_mode
 from driftwarden.config import Config
 from driftwarden.grounding.ledger import Ledger
 from driftwarden.grounding.verify import (
-    escape_path,
     normalise,
     path_problem,
     verify_dependency,
@@ -132,6 +131,7 @@ from driftwarden.judge.evidence import (
 )
 from driftwarden.llm.base import LLMError, Provider
 from driftwarden.models import (
+    UNCITED_NOTE_PREFIX,
     WORKTREE,
     Claim,
     Evidence,
@@ -434,6 +434,24 @@ def rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
 INCOMPLETE_PREFIX = "evidence incomplete"
 
 
+def note_path(path: str) -> str:
+    """``path`` as stored in a verdict note: raw (L-040, F-6), except a lone surrogate
+    (an undecodable file-name byte), which UTF-8 cannot store, written as ``\\udcXX``.
+    Display layers make control characters visible."""
+    return path.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def with_scope_note(v: Verdict, claim: Claim, es: EvidenceSet) -> Verdict:
+    """A HOLDING by absence (forbid / only / boundary) with the snapshot's scope note in
+    its rationale, when there is one and it is not there yet (L-040, F-1). Status,
+    evidence and grounding are unchanged."""
+    if v.status != "HOLDING" or claim.kind not in _ABSENCE_SAFE or not es.scope_note:
+        return v
+    if es.scope_note in v.rationale:
+        return v
+    return v.model_copy(update={"rationale": f"{v.rationale}; {es.scope_note}"})
+
+
 def incomplete_reason(es: EvidenceSet) -> str | None:
     """Why absence cannot be claimed from ``es`` (files that were not read), or None."""
     if not es.skipped:
@@ -454,15 +472,19 @@ def is_incomplete_holding(v: Verdict, es: EvidenceSet) -> bool:
     )
 
 
-def evidence_omitted(evidence: list[Evidence], es: EvidenceSet) -> int:
+def evidence_omitted(
+    evidence: list[Evidence], es: EvidenceSet, uncited: list[Evidence] | None = None
+) -> int:
     """How many evidence items of the groups ``evidence`` cites (same relation, kind and
     production flag) were found but are not in it: candidates the verdict left out of
     its list, plus items the per-group cap dropped before the verdict (L-037, S2-1:
-    reporters state the true count, never only the listed one)."""
+    reporters state the true count, never only the listed one). ``uncited`` items
+    (a path that cannot be cited, L-039 N4) are not counted here: they are not left out
+    because of the cap, and a note names them (L-040, F-3)."""
     if not evidence:
         return 0
     groups = {group_key(e.relation, e.kind, e.production) for e in evidence}
-    cited = {e.id for e in evidence}
+    cited = {e.id for e in evidence} | {e.id for e in uncited or []}
     left_out = sum(
         1
         for c in es.candidates
@@ -527,19 +549,27 @@ def _rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
         evidence, uncited = _cite_citable(evidence, status)
         notes = list(es.notes)
         if uncited:
-            shown = ", ".join(escape_path(e.ref.path) for e in uncited[:5])
+            # L-040 (F-6): the raw path is stored; reporters escape it for display.
+            shown = ", ".join(note_path(e.ref.path) for e in uncited[:5])
             more = f" (+{len(uncited) - 5} more)" if len(uncited) > 5 else ""
             notes.append(
-                f"evidence incomplete: {len(uncited)} evidence item(s) not cited, their path "
+                f"{UNCITED_NOTE_PREFIX}: {len(uncited)} evidence item(s) not cited, their path "
                 f"cannot be cited (control character or backslash): {shown}{more}; the "
                 "verdict rests on the other items of the same kind"
             )
-        omitted = evidence_omitted(evidence, es)
+        omitted = evidence_omitted(evidence, es, uncited)
         if omitted:
             rationale += (
                 f"; {len(evidence)} evidence item(s) listed, {omitted} further item(s) of the "
                 f"same kind found but not listed (cap {es.cap} per group)"
             )
+        if uncited:
+            rationale += (
+                f"; {len(uncited)} further item(s) not cited because their path cannot be "
+                "cited (see the note)"
+            )
+        if status == "HOLDING" and claim.kind in _ABSENCE_SAFE and es.scope_note:
+            rationale += f"; {es.scope_note}"  # L-040 (F-1): what the absence covers
         out = Verdict(
             status=status,
             evidence=evidence,
@@ -944,7 +974,7 @@ class Judge:
             )
             return Verdict.model_validate(data)
         # L-037: the model cannot claim HOLDING over files nobody read either.
-        return _demote_incomplete(proposed, es)
+        return with_scope_note(_demote_incomplete(proposed, es), claim, es)
 
     def _two_readings(self, claim: Claim, ruled: Verdict) -> tuple[Verdict, str | None]:
         """D-L025-5: "Services must not import X" where a services/ directory exists

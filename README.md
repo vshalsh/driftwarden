@@ -50,12 +50,43 @@ scan are in [docs/configuration.md](docs/configuration.md). In short: ADRs are r
 config key; only ADRs with an accepted status are judged, so an ADR with no `Status:` line
 is listed but never judged.
 
+### What is scanned
+
+- **Imports** are read from **Python** (`.py`, `.pyi`, `.pyw`, and extensionless scripts
+  with a `python` shebang), **JavaScript/TypeScript** (`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`,
+  `.mts`, `.cts`, `.tsx`; `node`/`deno` shebangs), **Java** (`.java`) and **Go** (`.go`).
+- **Dependency manifests** are parsed for Python (`requirements*.txt`, `requirements/*.txt`,
+  `constraints.txt`, `pyproject.toml`), npm (`package.json`), Maven (`pom.xml`, `*.pom`),
+  Gradle (`build.gradle[.kts]`, `settings.gradle[.kts]`, `*.versions.toml`), Go
+  (`go.mod`) and .NET (`*.csproj` and other MSBuild project files, `Directory.Packages.props`,
+  `Directory.Build.props`, `packages.config`); container images and providers from
+  Dockerfiles, Compose files, Kubernetes manifests and Terraform (`.tf`, `.tf.json`, `.tofu`).
+- **Other files** are not import-scanned. Source in other languages (Kotlin, Scala, C#,
+  Ruby, Rust, PHP, Swift, C/C++, Vue/Svelte single-file components, notebooks `.ipynb`, R,
+  Julia, ...) is seen only through the manifests above. When an absence claim (forbid,
+  "only X", or a boundary) is HOLDING and the repository holds such files, the verdict's
+  rationale says so in every output, for example `scope: import graph covers Python,
+  JavaScript/TypeScript, Java and Go; not import-scanned: .ipynb (1 file), .rb (2 files);
+  dependency manifests were checked`. The status and the exit code are not changed by it.
+  Shell scripts, SQL and other text files are never rule evidence; in LLM mode they can
+  only be shown to the model as keyword context for claims the rules cannot decide.
+- **Technologies are matched per ecosystem.** `requests` in an ADR is the Python package;
+  `require('requests')` in JavaScript is a different (npm) package of the same name, so it
+  does not break "We will not use requests.".
+- **Symlinks are never followed.** A symlink to a file outside the repository is ignored
+  (a CI checkout would not have that file either). A symlink to a file inside the
+  repository adds nothing: the target file is scanned under its own path.
+
 ### Secrets in evidence
 
 Evidence quotes the source line it cites. Secret-like text on that line (GitHub, AWS,
 Slack, Stripe and Google keys, JWTs, PEM private keys, `user:password@` in URLs, and
 long values assigned to names such as `password` or `api_key`, including quoted
-passphrases with spaces) is replaced by a marker
+passphrases with spaces) is replaced by a marker. "Long" means a quoted value of 8 or more
+characters (`password = "abcdefgh"`), or an unquoted single token of 12 or more
+(`password=hunter2hunter2`); `password=hunter2` and `password="hunter2"` (7 characters)
+are not redacted. The full rule, including the YAML/INI end-of-line form, is in the
+table linked below. Such text
 such as `[REDACTED:github-token]` when the evidence is captured. Every output inherits
 this: the reports, the PR comment, the job summary, the terminal and the grounding
 ledger. The verifier redacts the file text the same way before it compares, so redacted
@@ -69,6 +100,17 @@ evidence still verifies. This is best effort, not a secret scanner; the full lis
 default (that directory ignores itself, so the default never dirties the repository; an
 `--out` or `--json-out` path inside the repository is not ignored). The written paths are
 printed.
+
+Report files (and `--json-out`) are written atomically through a temporary file and keep
+its mode, `0600` (readable and writable by the owner only). A CI step running as the same
+user (such as `actions/upload-artifact`) reads them as is; to share them in a directory
+other users read, `chmod` them (for example `chmod a+r .driftwarden/driftwarden.*`).
+
+If `<repo>/.driftwarden` cannot be written (for example, it exists as a regular file), the
+default output falls back to `$XDG_CACHE_HOME/driftwarden/<repo>-<hash>/` (by default
+`~/.cache/driftwarden/...`), then to `<tmp>/driftwarden-<user>/<repo>-<hash>/`, with a
+`warning: cannot write ...` line; the printed `Wrote ...` paths show where the files went.
+A CI step that uploads `.driftwarden/` would then find nothing, so pass `--out DIR` in CI.
 
 | Format | File | What it is |
 |---|---|---|
@@ -122,17 +164,31 @@ the decision's VERIFIED G1 record, or the finding is *Could not verify* (re-scan
   files over the limit are not counted as skipped source.
 - **File names the verifier cannot cite** (a newline, tab or other control character, or a
   backslash) never verify. When a verdict has other evidence of the same kind, such an
-  item is left out of its citations with an "evidence incomplete" note naming the file
-  (escaped, `src/a\x0ab.py`), so the verdict stands; when it is the only evidence, the
-  finding is *Could not verify*.
+  item is left out of its citations with an "evidence incomplete: N evidence item(s) not
+  cited, their path cannot be cited" note naming the file, so the verdict stands. The note
+  is shown under the finding in the terminal, Markdown, HTML and PR comment, and stored in
+  the JSON `verdict.notes` with the raw path (a control character is shown as a visible
+  escape such as `src/a\u000ab.py`). When such a file is the **only** evidence, the claim is
+  UNKNOWN and listed under *Could not verify* with the reason (`control character '\n'`):
+  never HOLDING, but, like every UNKNOWN, it does not change the exit code (0), so read the
+  *Could not verify* section. This is fail-closed by design: a verdict is never based on a
+  path the verifier cannot check. Rename the file to get a verdict.
+- **ADR file names the verifier cannot cite** (same rule) make that ADR's decision fail G1:
+  it is listed as not judged under *Could not verify* `decision ... [G1]` with the reason,
+  and `scan` exits 3 (G1 mismatch), not 1, even if its rules would be violated. Rename the
+  ADR file.
 - **Evidence lists are capped** at 50 items per group (relation, kind, production). Every
-  report states the true total ("300 evidence item(s) found, 5 shown here, 50 in the full
-  report (the list is capped)"); SARIF results carry `evidenceTotal` / `evidenceOmitted`.
+  report states the true total ("300 evidence item(s) found; 5 shown here; the full report
+  lists 50 (the list is capped)"); SARIF results carry `evidenceTotal` /
+  `evidenceOmitted`. Items left out because their path cannot be cited are not counted
+  as capped; the note above names them.
 - **Status:** only `accepted` decisions are judged; an ADR without a status is `unknown` and
   is listed as not judged. **YAML front matter that is not valid YAML** (for example an
   unclosed `[` or quote, or an unquoted `title: Use: Postgres`) is not guessed from: the
   status is `unknown`, the decision is not judged, and a "front matter could not be parsed"
-  note is printed as a warning.
+  note is printed as a warning. An **ADR file containing NUL bytes** is treated the same
+  way: never parsed into a claim, listed as not judged with "contains NUL bytes", and
+  printed as a warning.
 
 All user-controlled text (ADR text, commit subjects, paths) is escaped in Markdown,
 `@mentions` cannot ping anyone, and draft ADRs are shown as inert source. Every reporter
@@ -252,6 +308,16 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
   `scan` exit 2. The `.driftwarden/.gitignore` is written only when the scan creates that
   directory.
 - Secret redaction is best effort (see [Secrets in evidence](#secrets-in-evidence)).
+- Imports are read only from Python, JavaScript/TypeScript, Java and Go (see
+  [What is scanned](#what-is-scanned)). A HOLDING absence claim says in its rationale
+  which other source files were not import-scanned; it is not turned into UNKNOWN.
+- Symlinks are never followed; a symlink to a file outside the repository is ignored
+  without a note.
+- An evidence file whose name the verifier cannot cite gives UNKNOWN (exit 0) when it is
+  the only evidence, and an ADR file with such a name gives exit 3 (see *Limits and
+  conventions*).
+- Report files are mode `0600`; the default output falls back to `~/.cache/driftwarden/`
+  when `<repo>/.driftwarden` cannot be written (see [Report files](#report-files)).
 - `driftwarden verify` (re-verify a ledger on its own) is not available yet. `scan`
   verifies every record, and `report` re-gates a saved report.
 
@@ -262,7 +328,7 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
 | 0 | No VIOLATED claim and no G1 grounding mismatch |
 | 1 | At least one VERIFIED claim is VIOLATED |
 | 2 | Usage or config error (including `--mode llm` with no usable provider, an invalid root `pyproject.toml`, or a symlinked output directory) |
-| 3 | G1 grounding mismatch: an ADR decision or claim quote is not at its cited lines. Wins over 1. Only `scan` and `report --exit-code` return 3 |
+| 3 | G1 grounding mismatch: an ADR decision or claim quote is not at its cited lines, or an ADR file's name cannot be cited (a newline, tab or other control character, or a backslash). Wins over 1. Only `scan` and `report --exit-code` return 3 |
 
 `gate` (the GitHub Action's pass/fail check) is narrower: it exits 1 only for a VERIFIED
 violation (with `--fail-on verified-violation`, the default) and never fails on a G1

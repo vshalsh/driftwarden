@@ -81,7 +81,13 @@ from pydantic import ValidationError
 from driftwarden import __version__, git
 from driftwarden.claims.structure import resolve_mode, structure_scan
 from driftwarden.config import Config
-from driftwarden.discover.adr import FRONT_MATTER_BROKEN, AdrScan, scan_adrs, scan_adrs_at
+from driftwarden.discover.adr import (
+    ADR_NUL,
+    FRONT_MATTER_BROKEN,
+    AdrScan,
+    scan_adrs,
+    scan_adrs_at,
+)
 from driftwarden.grounding.ledger import Ledger
 from driftwarden.grounding.verify import verify_source_quote
 from driftwarden.index.manifests import detect as detect_manifest
@@ -187,6 +193,9 @@ def claim_touches(
 
 
 def _not_judged_reason(dec: Decision, g1: GroundingResult) -> str | None:
+    nul = [n for n in dec.notes if n.startswith(ADR_NUL)]
+    if nul:
+        return nul[0]  # L-040 (F-5): never a garbled claim from binary content
     if dec.status != "accepted":
         why = f"status is {dec.status}; only accepted decisions are judged"
         if dec.superseded_by:

@@ -105,6 +105,17 @@ extensionless file over the limit is not classified (its shebang is not read), s
 it is not listed; nor are files with a binary extension (png, so, jar, zip, ...) or
 extensionless binaries, which no interpreter loads as source.
 
+Scope (L-040, F-1): the import graph parses Python, JavaScript/TypeScript, Java and
+Go (``index.imports.IMPORT_LANGUAGES``); manifests are parsed per ecosystem
+(``index.manifests``). Source files in other programming languages (Kotlin, C#, Ruby,
+Rust, PHP, notebooks ``.ipynb``, ...; :data:`UNSCANNED_SOURCE_EXTENSIONS`) are not
+import-scanned. They are not an evidence gap (nothing about them failed), but a
+HOLDING by absence (forbid / only / boundary) quotes ``EvidenceSet.scope_note`` in its
+rationale so the reader sees what the absence covers. Status and exit code are not
+changed by it. Technologies are matched per ecosystem: the catalog's ``requests`` is
+the Python package, so ``require('requests')`` in JavaScript (an npm package of the
+same name) is not it.
+
 Known limits: Python imports are matched by module name, so a distribution
 whose import name differs from every catalog/literal pattern is found only
 through its manifest entry. Dynamic imports with computed names, and
@@ -171,6 +182,21 @@ TEXT_LANGUAGES = frozenset(
 
 INFRA_ECOSYSTEMS = frozenset({"docker", "terraform", "terraform-provider", "terraform-module"})
 
+# L-040 (F-1): what an absence verdict could not have seen. The import graph
+# (``index.imports``) parses these languages only; source files in other
+# programming languages are listed by name but their imports are never read, so a
+# HOLDING by absence says so in its rationale (status and exit code unchanged).
+IMPORT_SCANNED_LABEL = "Python, JavaScript/TypeScript, Java and Go"
+UNSCANNED_SOURCE_EXTENSIONS = frozenset(
+    {
+        ".kt", ".kts", ".scala", ".groovy", ".cs", ".fs", ".fsx", ".vb", ".rb", ".rs",
+        ".php", ".swift", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".m", ".mm",
+        ".vue", ".svelte", ".ipynb", ".r", ".jl", ".lua", ".dart", ".ex", ".exs", ".erl",
+        ".clj", ".cljs", ".pl", ".pm", ".hs", ".zig", ".nim", ".elm", ".cr",
+    }
+)  # fmt: skip
+SCOPE_NOTE_SHOWN = 6
+
 DEFAULT_MAX_PER_RELATION = 50
 DEFAULT_MAX_KEYWORDS = 10
 
@@ -193,6 +219,7 @@ class Snapshot:
     over ``MAX_PARSE_BYTES``, unparsed manifests, unreadable files). Any of them makes a
     would-be HOLDING UNKNOWN (L-037)."""
     _lines: dict[str, list[str]] = field(default_factory=dict, repr=False)
+    _scope: list[str | None] = field(default_factory=list, repr=False)  # scope_note cache
 
     def lines(self, path: str) -> list[str] | None:
         if path not in self._lines:
@@ -223,6 +250,49 @@ class Snapshot:
     def dependency_refs(self) -> Iterator[DependencyRef]:
         for m in self.manifests:
             yield from m.refs
+
+
+def unscanned_sources(snap: Snapshot) -> dict[str, int]:
+    """``extension -> file count`` for the snapshot's source files whose language the
+    import graph does not parse (:data:`UNSCANNED_SOURCE_EXTENSIONS`). Vendored files,
+    symlinks and dependency manifests (``build.gradle.kts``, ``*.csproj``) are not
+    counted: vendored code is never evidence and manifests are parsed."""
+    counts: dict[str, int] = {}
+    for f in snap.files:
+        if f.is_symlink or is_vendored(f.path) or detect(f.path) is not None:
+            continue
+        name = f.path.rsplit("/", 1)[-1]
+        dot = name.rfind(".")
+        if dot <= 0:
+            continue
+        ext = name[dot:].lower()
+        if ext in UNSCANNED_SOURCE_EXTENSIONS:
+            counts[ext] = counts.get(ext, 0) + 1
+    return counts
+
+
+def scope_note(snap: Snapshot) -> str | None:
+    """The scope note an absence verdict carries when the snapshot holds source files
+    the import graph does not read (L-040, F-1), or None. Computed once per snapshot."""
+    if not snap._scope:
+        snap._scope.append(_scope_note(snap))
+    return snap._scope[0]
+
+
+def _scope_note(snap: Snapshot) -> str | None:
+    counts = unscanned_sources(snap)
+    if not counts:
+        return None
+    order = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    shown = ", ".join(
+        f"{ext} ({n} file{'' if n == 1 else 's'})" for ext, n in order[:SCOPE_NOTE_SHOWN]
+    )
+    if len(order) > SCOPE_NOTE_SHOWN:
+        shown += f" (+{len(order) - SCOPE_NOTE_SHOWN} more file type(s))"
+    return (
+        f"scope: import graph covers {IMPORT_SCANNED_LABEL}; not import-scanned: {shown}; "
+        "dependency manifests were checked"
+    )
 
 
 def _safe(path: str) -> bool:
@@ -740,6 +810,11 @@ class EvidenceSet(BaseModel):
     )
     category: str | None = None
     searched: str = Field(default="", description="What was searched, for absence verdicts.")
+    scope_note: str | None = Field(
+        default=None,
+        description="Source files whose imports were not read (language not import-scanned); "
+        "an absence verdict's rationale quotes it (L-040).",
+    )
     skipped: list[str] = Field(
         default_factory=list,
         description="Files that could hold evidence but were not read (L-037: no HOLDING).",
@@ -1585,6 +1660,7 @@ def collect_evidence(
         f"{n_manifests} manifest(s), {len(snap.imports)} import edge(s) in "
         f"{len(snap.files)} file(s) at {snap.commit[:12]}"
     )
+    es.scope_note = scope_note(snap)
     vendored = c.vendored_note()
     if vendored:
         es.searched += f"; {len(c.vendored)} vendored occurrence(s) not counted, see notes"

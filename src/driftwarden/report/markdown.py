@@ -43,6 +43,7 @@ from driftwarden.report.view import (
     Unverified,
     build_view,
     canonical_path,
+    disclosure_notes,
     full_sha,
     short_sha,
     view_stats,
@@ -327,12 +328,11 @@ def omitted_lines(shown: int, more: int, omitted: int, indent: str = "") -> list
     total = shown + more + omitted
     if not omitted:
         return [f"{indent}- … and {more} more evidence item(s)"]
-    # One plain sentence (L-039 N8): the true total, what is shown here and, when this
-    # is a shortened view (PR comment), how many the full report lists.
-    full = f", {shown + more} in the full report" if more else ""
+    # One plain sentence (L-039 N8, L-040 F-7): the true total, what is shown here and,
+    # when this is a shortened view (PR comment), how many the full report lists.
+    full = f"; the full report lists {shown + more}" if more else ""
     return [
-        f"{indent}- … and {more + omitted} more: {total} evidence item(s) found, {shown} "
-        f"shown here{full} (the list is capped)"
+        f"{indent}- {total} evidence item(s) found; {shown} shown here{full} (the list is capped)"
     ]
 
 
@@ -372,6 +372,9 @@ def _finding(f: Finding, ctx: _Ctx) -> list[str]:
     if f.evidence:
         out.append("  - Evidence:")
         out.extend(_evidence_lines(f.evidence, ctx, "    ", v.evidence_omitted))
+    # L-040 (F-3): evidence found but not cited (its path cannot be cited) is named
+    # here, not only in the JSON. ``visible`` first: a raw path may hold a newline.
+    out.extend(f"  - Note: {esc(visible(n), limit=t)}" for n in disclosure_notes(v.notes))
     return out
 
 

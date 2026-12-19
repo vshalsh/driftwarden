@@ -40,7 +40,7 @@ from driftwarden.report.markdown import (
     render_pr_comment,
 )
 from driftwarden.report.model import REPORT_SCHEMA_VERSION, Report, rule_text
-from driftwarden.report.view import build_view, regate, view_stats
+from driftwarden.report.view import build_view, disclosure_notes, regate, view_stats
 
 app = typer.Typer(
     name="driftwarden",
@@ -370,6 +370,8 @@ def _print_report(report: Report) -> None:
                     f"  {safe(_detail(ev))}",
                     highlight=False,
                 )
+            for note in disclosure_notes(v.notes):  # L-040 (F-3)
+                console.print(f"    note  {safe(note)}", highlight=False)
     _print_timeline(report)
     skipped = [c for c in report.claims if not c.judged]
     for cr in skipped:
