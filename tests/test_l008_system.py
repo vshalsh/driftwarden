@@ -351,6 +351,7 @@ def test_invalid_n_is_rejected(repo, bad):
 @pytest.mark.xfail(
     strict=True, raises=ValueError, reason="superseded by the L008-S4 decision: runs must be 2..25"
 )
+@pytest.mark.timing
 def test_large_n_stays_linear_and_correct(repo):
     t = time.perf_counter()
     v, model, _ = run_one(repo, per_run("HOLDING"), runs=150)
@@ -834,6 +835,7 @@ def test_threads_with_one_runner_each_share_a_ledger_without_corruption(repo, tm
         assert v.status == ("HOLDING" if stable else "UNKNOWN")
 
 
+@pytest.mark.timing
 def test_run_all_500_claims_offline_performance(repo):
     base = list(claims_of(repo).values())
     claims = [c.model_copy(update={"id": f"P{i}.{c.id}"}) for i in range(72) for c in base][:500]
@@ -846,6 +848,7 @@ def test_run_all_500_claims_offline_performance(repo):
     print(f"\nperf: 500 offline claims {dt:.1f}s ({dt / 500 * 1000:.0f} ms/claim)")
 
 
+@pytest.mark.timing
 def test_run_all_500_voted_claims_with_fake_llm_performance(repo, tmp_path):
     claims = [free(f"Q.c{i}") for i in range(500)]
     led = Ledger(tmp_path / "lg", run_id="perf")

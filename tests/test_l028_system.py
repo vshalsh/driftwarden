@@ -1243,6 +1243,7 @@ def test_not_a_git_repo_raises_a_git_error(tmp_path):
 # --------------------------------------------------------------------------- performance
 
 
+@pytest.mark.timing
 def test_performance_2000_files_10_adrs_offline(tmp_path):
     files: dict[str, str] = {}
     sents = [s[0] for s in SENTENCES]

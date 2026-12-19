@@ -100,6 +100,7 @@ def test_r3_imports_inside_template_interpolations_are_kept():
     ],
     ids=["spaces", "comment", "clause-spaces", "clause-names", "export", "require"],
 )
+@pytest.mark.timing
 def test_r4_js_patterns_are_linear(src):
     t0 = time.perf_counter()
     extract_js(src)
@@ -111,6 +112,7 @@ def test_r4_dynamic_import_after_whitespace_still_found():
     assert [r.module for r in extract_js(src)] == ["./util", "./y"]
 
 
+@pytest.mark.timing
 def test_r4_other_language_patterns_are_linear():
     cases = [
         (extract_python, "from " + "." * 100_000 + "\n" + "print 'py2'\n"),

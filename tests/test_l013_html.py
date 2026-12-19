@@ -718,6 +718,7 @@ def test_deterministic_output():
     assert a == render_html(Report.model_validate_json(r.model_dump_json()))
 
 
+@pytest.mark.timing
 def test_huge_report_size_and_speed():
     r = huge_report(1000)
     t0 = time.perf_counter()

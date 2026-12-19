@@ -784,6 +784,7 @@ def test_g4_found_forged_extension_hides_a_later_transition(tmp_path):
     assert any("most recent held -> violated transition is" in r for r in reasons), reasons
 
 
+@pytest.mark.timing
 def test_g4_truncated_300_commit_timing(tmp_path, perf_factor):
     h, shas = forbid_history(tmp_path, 305, set(range(305)), name="trunc300")
     claim = the_claim(h.path, "forbid")
@@ -819,6 +820,7 @@ def test_zz_g4_over_every_found_entry():
 # ------------------------------------------------------------------ performance
 
 
+@pytest.mark.timing
 def test_perf_300_commits_one_claim_under_20s(tmp_path, perf_factor):
     h, shas = forbid_history(tmp_path, 300, set(range(211, 300)), name="perf")
     claim = the_claim(h.path, "forbid")

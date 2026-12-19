@@ -583,6 +583,7 @@ def test_empty_and_whitespace_only_files(tmp_path, gm):
     assert ix.files.get("e.py").language == "python"
 
 
+@pytest.mark.timing
 def test_huge_single_line_file_is_fast(tmp_path, gm):
     line = "x=1;" * 2_000_000  # 8 MB single line (above parse cap)
     mid = (
@@ -614,6 +615,7 @@ def test_huge_single_line_file_is_fast(tmp_path, gm):
     assert not g.edges_from("huge.py")  # over MAX_PARSE_BYTES: listed, not parsed
 
 
+@pytest.mark.timing
 def test_pathological_regex_input_is_linear(tmp_path):
     root = mk(
         tmp_path,
@@ -634,6 +636,7 @@ def test_pathological_regex_input_is_linear(tmp_path):
 # --------------------------------------------------------------------------- listing / git states
 
 
+@pytest.mark.timing
 def test_symlink_loops_and_dangling_links(tmp_path):
     root = mk(tmp_path, {"a.py": "import b\n", "b.py": "", "d/x.py": ""}, use_git=False)
     os.symlink(".", root / "loop")
@@ -914,6 +917,7 @@ def test_unreadable_file_is_reported_not_fatal(tmp_path):
         os.chmod(root / "b.py", 0o644)
 
 
+@pytest.mark.timing
 def test_fifo_in_tree_does_not_hang(tmp_path):
     root = mk(tmp_path, {"a.py": ""}, use_git=False)
     os.mkfifo(root / "pipe.py")
@@ -1015,6 +1019,7 @@ def test_edges_are_sorted(tmp_path, gm):
     assert ed == sorted(ed, key=lambda e: (e.source, e.line, e.module, e.target or ""))
 
 
+@pytest.mark.timing
 def test_scale_5k_files_under_budget_with_correct_edges(tmp_path):
     root = tmp_path / "big"
     root.mkdir()
@@ -1035,6 +1040,7 @@ def test_scale_5k_files_under_budget_with_correct_edges(tmp_path):
     assert len([e for e in ix.imports if e.category == "local"]) == n
 
 
+@pytest.mark.timing
 def test_scale_5k_files_walk_mode_under_budget(tmp_path):
     root = tmp_path / "bigw"
     root.mkdir()
