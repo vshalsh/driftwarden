@@ -16,6 +16,10 @@ from driftwarden.redact import redact_identity, redact_secrets
 WORKTREE = "WORKTREE"
 """Sentinel commit: the text was read from the working tree, not from a commit."""
 
+UNCITED_NOTE_PREFIX = "evidence incomplete"
+"""Start of the verdict note naming evidence that was found but not cited because its
+path cannot be cited (L-039 N4); every reporter shows it next to the evidence (L-040)."""
+
 Status = Literal["proposed", "accepted", "rejected", "deprecated", "superseded", "unknown"]
 AdrFormat = Literal["nygard", "madr", "freeform"]
 GroundingStatus = Literal["VERIFIED", "MISMATCH"]

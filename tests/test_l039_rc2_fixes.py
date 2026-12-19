@@ -460,8 +460,8 @@ def test_n4_unrepresentable_path_does_not_poison_other_evidence(tmp_path):
     assert (v["status"], v["grounding"]) == ("VIOLATED", "VERIFIED")
     assert [e["ref"]["path"] for e in v["evidence"]] == ["src/x.py"]
     (note,) = [n for n in v["notes"] if "not cited" in n]
-    assert "evidence incomplete" in note and "src/sub/a\\x0ab.py" in note
-    assert "\n" not in note
+    # L-040 (F-6): the raw path is stored in the note; reporters escape it for display.
+    assert "evidence incomplete" in note and "src/sub/a\nb.py" in note
     assert data["could_not_verify"] == []
 
 
@@ -608,12 +608,12 @@ def test_n4_escape_path_unit():
 
 
 def test_n8_capped_evidence_is_one_plain_sentence():
+    # L-040 (F-7): one consistent sentence.
     assert omitted_lines(5, 45, 250) == [
-        "- … and 295 more: 300 evidence item(s) found, 5 shown here, 50 in the full report "
-        "(the list is capped)"
+        "- 300 evidence item(s) found; 5 shown here; the full report lists 50 (the list is capped)"
     ]
     assert omitted_lines(50, 0, 250) == [
-        "- … and 250 more: 300 evidence item(s) found, 50 shown here (the list is capped)"
+        "- 300 evidence item(s) found; 50 shown here (the list is capped)"
     ]
     assert omitted_lines(5, 3, 0) == ["- … and 3 more evidence item(s)"]
     assert omitted_lines(5, 0, 0) == []
