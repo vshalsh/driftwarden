@@ -489,3 +489,111 @@ def test_redaction_never_raises(monkeypatch):
     assert GH not in out and "import requests" not in out
     assert out.count("\n") == text.count("\n")
     assert out.split("\n")[0] == "[REDACTED:unredactable]"
+
+
+# --------------------------------------------------------------------------- Codex round 2
+
+_FIXTURE_SECRETS = [
+    GH,
+    GH_PAT,
+    AWS_ID,
+    AWS_SECRET,
+    SLACK,
+    STRIPE,
+    GOOGLE,
+    JWT,
+    "FakeSecretValue0123456789",
+    "FakePass99xyz",
+]
+
+
+def _combos():
+    """Secrets in every container: URL user and password, quoted and bare
+    assignments, PEM bodies, and side by side. (In a URL a raw '/' ends the
+    authority, so secrets holding one only go where a URL allows them.)"""
+    url_safe = [x for x in _FIXTURE_SECRETS if "/" not in x]
+    for a in _FIXTURE_SECRETS:
+        if a in url_safe:
+            yield f"https://{a}:FakeSecretValue0123456789@example.invalid/foo", [a]
+            yield f"https://bob:{a}@example.invalid/foo", [a]
+            yield f"https://{a}:{a}@example.invalid/x", [a]
+        yield f'password = "{a}"', [a]
+        yield f"API_TOKEN={a}", [a]
+        yield f'secret: "{a}:FakePass99xyz"', [a, "FakePass99xyz"]
+        yield f"{PEM_BEGIN}\\n{a}\\n{PEM_END}", [a]
+        yield f"{PEM_BEGIN}\n{a}\n{PEM_END}", [a]
+        for b in url_safe:
+            if a in url_safe:
+                yield f"git::https://{a}:{b}@example.invalid/m", [a, b]
+            yield f'token = "{a}"; url = "https://u:{b}@h.invalid/"', [a, b]
+
+
+def test_property_no_fixture_secret_survives_any_container():
+    n = 0
+    for text, secrets in _combos():
+        once = redact_secrets(text)
+        for s in secrets:
+            assert s not in once, (text, once)
+        assert redact_secrets(once) == once, (text, once)
+        n += 1
+    assert n > 200
+
+
+def test_url_credentials_made_of_token_shapes_are_fully_redacted():
+    text = f"https://{AWS_ID}:FakeSecretValue0123456789@example.invalid/foo"
+    out = redact_secrets(text)
+    assert out == "https://[REDACTED:url-credentials]@example.invalid/foo"
+
+
+def test_timeline_subject_with_secrets_stays_verified_and_redacted(tmp_path):
+    """P2: the commit subject is redacted where it is stored (sanitise_subject) and
+    in the G4 (d) row; report/regate re-derives the row with the same helper."""
+    repo = tmp_path / "r"
+    (repo / "docs" / "adr").mkdir(parents=True)
+    (repo / "src").mkdir()
+    (repo / "docs" / "adr" / "0001-no-requests.md").write_text(
+        "# 1. No requests\n\nStatus: Accepted\n\n## Decision\n\nWe will not use requests.\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "app.py").write_text("import os\n", encoding="utf-8")
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "commit.gpgsign", "false")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "init")
+    (repo / "src" / "app.py").write_text("import os\nimport requests\n", encoding="utf-8")
+    git(repo, "commit", "-q", "-am", f"add client {GH} key {AWS_ID}")
+    out = tmp_path / "out"
+    res = runner.invoke(
+        app, ["scan", str(repo), "--mode", "offline", "--format", "json,md,html,sarif",
+              "--out", str(out)],
+    )  # fmt: skip
+    assert res.exit_code == 1, res.output
+    assert GH not in res.output and AWS_ID not in res.output
+    assert "[REDACTED:github-token]" in res.output  # the marker is shown
+    report = json.loads((out / "driftwarden.json").read_text(encoding="utf-8"))
+    (entry,) = report["timeline"]
+    assert entry["status"] == "FOUND"
+    assert "[REDACTED:github-token]" in entry["subject"]
+    assert not report.get("could_not_verify")
+    g4 = [
+        json.loads(x)
+        for p in out.rglob("*.jsonl")
+        for x in p.read_text(encoding="utf-8").splitlines()
+        if '"G4"' in x
+    ]
+    assert g4 and all(r["status"] == "VERIFIED" for r in g4)
+    # report re-gates the saved file: the timeline must not be demoted.
+    o2 = tmp_path / "o2"
+    res2 = runner.invoke(
+        app, ["report", str(out / "driftwarden.json"), "--format", "json,md", "--out", str(o2)]
+    )
+    assert res2.exit_code == 0, res2.output
+    regated = json.loads((o2 / "driftwarden.json").read_text(encoding="utf-8"))
+    assert regated["timeline"][0]["status"] == "FOUND"
+    assert not regated.get("could_not_verify")
+    md = (o2 / "driftwarden.md").read_text(encoding="utf-8")
+    assert "\\[REDACTED:github-token\\]" in md  # Markdown escapes the brackets
+    for p in [*out.rglob("*"), *o2.rglob("*")]:
+        if p.is_file():
+            text = p.read_text(encoding="utf-8", errors="replace")
+            assert GH not in text and AWS_ID not in text, p

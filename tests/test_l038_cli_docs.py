@@ -3,6 +3,7 @@ S3-3, S3-4, S3-10, S3-11)."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -12,7 +13,34 @@ from driftwarden import __version__
 from driftwarden.cli import app
 from driftwarden.config import Config
 
-runner = CliRunner()
+# CI may force colour (FORCE_COLOR / GITHUB_ACTIONS): ask for plain output and strip
+# any ANSI that still comes through, so assertions see the text a user reads.
+PLAIN_ENV = {"NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "120", "FORCE_COLOR": ""}
+runner = CliRunner(env=PLAIN_ENV)
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def plain(text: str) -> str:
+    return _ANSI.sub("", text)
+
+
+def _command_names(helptext: str) -> list[str]:
+    """Names in the "Commands" panel of rich-click/typer help (one row each)."""
+    names: list[str] = []
+    in_commands = False
+    for line in plain(helptext).splitlines():
+        if "Commands" in line and line.lstrip().startswith(("╭", "+", "-")):
+            in_commands = True
+            continue
+        if in_commands:
+            if line.lstrip().startswith(("╰", "+")):
+                break
+            m = re.match(r"^\s*[│|]?\s+([a-z][a-z-]*)\s", line)
+            if m:
+                names.append(m.group(1))
+    return names
+
+
 ROOT = Path(__file__).resolve().parent.parent
 ADR = "# 1. No requests\n\nStatus: Accepted\n\n## Decision\n\nWe will not use requests.\n"
 
@@ -33,14 +61,17 @@ def test_version_flag_matches_version_command():
     flag = runner.invoke(app, ["--version"])
     cmd = runner.invoke(app, ["version"])
     assert flag.exit_code == 0 and cmd.exit_code == 0
-    assert flag.output == cmd.output == f"driftwarden {__version__}\n"
+    assert plain(flag.output) == plain(cmd.output) == f"driftwarden {__version__}\n"
 
 
 def test_verify_stub_is_hidden_from_help_and_says_not_available():
     helptext = runner.invoke(app, ["--help"]).output
-    assert "verify" not in helptext and "--version" in helptext
+    names = _command_names(helptext)
+    assert {"scan", "report", "gate", "version"} <= set(names), names
+    assert "verify" not in names
+    assert "--version" in plain(helptext)
     res = runner.invoke(app, ["verify"])
-    assert res.exit_code == 2 and "not yet available" in res.output
+    assert res.exit_code == 2 and "not yet available" in plain(res.output)
 
 
 def test_scan_a_file_path_is_an_error(tmp_path):
@@ -91,7 +122,10 @@ def test_config_error_lines_still_cannot_drive_the_terminal(tmp_path):
     bad.write_text('"\\u001b]8;;x\\u0007" = 1\n', encoding="utf-8")
     res = runner.invoke(app, ["scan", str(repo), "--config", str(bad)])
     assert res.exit_code == 2
-    assert "\x1b" not in res.output and "\x07" not in res.output
+    # Our own styling may add SGR colour codes when colour is forced; the injected
+    # OSC 8 hyperlink sequence and BEL from the config file must never get through.
+    assert "\x1b]" not in res.output and "\x07" not in res.output
+    assert "\x1b" not in plain(res.output)
 
 
 # --------------------------------------------------------------------------- docs

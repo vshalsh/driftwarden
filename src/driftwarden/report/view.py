@@ -34,7 +34,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from driftwarden.grounding.verify import date_subject_text
+from driftwarden.grounding.verify import g4_date_subject_row
 from driftwarden.models import (
     WORKTREE,
     Claim,
@@ -301,7 +301,7 @@ def timeline_problem(entry: TimelineEntry, finding: Finding | None, commit: str)
         if not any(c.reason == want_a for c in entry.checks):
             return f"{cid}: first violating commit or parent does not match its G4 record"
         # D2: the G4 (d) row names C's canonical author date and sanitised subject.
-        want_d = f"(d) {c_sha[:12]}: " + date_subject_text(entry.author_date, entry.subject)
+        want_d = g4_date_subject_row(c_sha, entry.author_date, entry.subject)
         if not any(c.reason == want_d for c in entry.checks):
             return f"{cid}: author date or subject does not match its G4 record"
         at = c_sha

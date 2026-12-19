@@ -102,8 +102,8 @@ _AWS_SECRET = re.compile(
 # scheme://user:password@ -> scheme://[REDACTED:url-credentials]@
 _URL_CREDS = re.compile(
     r"(?<![A-Za-z0-9+.\-])([A-Za-z][A-Za-z0-9+.\-]{0,20}://)"
-    r"[^\s/@:\"'<>]{1,256}:[^\s/@:\"'<>]{1,256}@"
-)
+    r"[^\s/@:\"'<>]{0,256}:[^\s/:\"'<>]{1,256}@"
+)  # the password may itself hold '@' (greedy: up to the last '@' before the host)
 
 # name = "value" / name: 'value' / name => "value" / NAME=value, when the name
 # says it is a secret. The name is a whole identifier (no match mid-identifier),
@@ -138,6 +138,7 @@ _ASSIGN_BARE = re.compile(
 _PEM_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
 _PEM_END = re.compile(r"-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
 _PEM = marker("private-key")
+_ONE_MARKER = re.compile(r"\[REDACTED:[a-z\-]{1,40}\]")
 
 
 # A line that is nothing but a long base64 run (optionally indented, quoted or
@@ -212,8 +213,8 @@ def _leading_ws(line: str) -> str:
 
 def _assign_quoted(m: re.Match[str]) -> str:
     name, q, value = m.group(1), m.group(2), m.group(3)
-    if value.startswith(MARKER_PREFIX) or not _secret_name(name):
-        return m.group(0)
+    if _ONE_MARKER.fullmatch(value) or not _secret_name(name):
+        return m.group(0)  # a value that is exactly one marker is already redacted
     return f"{name}{q}{marker('secret')}{q}"
 
 
@@ -237,14 +238,35 @@ def redact_secrets(text: str) -> str:
         return "\n".join(marker("unredactable") if ln.strip() else ln for ln in text.split("\n"))
 
 
-def _redact(text: str) -> str:
+# Pass order matters: a marker holds ':' and brackets, which the URL and
+# assignment matchers do not accept inside a user, password or bare value. So
+# patterns that *contain* other secrets (PEM blocks, URL credentials, the AWS
+# secret value) run before the token shapes that could sit inside them; the
+# assignment matchers run last and treat any value that is not exactly one marker
+# as still secret. The whole sequence is then repeated until nothing changes
+# (bounded), which makes redaction idempotent even where one pass shortens a
+# value enough for another pattern to apply.
+_MAX_ROUNDS = 4
+
+
+def _redact_once(text: str) -> str:
     out = _redact_pem(text)
+    out = _URL_CREDS.sub(lambda m: m.group(1) + marker("url-credentials") + "@", out)
+    out = _AWS_SECRET.sub(lambda m: m.group(1) + marker("aws-secret-key"), out)
     for kind, rx in _SHAPES:
         out = rx.sub(marker(kind), out)
-    out = _AWS_SECRET.sub(lambda m: m.group(1) + marker("aws-secret-key"), out)
-    out = _URL_CREDS.sub(lambda m: m.group(1) + marker("url-credentials") + "@", out)
     out = _ASSIGN_QUOTED.sub(_assign_quoted, out)
     out = _ASSIGN_BARE.sub(_assign_bare, out)
+    return out
+
+
+def _redact(text: str) -> str:
+    out = text
+    for _ in range(_MAX_ROUNDS):
+        new = _redact_once(out)
+        if new == out:
+            return out
+        out = new
     return out
 
 

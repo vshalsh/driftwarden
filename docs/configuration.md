@@ -119,5 +119,6 @@ at the cited line, not which token.
 
 This is **best effort**. It is not a secret scanner, and text that does not match one
 of these shapes is shown as written. The full ADR text (for example the decision text in
-the JSON report) and commit messages are not redacted.
+the JSON report) is not redacted. Commit subjects shown in the drift timeline and in
+drafted ADRs are redacted, and the G4 verifier compares the redacted form.
 Keep secrets out of source control, and rotate any secret that was committed.

@@ -585,6 +585,14 @@ def date_subject_text(author_date: str | None, subject: str | None) -> str:
     return f"subject and date match: author_date {date}, subject {subj}"
 
 
+def g4_date_subject_row(commit: str, author_date: str | None, subject: str | None) -> str:
+    """The full VERIFIED G4 (d) row for ``commit``, in the form the ledger stores it
+    (``GroundingResult.reason`` is redacted, L-038). The verifier writes it and
+    ``report.view.timeline_problem`` re-derives it with this one helper, so a commit
+    subject that matches a redaction pattern compares equal on both sides."""
+    return redact_secrets(f"(d) {commit[:12]}: " + date_subject_text(author_date, subject))
+
+
 def verify_first_violation(
     repo: str | Path, entry, claim, config=None, *, head: str | None = None
 ) -> list[GroundingResult]:
@@ -798,8 +806,9 @@ def _verify_first_violation(
                         )
                     res(
                         not probs,
-                        f"(d) {c[:12]}: "
-                        + ("; ".join(probs) or date_subject_text(logs[0].date, want_s)),
+                        f"(d) {c[:12]}: " + "; ".join(probs)
+                        if probs
+                        else g4_date_subject_row(c, logs[0].date, want_s),
                     )
 
     # ---- notes (fixed part; NOT_VIOLATED needs the head verdict, checked below) ---
