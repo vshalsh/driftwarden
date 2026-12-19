@@ -23,6 +23,7 @@ from driftwarden.discover.adr import scan_adrs
 from driftwarden.grounding.ledger import Ledger
 from driftwarden.llm import get_provider
 from driftwarden.models import WORKTREE
+from driftwarden.outdir import make_self_ignored, symlink_problem
 from driftwarden.pipeline import run_scan
 from driftwarden.report import (
     EXTENSIONS,
@@ -169,16 +170,15 @@ def _default_out(root: Path) -> Path:
     only a warning. Raises LedgerLocationError when nothing is writable.
     """
     base = root / DEFAULT_OUT_DIR
+    created = not os.path.lexists(base)
     if _writable(base):
-        ignore = base / ".gitignore"
-        if not ignore.exists():
-            try:
-                ignore.write_text("# Written by driftwarden scan; run output, not source.\n*\n")
-            except OSError as exc:
-                err.print(
-                    f"[yellow]warning:[/yellow] could not write {safe(str(ignore))}: "
-                    f"{safe(exc.strerror or str(exc))}; the ledger may show in git status"
-                )
+        # L-039 N3: the .gitignore goes only into a directory this run created.
+        exc = make_self_ignored(base, created=created)
+        if exc is not None:
+            err.print(
+                f"[yellow]warning:[/yellow] could not write {safe(str(base / '.gitignore'))}: "
+                f"{safe(exc.strerror or str(exc))}; the ledger may show in git status"
+            )
         return base
     for alt in _fallback_dirs(root):
         if _writable(alt):
@@ -189,6 +189,22 @@ def _default_out(root: Path) -> Path:
             )
             return alt
     raise LedgerLocationError(str(base))
+
+
+def _refuse_symlinked_output(root: Path | None, target: Path) -> None:
+    """Exit 2 when ``target`` is reached through a symlink in (or into) the
+    repository (L-039 N3): a committed ``.driftwarden -> src`` link must not make
+    a scan write report files and a ``.gitignore`` into tracked source."""
+    if root is None:
+        return
+    problem = symlink_problem(root, target)
+    if problem is not None:
+        err.print(
+            f"[red]error:[/red] refusing to write run output to {safe(str(target))}: "
+            f"{safe(problem)}. Remove the link or pass --out DIR (a real directory).",
+            highlight=False,
+        )
+        raise typer.Exit(2)
 
 
 @app.command()
@@ -564,6 +580,7 @@ def scan(
     for rel, note in result.skipped:
         console.print(f"[yellow]skipped[/yellow] {safe(rel)}: {safe(note)}", highlight=False)
 
+    _refuse_symlinked_output(root, out if out is not None else root / DEFAULT_OUT_DIR)
     if out is not None:
         if not _writable(out):
             err.print(f"[red]error:[/red] cannot write ledger to {safe(str(out))}; use --out DIR")
@@ -641,6 +658,13 @@ def scan(
     if fmts:
         _write_reports(report, fmts, ledger_base, repo_root=root)
     raise typer.Exit(report.summary.exit_code)
+
+
+def _git_root(path: Path) -> Path | None:
+    try:
+        return git.repo_root(path)
+    except (git.GitError, OSError):
+        return None
 
 
 def _default_repo(report: Report) -> Path | None:
@@ -794,6 +818,8 @@ def report_cmd(
         err.print(f"[red]error:[/red] --out is not a directory: {safe(str(out))}")
         raise typer.Exit(2)
     out_dir = out if out is not None else report_json.parent
+    for where in {root, _git_root(Path.cwd()), _git_root(report_json.resolve().parent)}:
+        _refuse_symlinked_output(where, out_dir)
     _write_reports(gated, fmts, out_dir, repo_root=root)
     if exit_code:
         raise typer.Exit(gated.summary.exit_code)

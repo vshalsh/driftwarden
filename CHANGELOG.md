@@ -58,3 +58,4 @@ Listed from the merge commits on `main`; see each pull request for its evidence.
 - L-018 published scan of a real open-source repository in `examples/` (#41).
 - L-037 incomplete evidence fails closed; true evidence counts (#43).
 - L-038 secrets redacted in evidence; documentation and CLI fixes (#42).
+- L-039 fixes for the second black-box run, including file names that cannot be cited (#44).

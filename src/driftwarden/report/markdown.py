@@ -327,10 +327,12 @@ def omitted_lines(shown: int, more: int, omitted: int, indent: str = "") -> list
     total = shown + more + omitted
     if not omitted:
         return [f"{indent}- … and {more} more evidence item(s)"]
-    where = f"{more} in the full report, " if more else ""
+    # One plain sentence (L-039 N8): the true total, what is shown here and, when this
+    # is a shortened view (PR comment), how many the full report lists.
+    full = f", {shown + more} in the full report" if more else ""
     return [
-        f"{indent}- … and {more + omitted} more evidence item(s): {total} found, {shown} "
-        f"shown here ({where}{omitted} not listed: the list is capped)"
+        f"{indent}- … and {more + omitted} more: {total} evidence item(s) found, {shown} "
+        f"shown here{full} (the list is capped)"
     ]
 
 

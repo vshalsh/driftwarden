@@ -1737,10 +1737,16 @@ def test_worktree_evidence_in_commit_verdict_fails_gate(tmp_path):
 
 
 def test_binary_file_with_import_text_is_not_evidence(tmp_path):
+    # L-039 N2: a .py file with NUL bytes is not evidence (never VIOLATED from it), but it
+    # is not silently ignored either: it is a file not read, so the claim is UNKNOWN.
     blob = b"\x00\x01\x02import pymongo\n\x00\xff" * 4
     repo, _ = build(tmp_path, {"src/blob.py": blob, "assets/lib.bin": b"\x00import pymongo\n"})
-    assert judge_offline(repo, mkclaim("forbid", MONGO)).status == "HOLDING"
-    assert judge_offline(repo, mkclaim("forbid", MONGO), commit=WORKTREE).status == "HOLDING"
+    for commit in ("HEAD", WORKTREE):
+        v = judge_offline(repo, mkclaim("forbid", MONGO), commit=commit)
+        assert v.status == "UNKNOWN" and not v.evidence, commit
+        assert "src/blob.py" in v.rationale and "assets/lib.bin" not in v.rationale
+    only_bin, _ = build(tmp_path, {"assets/lib.bin": b"\x00import pymongo\n"}, name="r2")
+    assert judge_offline(only_bin, mkclaim("forbid", MONGO)).status == "HOLDING"
 
 
 def test_huge_file_does_not_hang_or_fabricate(tmp_path):

@@ -329,14 +329,15 @@ def test_s2_1_verdict_records_the_true_total(flood):
 
 def test_s2_1_markdown_states_the_cap(flood):
     md = render_markdown(flood)
-    assert "300 found, 50 shown here (250 not listed: the list is capped)" in md
+    # L-039 N8: one plain sentence.
+    assert "… and 250 more: 300 evidence item(s) found, 50 shown here (the list is capped)" in md
 
 
 def test_s2_1_pr_comment_states_the_true_count(flood):
     pr = render_pr_comment(flood)
     assert "and 45 more evidence item(s)\n" not in pr
-    assert "… and 295 more evidence item(s): 300 found, 5 shown here (45 in the full report, " \
-        "250 not listed: the list is capped)" in pr  # fmt: skip
+    assert "… and 295 more: 300 evidence item(s) found, 5 shown here, 50 in the full report " \
+        "(the list is capped)" in pr  # fmt: skip
 
 
 def test_s2_1_html_and_sarif_state_the_true_count(flood):
