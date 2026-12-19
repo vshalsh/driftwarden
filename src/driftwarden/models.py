@@ -11,6 +11,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from driftwarden.redact import redact_optional, redact_secrets
+
 WORKTREE = "WORKTREE"
 """Sentinel commit: the text was read from the working tree, not from a commit."""
 
@@ -43,9 +45,20 @@ class Provenance(BaseModel):
     line_start: int = Field(description="1-based, inclusive.")
     line_end: int = Field(description="1-based, inclusive.")
     commit: str = Field(description=f"Full commit SHA, or {WORKTREE!r}.")
-    quote: str = Field(description="Verbatim text the statement relies on.")
+    quote: str = Field(
+        description="Verbatim text the statement relies on, with secret-like substrings "
+        "replaced by [REDACTED:<kind>] markers (see driftwarden.redact)."
+    )
     # Odd ranges (start > end, out of bounds) are deliberately NOT rejected here:
     # they are a grounding MISMATCH the verifier must report, not a load error.
+
+    @field_validator("quote")
+    @classmethod
+    def _redact_quote(cls, v: str) -> str:
+        # The single choke point for source text that reaches a report, the PR
+        # comment or the ledger (L-038). The verifier redacts the file text it
+        # re-reads the same way, so a redacted quote still verifies.
+        return redact_secrets(v)
 
 
 class Decision(BaseModel):
@@ -76,7 +89,9 @@ class DependencyRef(BaseModel):
 
     package: str = Field(description="Package / module / image name as the ecosystem names it.")
     version_spec: str | None = Field(
-        default=None, description="Version constraint as declared; None when unversioned."
+        default=None,
+        description="Version constraint as declared (secret-like substrings, e.g. URL "
+        "credentials, redacted); None when unversioned.",
     )
     manifest_path: str = Field(description="Repo-relative POSIX path of the manifest.")
     line: int | None = Field(
@@ -89,6 +104,13 @@ class DependencyRef(BaseModel):
     commit: str | None = Field(
         default=None, description=f"Full commit SHA, or {WORKTREE!r}; None until resolved."
     )
+
+    @field_validator("version_spec")
+    @classmethod
+    def _redact_spec(cls, v: str | None) -> str | None:
+        # "git+https://user:token@host/..." specs would otherwise reach reports.
+        # The G3 verifier re-parses into this model, so both sides are redacted.
+        return redact_optional(v)
 
 
 GroundingOrigin = Literal["model", "rule"]

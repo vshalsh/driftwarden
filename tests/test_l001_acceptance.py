@@ -181,7 +181,7 @@ def test_git_wrapper_nested_non_repo_inside_repo_resolves_to_outer(make_repo):
 def test_help_lists_commands():
     res = runner.invoke(app, ["--help"])
     assert res.exit_code == 0
-    for cmd in ("scan", "version", "verify"):
+    for cmd in ("scan", "version", "report", "gate"):  # verify is hidden (L-038)
         assert cmd in res.output
 
 

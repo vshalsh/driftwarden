@@ -44,6 +44,7 @@ from pathlib import Path
 from driftwarden import git
 from driftwarden.index.manifests import canonical_package, canonical_version, parse_manifest
 from driftwarden.models import WORKTREE, DependencyRef, GroundingResult, Provenance
+from driftwarden.redact import redact_secrets
 from driftwarden.text import read_text_file, split_lines
 
 _QUOTE_MAP = {
@@ -369,16 +370,21 @@ def _verify_source_quote(
             subject,
         )
 
-    needle = normalise(prov.quote)
+    # Secret-like text is compared in its redacted form (L-038): quotes are stored
+    # redacted (Provenance), so the re-read text is redacted the same way. The
+    # cited range is redacted as one block, exactly as evidence capture does, and
+    # redaction is idempotent, so a captured snippet still matches its own range.
+    needle = normalise(redact_secrets(prov.quote))
     if not needle.strip("".join(_EMPHASIS) + " "):  # nothing but lone markers is empty too
         return _result(prov, False, f"{loc}: quote is empty", check_id, subject)
 
     # 3. Quote inside the cited range?
-    hay, _ = _normalise_lines(lines[prov.line_start - 1 : prov.line_end])
+    window = redact_secrets("\n".join(lines[prov.line_start - 1 : prov.line_end]))
+    hay, _ = _normalise_lines(window.split("\n"))
     if needle in hay:
         return _result(prov, True, f"{loc}: quote found in range", check_id, subject)
 
-    hits = _find_elsewhere(lines, needle)
+    hits = _find_elsewhere(redact_secrets("\n".join(lines)).split("\n"), needle)
     if hits:
         reason = f"{loc}: quote not in cited range; found at lines {_fmt_ranges(hits)}"
     else:

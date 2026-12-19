@@ -1,0 +1,348 @@
+"""L-038 (black-box S1-2): secret-like text in evidence is redacted at capture
+(``Provenance.quote`` / ``DependencyRef.version_spec``), every output inherits
+it, and the G1/G2 verifier compares the same redacted form.
+
+All "secrets" here are obviously fake shapes (FAKE/EXAMPLE filler), built so the
+test file itself does not look like a leaked credential to scanners.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import socket
+import string
+import time
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from conftest import git
+from driftwarden.cli import app
+from driftwarden.grounding.verify import verify_dependency, verify_source_quote
+from driftwarden.index.manifests import parse_manifest
+from driftwarden.models import DependencyRef, Provenance
+from driftwarden.redact import MARKER_PREFIX, redact_secrets
+
+runner = CliRunner()
+
+# Fake secrets, assembled from parts.
+GH = "ghp_" + "FAKExyz0123456789abcdefghijklmnop"
+GH_PAT = "github_pat_" + "FAKE0123456789abcdefghij_klmnop"
+AWS_ID = "AKIA" + "FAKEFAKEFAKE1234"
+AWS_SECRET = "FAKEfakeFAKEfake/EXAMPLE+EXAMPLEexample0"  # 40 chars
+SLACK = "xoxb-" + "000000000000-FAKEfakeFAKE"
+STRIPE = "sk_live_" + "FAKEFAKEFAKEFAKE1234"
+GOOGLE = "AIza" + "FAKE_FAKE-FAKEFAKEFAKEFAKEFAKEFAKE1"
+JWT = "eyJ" + "hbGciOiJIUzI1NiJ9" + ".eyJ" + "zdWIiOiJGQUtFIn0" + ".FAKEsignatureFAKEsig"
+PEM_BEGIN = "-----BEGIN RSA " + "PRIVATE KEY-----"
+PEM_END = "-----END RSA " + "PRIVATE KEY-----"
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    def blocked(*_a, **_k):
+        raise AssertionError("network access attempted")
+
+    monkeypatch.setattr(socket, "create_connection", blocked)
+    monkeypatch.setattr(socket, "getaddrinfo", blocked)
+
+
+# --------------------------------------------------------------------------- shapes
+
+
+@pytest.mark.parametrize(
+    ("text", "secret", "kind"),
+    [
+        (f'TOKEN = "{GH}"', GH, "github-token"),
+        (f"GH={GH_PAT}", GH_PAT, "github-token"),
+        (f'AWS_KEY = "{AWS_ID}"', AWS_ID, "aws-access-key-id"),
+        (f'aws_secret_access_key = "{AWS_SECRET}"', AWS_SECRET, "aws-secret-key"),
+        (f"AWS_SECRET_ACCESS_KEY={AWS_SECRET}", AWS_SECRET, "aws-secret-key"),
+        (f'slack = "{SLACK}"', SLACK, "slack-token"),
+        (f"stripe.key({STRIPE})", STRIPE, "stripe-key"),
+        (f"maps({GOOGLE!r})", GOOGLE, "google-api-key"),
+        (f"Authorization: Bearer {JWT}", JWT, "jwt"),
+        (f'KEY = "{PEM_BEGIN}\\nMIIEfake\\n{PEM_END}"', "MIIEfake", "private-key"),
+        ("pip install git+https://bob:FakePass99@example.invalid/r.git", "FakePass99", "url-cred"),
+        ('DB_PASSWORD = "fake-pass-1234"', "fake-pass-1234", "secret"),
+        ("clientSecret: 'fakefakefake'", "fakefakefake", "secret"),
+        ('"api_key": "fake0123456789"', "fake0123456789", "secret"),
+        ("API_KEY=FAKEfake0123456789", "FAKEfake0123456789", "secret"),
+    ],
+)
+def test_shape_is_redacted_with_visible_marker(text, secret, kind):
+    out = redact_secrets(text)
+    assert secret not in out
+    assert f"{MARKER_PREFIX}{kind}" in out
+
+
+def test_pem_block_over_lines_keeps_line_count():
+    text = f"x = 1\n{PEM_BEGIN}\nMIIEfakeFAKEbody\nQUJDfake\n{PEM_END}\nimport os"
+    out = redact_secrets(text)
+    assert out.count("\n") == text.count("\n")
+    assert "MIIEfake" not in out and "QUJDfake" not in out
+    assert out.split("\n")[0] == "x = 1" and out.split("\n")[-1] == "import os"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "import requests",
+        "from google.cloud import storage",
+        '"next-auth": "^4.24.11"',
+        '"jsonwebtoken": "^9.0.2"',
+        "requests==2.31.0",
+        'password: "short"',
+        'api_key = os.environ.get("API_KEY")',
+        "token = get_token()",
+        "author = 'Jane Doe'",
+        "AKIA is a prefix",
+        "",
+    ],
+)
+def test_ordinary_text_is_untouched(text):
+    assert redact_secrets(text) == text
+
+
+# --------------------------------------------------------------------------- properties
+
+_ALPHABET = string.ascii_letters + string.digits + "_-=:\"' \t./+@\n[]"
+_SEEDS = [GH, AWS_ID, AWS_SECRET, SLACK, STRIPE, GOOGLE, JWT, PEM_BEGIN, PEM_END, "password"]
+
+
+def _random_texts(n: int, seed: int = 38):
+    rng = random.Random(seed)
+    for _ in range(n):
+        parts = []
+        for _ in range(rng.randint(1, 8)):
+            if rng.random() < 0.4:
+                parts.append(rng.choice(_SEEDS))
+            else:
+                parts.append("".join(rng.choice(_ALPHABET) for _ in range(rng.randint(0, 30))))
+        yield "".join(parts)
+
+
+def test_property_idempotent_and_keeps_lines_and_bounded_growth():
+    for text in _random_texts(3000):
+        once = redact_secrets(text)
+        assert redact_secrets(once) == once, text
+        assert once.count("\n") == text.count("\n"), text
+        # A marker replaces at least a few characters; growth is linear-bounded.
+        assert len(once) <= 2 * len(text) + 32 * (text.count("\n") + 1), text
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "a",
+        "ghp_",
+        "eyJ",
+        "eyJa.",
+        "AKIA",
+        "password=",
+        'password="',
+        "token: ",
+        "a://b:",
+        "x" * 63 + "=",
+        "-----BEGIN RSA PRIVATE KEY-----",
+        "hooks.slack.com/services/",
+        " ",
+        "_",
+    ],
+)
+def test_linear_time_on_100kb_single_line(unit):
+    """CPU time grows about linearly: 10x the input must not cost ~100x (no ReDoS)."""
+
+    def cost(size: int) -> float:
+        text = (unit * (size // len(unit) + 1))[:size]
+        best = float("inf")
+        for _ in range(3):
+            t0 = time.process_time()
+            redact_secrets(text)
+            best = min(best, time.process_time() - t0)
+        return best
+
+    small, big = cost(10_000), cost(100_000)
+    # Linear would be ~10x; quadratic ~100x. Allow noise, and ignore sub-ms runs.
+    assert big < max(small, 0.002) * 30, (unit, small, big)
+    assert big < 2.0, (unit, big)
+
+
+# --------------------------------------------------------------------------- model choke point
+
+
+def test_provenance_quote_and_dependency_spec_are_redacted_on_build_and_load():
+    p = Provenance(path="a.py", line_start=1, line_end=1, commit="WORKTREE", quote=f'T="{GH}"')
+    assert GH not in p.quote and "[REDACTED:github-token]" in p.quote
+    raw = json.loads(p.model_dump_json())
+    raw["quote"] = f'T="{GH}"'  # a saved report from before L-038 is redacted on load
+    assert GH not in Provenance.model_validate(raw).quote
+    d = DependencyRef(
+        package="x", version_spec="git+https://u:FakePass99@example.invalid/x.git",
+        manifest_path="package.json",
+    )  # fmt: skip
+    assert "FakePass99" not in (d.version_spec or "")
+
+
+# --------------------------------------------------------------------------- G2 consistency
+
+
+def _repo(tmp_path: Path, files: dict[str, str]) -> tuple[Path, str]:
+    repo = tmp_path / "r"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "commit.gpgsign", "false")
+    git(repo, "config", "core.autocrlf", "false")
+    for rel, content in files.items():
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "c")
+    return repo, git(repo, "rev-parse", "HEAD").strip()
+
+
+LINE = f'import requests; TOKEN = "{GH}"; AWS_KEY = "{AWS_ID}"'
+
+
+def test_redacted_snippet_verifies_and_forgery_does_not(tmp_path):
+    repo, sha = _repo(tmp_path, {"src/app.py": f"x = 1\n{LINE}\ny = 2\n"})
+
+    def check(quote: str, a: int = 2, b: int = 2) -> str:
+        prov = Provenance(path="src/app.py", line_start=a, line_end=b, commit=sha, quote=quote)
+        return verify_source_quote(repo, prov, check_id="G2").status
+
+    redacted = redact_secrets(LINE)
+    assert GH not in redacted
+    assert check(redacted) == "VERIFIED"  # the stored form verifies
+    assert check(LINE) == "VERIFIED"  # the raw line is redacted on build, same result
+    assert check("import requests") == "VERIFIED"  # substring of the line
+    assert check("x = 1\n" + redacted, 1, 2) == "VERIFIED"  # multi-line range
+    # Forgeries stay MISMATCH.
+    assert check(redacted.replace("requests", "pymongo")) == "MISMATCH"
+    assert check('TOKEN = "[REDACTED:github-token]"', 1, 1) == "MISMATCH"  # wrong line
+    assert check('x = "[REDACTED:github-token]"', 2, 2) == "MISMATCH"
+    res = verify_source_quote(
+        repo,
+        Provenance(path="src/app.py", line_start=1, line_end=1, commit=sha, quote=redacted),
+        check_id="G2",
+    )
+    assert res.status == "MISMATCH" and "found at lines 2-2" in res.reason
+    assert GH not in res.reason
+
+
+def test_pem_block_snippet_verifies(tmp_path):
+    body = f"{PEM_BEGIN}\nMIIEfakeFAKEbody\n{PEM_END}\n"
+    repo, sha = _repo(tmp_path, {"k.py": 'K = """\n' + body + '"""\n'})
+    lines = ('K = """\n' + body).split("\n")[:4]
+    quote = redact_secrets("\n".join(lines))
+    assert "MIIEfake" not in quote
+    prov = Provenance(path="k.py", line_start=1, line_end=4, commit=sha, quote=quote)
+    assert verify_source_quote(repo, prov, check_id="G2").status == "VERIFIED"
+
+
+def test_g3_dependency_with_url_credentials_verifies_redacted(tmp_path):
+    spec_line = "foo @ git+https://bob:FakePass99@example.invalid/o/r.git\n"
+    repo, sha = _repo(tmp_path, {"requirements.txt": spec_line})
+    (ref,) = parse_manifest("requirements.txt", spec_line).refs
+    assert "FakePass99" not in (ref.version_spec or "")
+    dep = ref.model_copy(update={"commit": sha})
+    assert verify_dependency(repo, dep).status == "VERIFIED"
+    forged = dep.model_copy(update={"version_spec": "@ git+https://example.invalid/other.git"})
+    assert verify_dependency(repo, forged).status == "MISMATCH"
+
+
+# --------------------------------------------------------------------------- end to end
+
+
+def test_scan_outputs_never_contain_the_secret(tmp_path):
+    repo, _ = _repo(
+        tmp_path,
+        {
+            "docs/adr/0001-no-requests.md": (
+                "# 1. No requests\n\nStatus: Accepted\n\n## Decision\n\nWe will not use requests.\n"
+            ),
+            "src/app.py": LINE + "\n",
+        },
+    )
+    out = tmp_path / "out"
+    res = runner.invoke(
+        app,
+        [
+            "scan",
+            str(repo),
+            "--mode",
+            "offline",
+            "--format",
+            "json,md,html,sarif",
+            "--out",
+            str(out),
+        ],
+    )
+    assert res.exit_code == 1, res.output  # the violation is still reported
+    assert GH not in res.output and AWS_ID not in res.output
+    comment = tmp_path / "c.md"
+    res2 = runner.invoke(app, ["pr-comment", str(out / "driftwarden.json"), "--out", str(comment)])
+    assert res2.exit_code == 0, res2.output
+    files = [p for p in out.rglob("*") if p.is_file()] + [comment]
+    assert any(p.suffix == ".jsonl" for p in files)  # the ledger is covered
+    for p in files:
+        text = p.read_text(encoding="utf-8", errors="replace")
+        assert GH not in text and AWS_ID not in text, p
+    report = json.loads((out / "driftwarden.json").read_text(encoding="utf-8"))
+    dumped = json.dumps(report)
+    assert "[REDACTED:github-token]" in dumped
+    # The redacted evidence is VERIFIED in the ledger (G2), not Could-not-verify.
+    ledger = "".join(p.read_text() for p in files if p.suffix == ".jsonl")
+    g2 = [json.loads(x) for x in ledger.splitlines() if '"G2"' in x]
+    assert g2 and all(r["status"] == "VERIFIED" for r in g2)
+    # report re-gates the saved JSON: still a violation.
+    res3 = runner.invoke(
+        app,
+        ["report", str(out / "driftwarden.json"), "--format", "md", "--out", str(tmp_path / "o2")],
+    )
+    assert res3.exit_code == 0, res3.output
+    md = (tmp_path / "o2" / "driftwarden.md").read_text(encoding="utf-8")
+    assert "REDACTED:github-token" in md and GH not in md
+
+
+# --------------------------------------------------------------------------- LLM path
+
+
+def test_model_citation_and_prompt_never_carry_the_secret():
+    """A model citation is merged with model_copy (no validation): it is redacted
+    explicitly, and the prompt (snippets + context lines) is built from redacted text."""
+    from driftwarden.judge.evidence import EvidenceSet
+    from driftwarden.judge.judge import build_prompt, llm_verdict
+    from driftwarden.models import Claim, Evidence
+
+    sha = "a" * 40
+    adr = Provenance(
+        path="docs/adr/0001.md", line_start=7, line_end=7, commit=sha,
+        quote="We will not use requests.",
+    )  # fmt: skip
+    claim = Claim(
+        id="ADR-0001.c1", kind="forbid", subject="requests", rule={"forbid": ["requests"]},
+        source=adr, decision_id="ADR-0001",
+    )  # fmt: skip
+    ev = Evidence(
+        id="e1", kind="import", relation="forbidden",
+        ref=Provenance(path="src/app.py", line_start=1, line_end=1, commit=sha, quote=LINE),
+    )  # fmt: skip
+    es = EvidenceSet(claim_id=claim.id, commit=sha, candidates=[ev])
+    prompt = build_prompt(claim, es)
+    assert GH not in prompt and "[REDACTED:github-token]" in prompt
+    reply = {
+        "status": "VIOLATED",
+        "rationale": "uses requests",
+        "citations": [
+            {"evidence_id": "e1", "line_start": 1, "line_end": 1, "quote": LINE},
+            {"evidence_id": "e9", "line_start": 1, "line_end": 1, "quote": LINE},
+        ],
+    }
+    pre, problems = llm_verdict(claim, es, reply)
+    assert pre.evidence and all(GH not in e.ref.quote for e in pre.evidence)
+    assert pre.checks and all(GH not in (r.provenance.quote or "") for r in pre.checks)
+    assert all(GH not in p for p in problems)

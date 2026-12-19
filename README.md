@@ -19,11 +19,16 @@ pip install -e ".[dev]"                     # from a checkout; not on PyPI befor
 cd your-repo
 driftwarden scan .                          # auto: llm if ANTHROPIC_API_KEY is set, else offline
 driftwarden scan . --mode offline           # no network, no key
-driftwarden scan . --json-out report.json   # the full Report as JSON
+driftwarden scan . --json-out ../report.json  # the full Report as JSON (written outside the repo)
 driftwarden scan . --draft-adrs             # also draft ADRs for undocumented decisions (shown, never written)
 driftwarden scan . --format json,md,sarif   # report files in .driftwarden/ (or --out DIR)
-driftwarden report .driftwarden/driftwarden.json --format md,sarif --out out/   # re-render, no rescan
+driftwarden report .driftwarden/driftwarden.json --format md,sarif --out ../dw-out/   # re-render, no rescan
+driftwarden --version
 ```
+
+Reports go to `<repo>/.driftwarden/` by default, which ignores itself. A path you give
+to `--json-out` or `--out` is used as is: point it outside the repository (as above), or
+at an ignored path, so the scan leaves `git status` clean.
 
 `scan` runs the whole pipeline: ADR discovery, claim structuring, evidence and judgement at
 HEAD, undocumented-decision detection and (with `--draft-adrs`) ADR drafting. It prints the
@@ -32,14 +37,33 @@ reason, the undocumented decisions, each verified ADR draft in full (numbered co
 never written into the repository) and a grounding summary; every verifier result goes to the
 grounding ledger (`<repo>/.driftwarden/logs/grounding/`, or `--out DIR`). In auto mode, a
 provider that fails to start falls back to offline mode with a warning; `--mode llm` exits 2
-instead. The drift timeline (L-011) is not built yet.
+instead. For each VIOLATED claim it also prints the drift timeline: the first commit at
+which the claim stopped holding, checked by the G4 verifier.
+
+Where ADRs are found, the configuration keys, which ADRs are judged and the limits of a
+scan are in [docs/configuration.md](docs/configuration.md). In short: ADRs are read from
+`docs/adr/` and the other usual ADR directories, from `.adr-dir`, and from the `adr_paths`
+config key; only ADRs with an accepted status are judged, so an ADR with no `Status:` line
+is listed but never judged.
+
+### Secrets in evidence
+
+Evidence quotes the source line it cites. Secret-like text on that line (GitHub, AWS,
+Slack, Stripe and Google keys, JWTs, PEM private keys, `user:password@` in URLs, and
+long values assigned to names such as `password` or `api_key`) is replaced by a marker
+such as `[REDACTED:github-token]` when the evidence is captured. Every output inherits
+this: the reports, the PR comment, the job summary, the terminal and the grounding
+ledger. The verifier redacts the file text the same way before it compares, so redacted
+evidence still verifies. This is best effort, not a secret scanner; the full list is in
+[docs/configuration.md](docs/configuration.md#secrets-in-evidence).
 
 ### Report files
 
 `--format` takes a comma list of `json`, `md`, `sarif` and `html`, and writes
 `OUT/driftwarden.<ext>` for each one. `OUT` is `--out DIR`, or `<repo>/.driftwarden` by
-default (that directory ignores itself, so a scan never dirties the repository). The
-written paths are printed.
+default (that directory ignores itself, so the default never dirties the repository; an
+`--out` or `--json-out` path inside the repository is not ignored). The written paths are
+printed.
 
 | Format | File | What it is |
 |---|---|---|
@@ -167,6 +191,21 @@ Each verdict line is `claim id  rule  ADR file:line@commit`; each evidence line 
 Anything that failed a verifier is printed as `Could not verify <kind> <id> [<check>]:
 <reason>` instead. The drift score is the share of decided claims (HOLDING, DRIFTING,
 VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
+
+## Known limits
+
+- The offline rule library understands only a subset of ADR phrasings, such as
+  "We will not use X.", "Only X may be used as a datastore." or "X is only allowed in
+  `adapters/`.". An accepted ADR it cannot read is printed as `not judged ... no testable
+  claim was extracted`. It gets no verdict, never a false one, and it does not change the
+  exit code.
+- Free-form prose needs LLM mode (`--mode llm` or `auto` with a provider key).
+- Contradictory ADRs (for example "We will use X." and "We will not use X.", both
+  accepted) are not detected. Each one is judged on its own.
+- Files over the size limit (2 MiB) are not read, and they make the verdicts that depend
+  on them UNKNOWN. Each claim keeps at most 50 evidence items per kind of evidence.
+- `driftwarden verify` (re-verify a ledger on its own) is not available yet. `scan`
+  verifies every record, and `report` re-gates a saved report.
 
 ## Exit codes
 

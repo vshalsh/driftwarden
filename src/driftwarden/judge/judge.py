@@ -123,6 +123,7 @@ from driftwarden.models import (
     Verdict,
     VerdictStatus,
 )
+from driftwarden.redact import redact_secrets
 
 STATUSES = ["HOLDING", "DRIFTING", "VIOLATED", "UNKNOWN"]
 _FULL_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -562,7 +563,7 @@ def _context(snapshot: Snapshot | None, e: Evidence) -> dict[str, Any] | None:
     b = min(len(lines), e.ref.line_end + CONTEXT_LINES)
     if (a, b) == (e.ref.line_start, e.ref.line_end):
         return None
-    text = "\n".join(lines[a - 1 : b])
+    text = redact_secrets("\n".join(lines[a - 1 : b]))  # never send a secret (L-038)
     return {"line_start": a, "line_end": b, "text": text[: MAX_SNIPPET_CHARS * 2]}
 
 
@@ -638,7 +639,8 @@ def llm_verdict(claim: Claim, es: EvidenceSet, reply: dict[str, Any]) -> tuple[V
     for n, c in enumerate(reply.get("citations", []), 1):
         cid = str(c["evidence_id"])
         a, b = int(c["line_start"]), int(c["line_end"])
-        quote = str(c["quote"])
+        # model_copy below skips validation, so redact here like Provenance does (L-038).
+        quote = redact_secrets(str(c["quote"]))
         cand = es.get(cid)
         if cand is None:
             prov = Provenance(path="", line_start=a, line_end=b, commit=es.commit, quote=quote)
