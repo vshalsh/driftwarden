@@ -197,6 +197,35 @@ def version() -> None:
     console.print(f"driftwarden {__version__}")
 
 
+def _version_flag(value: bool) -> None:
+    if value:
+        version()
+        raise typer.Exit(0)
+
+
+@app.callback()
+def main(
+    _version: bool = typer.Option(
+        False,
+        "--version",
+        callback=_version_flag,
+        is_eager=True,
+        help="Print the DriftWarden version and exit (same as `driftwarden version`).",
+    ),
+) -> None:
+    """Keep your codebase honest to its own architecture decisions."""
+
+
+def _print_config_error(exc: Exception, prefix: str = "config error:") -> None:
+    """A config error over several lines (pydantic lists one problem per line): each
+    line printed through ``safe`` on its own, so the user sees real line breaks, not
+    ``\\u000a`` escapes (black-box S3-3), and no line can drive the terminal."""
+    lines = str(exc).split("\n")
+    err.print(f"[red]{safe(prefix)}[/red] {safe(lines[0])}", highlight=False)
+    for line in lines[1:]:
+        err.print(f"  {safe(line)}", highlight=False)
+
+
 def _resolve_provider(requested: str, cfg, root: Path) -> tuple[str, object | None]:
     """(mode, provider) for the scan. auto: llm when a provider key (or a local
     OpenAI-compatible base_url) is configured, else offline; a provider that fails to
@@ -490,8 +519,17 @@ def scan(
     try:
         cfg = load_config(root, config)
     except ConfigError as exc:
-        err.print(f"[red]config error:[/red] {safe(str(exc))}")
+        _print_config_error(exc)
         raise typer.Exit(2) from exc
+    if not path.is_dir():  # black-box S3-11: never silently scan the enclosing repo
+        err.print(
+            f"[red]error:[/red] path is not a directory: {safe(path)} "
+            "(scan takes the repository directory)"
+        )
+        raise typer.Exit(2)
+    if out is not None and out.exists() and not out.is_dir():  # black-box S3-2
+        err.print(f"[red]error:[/red] --out is not a directory: {safe(str(out))}")
+        raise typer.Exit(2)
     if git_error is not None:
         err.print(f"[red]error:[/red] {safe(git_error)}")
         raise typer.Exit(2) from git_error
@@ -683,7 +721,7 @@ def _load_gated(
         try:
             report = reverify_timeline(report, repo, config)
         except (git.GitError, ConfigError) as exc:
-            err.print(f"[red]error:[/red] --reverify: {safe(str(exc))}")
+            _print_config_error(exc, "error: --reverify:")
             raise typer.Exit(2) from exc
     gated = regate(report)
     demoted = len(gated.could_not_verify) - len(report.could_not_verify)
@@ -752,6 +790,9 @@ def report_cmd(
         err.print(f"[red]error:[/red] --repo is not a directory: {safe(repo)}")
         raise typer.Exit(2)
     root = repo if repo is not None else _default_repo(gated)
+    if out is not None and out.exists() and not out.is_dir():  # black-box S3-2
+        err.print(f"[red]error:[/red] --out is not a directory: {safe(str(out))}")
+        raise typer.Exit(2)
     out_dir = out if out is not None else report_json.parent
     _write_reports(gated, fmts, out_dir, repo_root=root)
     if exit_code:
@@ -877,10 +918,15 @@ def gate_cmd(
     raise typer.Exit(1 if failed else 0)
 
 
-@app.command()
+@app.command(hidden=True)
 def verify() -> None:
-    """Re-verify a grounding ledger (not yet implemented)."""
-    err.print("not yet implemented")
+    """Re-verify a grounding ledger (not yet available)."""
+    # Hidden from --help until it exists (black-box S3-4); scan already verifies
+    # every record, and `report` re-gates a saved report.
+    err.print(
+        "driftwarden verify is not yet implemented (not yet available); "
+        "`driftwarden scan` verifies every record, `driftwarden report` re-gates a saved report"
+    )
     raise typer.Exit(2)
 
 

@@ -135,6 +135,7 @@ from driftwarden.models import (
     Verdict,
     VerdictStatus,
 )
+from driftwarden.redact import redact_secrets
 
 STATUSES = ["HOLDING", "DRIFTING", "VIOLATED", "UNKNOWN"]
 _FULL_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -629,9 +630,16 @@ def _clip(text: str) -> str:
     return text if len(text) <= MAX_SNIPPET_CHARS else text[:MAX_SNIPPET_CHARS] + " [...]"
 
 
-def _context(snapshot: Snapshot | None, e: Evidence) -> dict[str, Any] | None:
+def _context(
+    snapshot: Snapshot | None, e: Evidence, cache: dict[str, list[str]] | None = None
+) -> dict[str, Any] | None:
     """A few lines around the evidence (read-only context; citations must stay
-    inside the evidence's own lines)."""
+    inside the evidence's own lines).
+
+    The whole file is redacted before the window is cut (L-038): a window that
+    starts inside a multi-line PEM block has no BEGIN line of its own, so
+    redacting only the window could send key material to the provider.
+    ``cache`` keeps the redacted lines per path for one prompt."""
     lines = snapshot.lines(e.ref.path) if snapshot is not None else None
     if not lines:
         return None
@@ -639,7 +647,13 @@ def _context(snapshot: Snapshot | None, e: Evidence) -> dict[str, Any] | None:
     b = min(len(lines), e.ref.line_end + CONTEXT_LINES)
     if (a, b) == (e.ref.line_start, e.ref.line_end):
         return None
-    text = "\n".join(lines[a - 1 : b])
+    cache = {} if cache is None else cache
+    red = cache.get(e.ref.path)
+    if red is None:
+        red = cache[e.ref.path] = redact_secrets("\n".join(lines)).split("\n")
+    # Redacted again on the window: idempotent, and the conservative key-body rule
+    # still applies if the file-level pass ever failed closed differently.
+    text = redact_secrets("\n".join(red[a - 1 : b]))
     return {"line_start": a, "line_end": b, "text": text[: MAX_SNIPPET_CHARS * 2]}
 
 
@@ -647,6 +661,7 @@ def build_prompt(claim: Claim, es: EvidenceSet, snapshot: Snapshot | None = None
     """The user prompt: the claim and its candidate snippets (plus a few lines of
     context each when ``snapshot`` is given), all JSON-encoded as data."""
     cands = []
+    redacted: dict[str, list[str]] = {}
     for e in es.candidates[:MAX_PROMPT_CANDIDATES]:
         item: dict[str, Any] = {
             "id": e.id,
@@ -658,7 +673,7 @@ def build_prompt(claim: Claim, es: EvidenceSet, snapshot: Snapshot | None = None
             "production": e.production,
             "snippet": _clip(e.ref.quote),
         }
-        ctx = _context(snapshot, e)
+        ctx = _context(snapshot, e, redacted)
         if ctx is not None:
             item["context"] = ctx
         cands.append(item)
@@ -715,7 +730,8 @@ def llm_verdict(claim: Claim, es: EvidenceSet, reply: dict[str, Any]) -> tuple[V
     for n, c in enumerate(reply.get("citations", []), 1):
         cid = str(c["evidence_id"])
         a, b = int(c["line_start"]), int(c["line_end"])
-        quote = str(c["quote"])
+        # model_copy below skips validation, so redact here like Provenance does (L-038).
+        quote = redact_secrets(str(c["quote"]))
         cand = es.get(cid)
         if cand is None:
             prov = Provenance(path="", line_start=a, line_end=b, commit=es.commit, quote=quote)

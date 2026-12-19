@@ -1,0 +1,127 @@
+# Configuration, ADR discovery and limits
+
+This page covers where DriftWarden looks for ADRs, the configuration keys, which ADRs are
+judged, the limits a scan works within, and how secrets in evidence are redacted.
+
+## Where ADRs are found
+
+`driftwarden scan` reads Markdown files (`.md`, `.markdown`) from these places, relative
+to the repository root. Sub-directories are included.
+
+1. The built-in directories:
+   `docs/adr`, `docs/adrs`, `doc/adr`, `adr`, `adrs`, `docs/decisions`,
+   `docs/architecture/decisions`, `doc/architecture/decisions`, `architecture/decisions`
+   and `docs/architecture-decisions`.
+2. The directory named in a `.adr-dir` file at the repository root, if there is one
+   (the convention used by `adr-tools`).
+3. Every entry in the `adr_paths` config key. An entry can be a directory, a single file
+   or a glob such as `design/**/*.md`.
+
+Files named `README`, `index`, `_index`, `template` or `adr-template`, files ending in
+`-template` or `_template`, and `0000-*template*` files are skipped. Files matching an
+`exclude` pattern are skipped too.
+
+Anything else is not read. For example, `doc/decisions/` or a `design/design.md` file
+is not discovered unless you add it to `adr_paths`. When no ADR is found, the scan says
+`No ADRs found` and exits 0, even if it lists undocumented decisions.
+
+## Which ADRs are judged
+
+Only ADRs whose status is **accepted** are judged. The status comes from a `Status:` line
+(Nygard and MADR style) or a `status:` front-matter key.
+
+- An ADR with **no status line** has status `unknown`. It is listed, but it is **never
+  judged**. The scan prints `not judged ADR-xxxx: status is unknown; only accepted
+  decisions are judged`.
+- Proposed, rejected, deprecated and superseded ADRs are listed and not judged. A
+  superseded ADR names its successor in the reason.
+- An accepted ADR whose decision text the offline rule library cannot turn into a
+  testable claim is printed as `not judged ... no testable claim was extracted`. It never
+  gets a verdict, true or false. See *Known limits* in the README.
+
+## Configuration file
+
+Configuration is optional. The first of these that exists is used:
+
+1. `--config FILE`: a `driftwarden.toml`, or a `pyproject.toml` with a
+   `[tool.driftwarden]` table.
+2. `driftwarden.toml` at the repository root.
+3. The `[tool.driftwarden]` table of `pyproject.toml` at the repository root.
+4. Built-in defaults.
+
+Unknown keys are an error (exit 2), so a typo is never ignored.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `adr_paths` | list of strings | `[]` | Extra ADR locations (directories, files or globs), on top of the built-in directories |
+| `exclude` | list of globs | `.git/**`, `.driftwarden/**`, `node_modules/**`, `.venv/**`, `venv/**`, `dist/**`, `build/**`, `__pycache__/**` | Repository paths that are never read, neither as ADRs nor as code. Setting it replaces the default list. `.driftwarden/**` is always added |
+| `mode` | `auto`, `offline` or `llm` | `auto` | Default for `--mode`. `auto` uses the LLM when a provider key is set, else offline |
+| `provider` | `anthropic` or `openai` | `anthropic` | LLM provider. `openai` means any OpenAI-compatible endpoint, including a local one |
+| `model` | string | provider default | Model name |
+| `base_url` | string | none | Endpoint for the provider. Must start with `http://` or `https://` |
+| `api_key_env` | string | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | The **name** of the environment variable that holds the API key. Never the key itself; a value that looks like a key is rejected |
+| `timeout_s` | number > 0 | `600` | Per-request timeout for the LLM, in seconds |
+| `max_attempts` | integer 1 to 10 | `3` | Attempts per LLM request |
+| `input_cost_per_mtok` | number ≥ 0 | none | Price per million input tokens, for the cost log |
+| `output_cost_per_mtok` | number ≥ 0 | none | Price per million output tokens, for the cost log |
+
+Example `driftwarden.toml`:
+
+```toml
+adr_paths = ["doc/decisions", "design/design.md"]
+mode = "offline"
+```
+
+## Limits
+
+- **File size.** Files over the size limit (2 MiB) are not read, and they make the
+  verdicts that depend on them UNKNOWN.
+- **Evidence cap.** Each claim keeps at most 50 evidence items per kind of evidence.
+  When there are more, the JSON report's notes say how many were not listed. An undocumented
+  decision keeps at most 10 evidence items per technology.
+- **Drift timeline.** For each VIOLATED claim, the scan searches history for the first
+  commit at which it stopped holding (G4). Histories up to 300 commits are searched
+  in full. In a shallow clone, older commits are not available, and the entry says so.
+
+## Secrets in evidence
+
+Each evidence item quotes the source line it cites, and that text goes into every
+output: the JSON, Markdown, HTML and SARIF reports, the PR comment, the job summary, the
+terminal and the grounding ledger. A secret on such a line would be published with it.
+
+So DriftWarden replaces secret-like text with a visible marker such as
+`[REDACTED:github-token]` when the evidence is captured, before anything is stored,
+rendered or sent to an LLM. Evidence summaries and verifier reasons are redacted the
+same way. Dependency names and version specs (for example a Terraform module source
+`git::https://user:password@host/...?token=...`) are identities, so they get only the
+narrow URL rules (`url-credentials` and `url-secret`); the other shapes never touch them,
+so the host, path and other parameters still match the technology catalog and the G3
+verifier. Context lines sent to an LLM are cut from a file that
+was redacted as a whole. If redaction itself fails, every non-empty line is replaced by
+`[REDACTED:unredactable]` rather than the scan stopping.
+
+| Marker | What it replaces |
+|---|---|
+| `github-token` | GitHub tokens: `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_` |
+| `aws-access-key-id` | AWS access key ids (`AKIA`, `ASIA` and the other 4-letter prefixes, plus 16 characters) |
+| `aws-secret-key` | A 40-character value after an `aws_secret...` key |
+| `slack-token`, `slack-webhook` | Slack tokens (`xoxb-`, `xoxp-` and so on) and Slack webhook URLs |
+| `stripe-key` | Stripe secret and restricted keys (`sk_live_`, `rk_live_`, `sk_test_`, `rk_test_`) |
+| `google-api-key` | Google API keys (`AIza` plus 35 characters) |
+| `jwt` | JWT-shaped tokens: three dot-separated parts, the first two starting `eyJ` |
+| `private-key` | PEM private key blocks, from `-----BEGIN ... PRIVATE KEY-----` to the END line. Each line of the block keeps its place, so line numbers do not change |
+| `key-material` | A line that is only a long base64 run (40+ characters, mixed case and digits), the shape of a key body. This catches a quote or context window that starts inside a PEM block whose BEGIN line is outside it |
+| `url-secret` | The value of a secret URL query or fragment parameter (`token=`, `access_token=`, `password=`, `key=`, `secret=`, `sig=`...). Other parameters, such as `ref=`, are kept |
+| `url-credentials` | The user info of a URL: `user:password` in `https://user:password@host/`, or a user name that is a token (token-shaped, or 20+ mixed letters and digits). Short user names such as `git` in `ssh://git@host` are kept. Host, port, path, query and fragment are never changed |
+| `secret` | The value assigned to a name that says it is a secret (`password`, `passwd`, `pwd`, `pass`, `secret`, `token`, `api_key`, `access_key`, `private_key`, `credential`...): 8 or more characters in quotes, or 12 or more without quotes |
+
+The verifier (G1, G2) applies the same redaction to the file text it re-reads before it
+compares, so redacted evidence still verifies. A forged quote still fails. A marker
+stands for any secret of its kind, so the verifier confirms that a token of that kind is
+at the cited line, not which token.
+
+This is **best effort**. It is not a secret scanner, and text that does not match one
+of these shapes is shown as written. The full ADR text (for example the decision text in
+the JSON report) is not redacted. Commit subjects shown in the drift timeline and in
+drafted ADRs are redacted, and the G4 verifier compares the redacted form.
+Keep secrets out of source control, and rotate any secret that was committed.

@@ -11,6 +11,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from driftwarden.redact import redact_identity, redact_secrets
+
 WORKTREE = "WORKTREE"
 """Sentinel commit: the text was read from the working tree, not from a commit."""
 
@@ -43,9 +45,20 @@ class Provenance(BaseModel):
     line_start: int = Field(description="1-based, inclusive.")
     line_end: int = Field(description="1-based, inclusive.")
     commit: str = Field(description=f"Full commit SHA, or {WORKTREE!r}.")
-    quote: str = Field(description="Verbatim text the statement relies on.")
+    quote: str = Field(
+        description="Verbatim text the statement relies on, with secret-like substrings "
+        "replaced by [REDACTED:<kind>] markers (see driftwarden.redact)."
+    )
     # Odd ranges (start > end, out of bounds) are deliberately NOT rejected here:
     # they are a grounding MISMATCH the verifier must report, not a load error.
+
+    @field_validator("quote")
+    @classmethod
+    def _redact_quote(cls, v: str) -> str:
+        # The single choke point for source text that reaches a report, the PR
+        # comment or the ledger (L-038). The verifier redacts the file text it
+        # re-reads the same way, so a redacted quote still verifies.
+        return redact_secrets(v)
 
 
 class Decision(BaseModel):
@@ -80,7 +93,9 @@ class DependencyRef(BaseModel):
 
     package: str = Field(description="Package / module / image name as the ecosystem names it.")
     version_spec: str | None = Field(
-        default=None, description="Version constraint as declared; None when unversioned."
+        default=None,
+        description="Version constraint as declared (secret-like substrings, e.g. URL "
+        "credentials, redacted); None when unversioned.",
     )
     manifest_path: str = Field(description="Repo-relative POSIX path of the manifest.")
     line: int | None = Field(
@@ -93,6 +108,18 @@ class DependencyRef(BaseModel):
     commit: str | None = Field(
         default=None, description=f"Full commit SHA, or {WORKTREE!r}; None until resolved."
     )
+
+    @field_validator("package", "version_spec")
+    @classmethod
+    def _redact_spec(cls, v: str | None) -> str | None:
+        # "git+https://user:token@host/..." specs and Terraform module sources
+        # ("git::https://user:pass@host/...", stored as the package) would otherwise
+        # reach reports. Only the credentials are replaced, so host and path still
+        # match catalog patterns; the G3 verifier re-parses into this model, so both
+        # sides are redacted the same way (L-038).
+        # Identity fields: the NARROW redactor only (URL credentials and secret
+        # query parameters), never the evidence-text heuristics (Codex round 3).
+        return redact_identity(v)
 
 
 GroundingOrigin = Literal["model", "rule"]
@@ -114,6 +141,12 @@ class GroundingResult(BaseModel):
         "came from an LLM output (a claim quote proposed by the model, a judge citation), "
         "'rule' for everything deterministic code produced. S4 counts 'model' rows only.",
     )
+
+    @field_validator("reason")
+    @classmethod
+    def _redact_reason(cls, v: str) -> str:
+        # Reasons quote package names and manifest specs (L-038, defence in depth).
+        return redact_secrets(v)
 
 
 # --------------------------------------------------------------------------- claims
@@ -250,6 +283,12 @@ class Evidence(BaseModel):
         default=True, description="False for test files and dev/test/build-scoped dependencies."
     )
     detail: str = Field(default="", description='Human summary, e.g. "imports pymongo".')
+
+    @field_validator("detail")
+    @classmethod
+    def _redact_detail(cls, v: str) -> str:
+        # Built from package names / version specs (already redacted); defence in depth.
+        return redact_secrets(v)
 
 
 class RunVote(BaseModel):

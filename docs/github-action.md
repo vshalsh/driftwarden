@@ -155,6 +155,10 @@ driftwarden and its dependencies into a virtualenv under `$RUNNER_TEMP`.
 - The uploaded artifact holds no runner, home or temp paths (the ledger summary names
   its ledger file relative to itself).
 - The scan step never receives the token.
+- Secret-like text on an evidence line (tokens, keys, `user:password@` in URLs) is
+  replaced by a `[REDACTED:<kind>]` marker before it reaches the PR comment, the job
+  summary, the reports or the artifact. This is best effort; see
+  [Secrets in evidence](configuration.md#secrets-in-evidence).
 - Third-party actions are pinned to commit SHAs.
 - `analysis: auto` or `llm` reads the provider settings, including `base_url` and the
   *name* of the environment variable that holds the API key, from the scanned

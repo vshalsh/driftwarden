@@ -44,6 +44,7 @@ from pathlib import Path
 from driftwarden import git
 from driftwarden.index.manifests import canonical_package, canonical_version, parse_manifest
 from driftwarden.models import WORKTREE, DependencyRef, GroundingResult, Provenance
+from driftwarden.redact import redact_secrets
 from driftwarden.text import read_text_file, split_lines
 
 _QUOTE_MAP = {
@@ -369,16 +370,21 @@ def _verify_source_quote(
             subject,
         )
 
-    needle = normalise(prov.quote)
+    # Secret-like text is compared in its redacted form (L-038): quotes are stored
+    # redacted (Provenance), so the re-read text is redacted the same way. The
+    # cited range is redacted as one block, exactly as evidence capture does, and
+    # redaction is idempotent, so a captured snippet still matches its own range.
+    needle = normalise(redact_secrets(prov.quote))
     if not needle.strip("".join(_EMPHASIS) + " "):  # nothing but lone markers is empty too
         return _result(prov, False, f"{loc}: quote is empty", check_id, subject)
 
     # 3. Quote inside the cited range?
-    hay, _ = _normalise_lines(lines[prov.line_start - 1 : prov.line_end])
+    window = redact_secrets("\n".join(lines[prov.line_start - 1 : prov.line_end]))
+    hay, _ = _normalise_lines(window.split("\n"))
     if needle in hay:
         return _result(prov, True, f"{loc}: quote found in range", check_id, subject)
 
-    hits = _find_elsewhere(lines, needle)
+    hits = _find_elsewhere(redact_secrets("\n".join(lines)).split("\n"), needle)
     if hits:
         reason = f"{loc}: quote not in cited range; found at lines {_fmt_ranges(hits)}"
     else:
@@ -577,6 +583,14 @@ def date_subject_text(author_date: str | None, subject: str | None) -> str:
     date = git.canonical_date(str(author_date))
     subj = json.dumps(str(subject)[:G4_SUBJECT_CAP], ensure_ascii=True)
     return f"subject and date match: author_date {date}, subject {subj}"
+
+
+def g4_date_subject_row(commit: str, author_date: str | None, subject: str | None) -> str:
+    """The full VERIFIED G4 (d) row for ``commit``, in the form the ledger stores it
+    (``GroundingResult.reason`` is redacted, L-038). The verifier writes it and
+    ``report.view.timeline_problem`` re-derives it with this one helper, so a commit
+    subject that matches a redaction pattern compares equal on both sides."""
+    return redact_secrets(f"(d) {commit[:12]}: " + date_subject_text(author_date, subject))
 
 
 def verify_first_violation(
@@ -792,8 +806,9 @@ def _verify_first_violation(
                         )
                     res(
                         not probs,
-                        f"(d) {c[:12]}: "
-                        + ("; ".join(probs) or date_subject_text(logs[0].date, want_s)),
+                        f"(d) {c[:12]}: " + "; ".join(probs)
+                        if probs
+                        else g4_date_subject_row(c, logs[0].date, want_s),
                     )
 
     # ---- notes (fixed part; NOT_VIOLATED needs the head verdict, checked below) ---

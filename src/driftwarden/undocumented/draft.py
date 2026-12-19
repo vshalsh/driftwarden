@@ -124,6 +124,7 @@ from driftwarden.models import (
     UndocumentedDecision,
     VerdictGrounding,
 )
+from driftwarden.redact import redact_secrets
 from driftwarden.text import split_lines
 from driftwarden.undocumented.detect import CATEGORY_LABELS, verify_undocumented
 
@@ -298,13 +299,17 @@ _ANSI = re.compile(
 
 def sanitise_subject(subject: str) -> str:
     """A commit subject safe to quote in a draft: no control / format / separator
-    characters, no SHA-like hex runs, no ``path:line`` references."""
+    characters, no SHA-like hex runs, no ``path:line`` references, and secret-like
+    text redacted (L-038). The timeline (G4) stores and re-checks subjects through
+    this one function, so both sides of every comparison are redacted alike."""
+    subject = redact_secrets(subject)  # before the hex-run rule can split a token
     subject = _ANSI.sub("", subject)  # whole escape sequences, not just the ESC byte
     subject = unicodedata.normalize("NFKC", subject)  # fullwidth ':' / hex letters -> ASCII
     chars = [" " if (ch != " " and unicodedata.category(ch)[0] in "CZ") else ch for ch in subject]
     text = "".join(chars)
     text = _HEX_RUN.sub(REF_REMOVED, text)
-    return _REF.sub(lambda m: m.group(0) if m["path"].isdigit() else REF_REMOVED, text)
+    text = _REF.sub(lambda m: m.group(0) if m["path"].isdigit() else REF_REMOVED, text)
+    return redact_secrets(text)  # NFKC / control stripping may have formed a new token
 
 
 def _commit_info(root: Path, sha: str) -> _CommitInfo:
