@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from functools import lru_cache
@@ -104,7 +105,14 @@ def _filter_overrides(cwd: str) -> tuple[str, ...]:
     follows reports the real error."""
     try:
         proc = subprocess.run(
-            ["git", "config", "-z", "--name-only", "--get-regexp", r"^filter\..*"],
+            [
+                _git_exe(os.environ.get("PATH")),
+                "config",
+                "-z",
+                "--name-only",
+                "--get-regexp",
+                r"^filter\..*",
+            ],
             cwd=cwd,
             capture_output=True,
             check=False,
@@ -124,9 +132,18 @@ def _filter_overrides(cwd: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+@lru_cache(maxsize=8)
+def _git_exe(path: str | None) -> str:
+    """Where ``git`` is on ``path``, looked up once per PATH value, not once per call.
+
+    A timeline makes thousands of calls; a search of every PATH entry on each one is
+    measurable. Not found gives plain ``git``, so the call itself reports it missing."""
+    return shutil.which("git", path=path) or "git"
+
+
 def git_command(args: list[str], cwd: str | Path) -> list[str]:
     """``git`` with the safe configuration for ``cwd`` in front of ``args`` (module doc)."""
-    cmd = ["git"]
+    cmd = [_git_exe(os.environ.get("PATH"))]
     for value in (*_SAFE_CONFIG, *_filter_overrides(str(cwd))):
         cmd += ["-c", value]
     return [*cmd, *args]

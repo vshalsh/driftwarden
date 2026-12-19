@@ -271,7 +271,7 @@ def test_git_command_pins_the_dangerous_settings_off(tmp_path):
     dwgit._filter_overrides.cache_clear()
     cmd = dwgit.git_command(["status"], repo)
     values = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-c"]
-    assert cmd[0] == "git" and cmd[-1] == "status"
+    assert Path(cmd[0]).stem == "git" and cmd[-1] == "status"
     assert "core.fsmonitor=false" in values and "log.showSignature=false" in values
     assert any(v.startswith("core.hooksPath=") for v in values)
     assert {"filter.lfs.clean=", "filter.lfs.smudge=", "filter.lfs.process="} <= set(values)

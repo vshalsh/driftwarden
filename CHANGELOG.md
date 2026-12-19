@@ -33,6 +33,9 @@ All three were reproduced, fixed and covered by tests (`tests/test_l040_fortify.
 
 - `DRIFTWARDEN_GIT_TIMEOUT` (seconds, default 300, `0` for no limit): a git call that
   hangs ends the scan with an error.
+- git's location is looked up once per `PATH`, not on every call. The safety settings
+  made each call slightly slower; over the thousands of calls in a drift timeline that
+  pushed the 300-commit speed test past its 20 s limit. It is back under it.
 - A revision or commit argument that starts with `-` is refused before git sees it.
 - README sections "Scanning a repository you did not create" and new entries under
   "Limits and conventions" and "Known limits".
