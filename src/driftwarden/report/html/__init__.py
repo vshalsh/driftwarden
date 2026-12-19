@@ -86,6 +86,9 @@ _BIDI = re.compile("[؜‎‏‪-‮⁦-⁩]")
 _CTRL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
+SKIPPED_SHOWN = 200  # files-not-read list cap in the HTML (all are in the JSON)
+
+
 def _visible(text: str) -> str:
     text = _BIDI.sub(lambda m: f"[U+{ord(m.group()):04X}]", text)
     return _CTRL.sub(lambda m: f"[U+{ord(m.group()):04X}]", text)
@@ -235,6 +238,7 @@ class _View:
             "rationale": v.rationale,
             "notes": list(v.notes),
             "evidence": [_evidence_view(e) for e in f.evidence],
+            "evidence_omitted": v.evidence_omitted,
             "since": self.since(c.id),
             "grounding": _grounding_view(v.checks, g1),
             "consistency": _consistency_label(v),
@@ -255,6 +259,7 @@ class _View:
             "rule": rule_text(c),
             "rationale": "",
             "evidence": [],
+            "evidence_omitted": 0,
             "in_change": cr.in_change,
             "not_judged_reason": cr.not_judged_reason or "not judged",
         }
@@ -399,6 +404,10 @@ class _View:
                 "rate": _pct(gs.pass_rate),
             },
             "notes": list(r.notes),
+            "skipped": [
+                {"path": f.path, "reason": f.reason} for f in r.skipped_files[:SKIPPED_SHOWN]
+            ],
+            "skipped_total": len(r.skipped_files),
         }
 
 

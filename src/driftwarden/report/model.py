@@ -12,6 +12,8 @@ Grounding rules the model carries (see README "Grounding & traceability"):
 * ``timeline`` holds one entry per VERIFIED VIOLATED claim (``timeline.bisect.TimelineEntry``,
   re-checked by G4). An entry whose grounding is not VERIFIED is *Could not verify* (it is
   also in ``could_not_verify``); its commit is never shown as a fact.
+* ``skipped_files`` lists every file that could hold evidence but was not read; while
+  it is non-empty no claim is HOLDING (L-037, fail closed).
 * ``grounding_summary`` is computed from the ledger rows this run wrote, not
   from counters kept on the side.
 
@@ -126,6 +128,12 @@ class ClaimResult(BaseModel):
         description="PR mode only: the change touches this claim (see pipeline docstring). "
         "Every claim is judged either way; None outside PR mode.",
     )
+    g1: GroundingResult | None = Field(
+        default=None,
+        description="The claim's own VERIFIED G1 record (L-037): reporters show the claim's "
+        "ADR quote only when ``claim.source`` equals its provenance. None in reports written "
+        "before L-037; then the quote is checked against the decision's G1 record.",
+    )
 
     @property
     def id(self) -> str:
@@ -153,6 +161,17 @@ class UnverifiedItem(BaseModel):
     claim_id: str | None = None
     provenance: Provenance | DependencyRef | None = None
     proposed_status: VerdictStatus | None = None
+
+
+class SkippedFile(BaseModel):
+    """A file that could hold evidence but was not read at the judged commit (L-037).
+
+    Over the 2 MiB source parse limit, an unparseable manifest, or unreadable. While
+    any is listed, no claim is HOLDING: a would-be HOLDING is UNKNOWN "evidence
+    incomplete" (``judge.judge``), and reporters list these files."""
+
+    path: str
+    reason: str
 
 
 class CheckSummary(BaseModel):
@@ -203,6 +222,11 @@ class Report(BaseModel):
         description="Drift timeline (L-034): one G4-checked entry per VERIFIED VIOLATED claim, "
         "in claim order. Only entries that pass ``view.build_view`` are shown as facts.",
     )
+    skipped_files: list[SkippedFile] = Field(
+        default_factory=list,
+        description="Files that could hold evidence but were not read (L-037): while any "
+        "is listed, no claim is HOLDING. Sorted by path.",
+    )
     grounding_summary: GroundingSummary = Field(default_factory=GroundingSummary)
     summary: Summary = Field(default_factory=Summary)
     notes: list[str] = Field(default_factory=list)
@@ -248,6 +272,7 @@ __all__ = [
     "GroundingSummary",
     "Metadata",
     "Report",
+    "SkippedFile",
     "Summary",
     "TimelineEntry",
     "UnverifiedItem",

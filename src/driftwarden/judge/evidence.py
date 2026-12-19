@@ -90,11 +90,17 @@ Commit and WORKTREE snapshots select files the same way (by name, symlinks never
 followed) and decode them like the verifiers (``text.decode_text``), so UTF-16
 manifests are citable and both modes see the same evidence.
 
-Files too large to read (source over ``MAX_PARSE_BYTES``) are listed in
-``Snapshot.skipped``; every rule claim then carries an "incomplete evidence" note,
-and a HOLDING verdict says so in its rationale. Policy: the verdict is not forced
-to UNKNOWN (one generated file would otherwise blank every claim), but the gap
-is never silent.
+Files that could hold evidence but were not read are listed in ``Snapshot.skipped``
+with the reason: a source file over ``MAX_PARSE_BYTES`` (2 MiB), a manifest that
+matched but could not be parsed (over its own size limit, malformed), or a
+working-tree file that could not be read. Every claim then carries an
+"incomplete evidence" note and ``EvidenceSet.skipped``, and the judge turns every
+would-be HOLDING into UNKNOWN "evidence incomplete" (L-037, fail closed; this
+replaces the earlier "HOLDING with a note" policy, which let a violation in an
+oversized file pass a CI gate). VIOLATED / DRIFTING found in the files that were
+read stand. Known limit: an extensionless file over the limit is not classified
+(its shebang is not read), so it is not listed; nor are binary files (NUL bytes),
+which no interpreter loads as source.
 
 Known limits: Python imports are matched by module name, so a distribution
 whose import name differs from every catalog/literal pattern is found only
@@ -180,8 +186,9 @@ class Snapshot:
     manifests: list[ManifestResult]
     texts: dict[str, str] = field(default_factory=dict)
     skipped: list[tuple[str, str]] = field(default_factory=list)
-    """``(path, reason)`` for source files that could hold evidence but were not read
-    (over ``MAX_PARSE_BYTES``). Absence verdicts mention them in their notes."""
+    """``(path, reason)`` for files that could hold evidence but were not read (source
+    over ``MAX_PARSE_BYTES``, unparsed manifests, unreadable files). Any of them makes a
+    would-be HOLDING UNKNOWN (L-037)."""
     _lines: dict[str, list[str]] = field(default_factory=dict, repr=False)
 
     def lines(self, path: str) -> list[str] | None:
@@ -191,6 +198,15 @@ class Snapshot:
                 return None
             self._lines[path] = split_lines(text)
         return self._lines[path]
+
+    def gaps(self) -> list[tuple[str, str]]:
+        """``skipped`` with one entry per path (reasons joined), sorted by path."""
+        merged: dict[str, list[str]] = {}
+        for path, why in self.skipped:
+            reasons = merged.setdefault(path, [])
+            if why not in reasons:
+                reasons.append(why)
+        return [(p, "; ".join(merged[p])) for p in sorted(merged)]
 
     def directories(self) -> set[str]:
         out: set[str] = set()
@@ -354,7 +370,8 @@ def _worktree_snapshot(root: Path, cfg: Config) -> Snapshot:
             continue
         try:
             data = (root / f.path).read_bytes()
-        except OSError:
+        except OSError as exc:
+            skipped.append((f.path, f"could not be read ({type(exc).__name__}); not read"))
             continue
         text = _as_text(data, f.path)
         if text is not None and f.size <= MAX_PARSE_BYTES:
@@ -646,6 +663,11 @@ def _snippet(snap: Snapshot, path: str, start: int, end: int) -> str | None:
     return text if text.strip() else None
 
 
+def group_key(relation: str, kind: str, production: bool) -> str:
+    """The (relation, kind, production) group an evidence item counts in, as one string."""
+    return f"{relation}|{kind}|{'production' if production else 'non-production'}"
+
+
 class EvidenceSet(BaseModel):
     """Candidate evidence for one claim at one commit."""
 
@@ -666,8 +688,15 @@ class EvidenceSet(BaseModel):
     category: str | None = None
     searched: str = Field(default="", description="What was searched, for absence verdicts.")
     skipped: list[str] = Field(
-        default_factory=list, description="Source files that were too large to read."
+        default_factory=list,
+        description="Files that could hold evidence but were not read (L-037: no HOLDING).",
     )
+    dropped: dict[str, int] = Field(
+        default_factory=dict,
+        description="``group_key(relation, kind, production)`` -> evidence items found but "
+        "not listed (per-group cap).",
+    )
+    cap: int = Field(default=DEFAULT_MAX_PER_RELATION, description="The per-group cap.")
     required_terms: dict[str, list[str]] = Field(
         default_factory=dict, description="require: each required term -> its technology ids."
     )
@@ -692,6 +721,8 @@ class _Collector:
         self.vendored: dict[tuple[str, int], str] = {}
         """``(path, line) -> name`` of vendored occurrences that matched a claim term."""
         self.items: list[tuple[tuple, dict]] = []
+        self.dropped: dict[str, int] = {}
+        """``group_key`` -> items found but not kept (per-group cap)."""
         self.seen: set[tuple] = set()
         self.counts: dict[str, int] = {}
         self.notes: list[str] = []
@@ -842,6 +873,8 @@ class _Collector:
             g = (d["relation"], d["kind"], d["production"], d.get("technology"))
             if d["relation"] != "keyword" and per.get(g, 0) >= self.max:
                 dropped += 1
+                key = group_key(d["relation"], d["kind"], d["production"])
+                self.dropped[key] = self.dropped.get(key, 0) + 1
                 continue
             per[g] = per.get(g, 0) + 1
             kept.append(d)
@@ -1509,10 +1542,13 @@ def collect_evidence(
     if limit:
         c.keywords(_rule_terms(claim.rule), limit)
     es.candidates = c.build()
+    es.dropped = dict(c.dropped)
+    es.cap = c.max
     es.notes.extend(c.notes)
-    if snap.skipped and claim.kind != "free":
-        shown = "; ".join(f"{p} ({why})" for p, why in snap.skipped[:5])
-        more = f" (+{len(snap.skipped) - 5} more)" if len(snap.skipped) > 5 else ""
-        es.skipped = [p for p, _ in snap.skipped]
-        es.notes.append(f"incomplete evidence: {len(snap.skipped)} file(s) skipped: {shown}{more}")
+    gaps = snap.gaps()
+    if gaps:
+        shown = "; ".join(f"{p} ({why})" for p, why in gaps[:5])
+        more = f" (+{len(gaps) - 5} more)" if len(gaps) > 5 else ""
+        es.skipped = [p for p, _ in gaps]
+        es.notes.append(f"incomplete evidence: {len(gaps)} file(s) skipped: {shown}{more}")
     return es

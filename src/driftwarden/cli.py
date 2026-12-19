@@ -253,7 +253,9 @@ def terminal_safe(text: str, *, multiline: bool = True) -> str:
     return "".join(out)
 
 
-_FAILURE_NOTE = re.compile(r"\b(failed|error|could not read|cannot read)\b", re.IGNORECASE)
+_FAILURE_NOTE = re.compile(
+    r"\b(failed|error|could not read|cannot read|could not be parsed)\b", re.IGNORECASE
+)
 
 
 def is_failure_note(note: str) -> bool:
@@ -372,6 +374,7 @@ def _print_report(report: Report) -> None:
             if is_failure_note(note):
                 # A provider / extraction failure must be visible, not only in --json-out.
                 err.print(f"[yellow]warning:[/yellow] {safe(note)}", highlight=False)
+    _print_skipped_files(report)
     gs = report.grounding_summary
     parts = []
     for cid, cs in gs.by_check.items():
@@ -387,12 +390,40 @@ def _print_report(report: Report) -> None:
     )
     s = report.summary
     drift = f"{s.drift_score:.1%}" if s.drift_score is not None else "n/a"
+    gap = (
+        f"evidence incomplete ({len(report.skipped_files)} file(s) not read, no claim is HOLDING), "
+        if report.skipped_files
+        else ""
+    )
     console.print(
         f"Summary: drift score {drift} (decided claims not HOLDING), {s.unknown} UNKNOWN, "
-        f"{s.could_not_verify} unverified item(s), {s.undocumented} undocumented decision(s), "
-        f"{s.drafts} draft(s); exit code {s.exit_code}",
+        f"{safe(gap)}{s.could_not_verify} unverified item(s), {s.undocumented} undocumented "
+        f"decision(s), {s.drafts} draft(s); exit code {s.exit_code}",
         highlight=False,
     )
+
+
+SKIPPED_SHOWN = 20
+
+
+def _print_skipped_files(report: Report) -> None:
+    """L-037: files not read are part of the result, not only a JSON note."""
+    files = report.skipped_files
+    if not files:
+        return
+    console.print(
+        f"[yellow]Evidence incomplete[/yellow]: {safe(len(files))} file(s) not read; every claim "
+        "that would be HOLDING is UNKNOWN instead",
+        highlight=False,
+    )
+    for f in files[:SKIPPED_SHOWN]:
+        console.print(f"  not read  {safe(f.path)}: {safe(f.reason)}", highlight=False)
+    if len(files) > SKIPPED_SHOWN:
+        console.print(
+            f"  ... and {safe(len(files) - SKIPPED_SHOWN)} more file(s) not read (list capped "
+            f"at {safe(SKIPPED_SHOWN)}; all are in the JSON report)",
+            highlight=False,
+        )
 
 
 @app.command()
@@ -828,6 +859,13 @@ def gate_cmd(
         f"{safe(values['drifting'])} drifting" + (" -> FAIL" if failed else " -> pass"),
         highlight=False,
     )
+    if gated.skipped_files:
+        # L-037: a pass on incomplete evidence must say so.
+        console.print(
+            f"evidence incomplete: {safe(len(gated.skipped_files))} file(s) not read, so no "
+            "claim is HOLDING (see the report)",
+            highlight=False,
+        )
     if github_output is not None:
         try:
             with github_output.open("a", encoding="utf-8", newline="\n") as fh:

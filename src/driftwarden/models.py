@@ -62,6 +62,10 @@ class Decision(BaseModel):
     format: AdrFormat
     superseded_by: str | None = None
     chosen_option: str | None = None
+    notes: list[str] = Field(
+        default_factory=list,
+        description="Parser notes, e.g. front matter that could not be parsed (L-037).",
+    )
 
 
 class DependencyRef(BaseModel):
@@ -311,6 +315,13 @@ class Verdict(BaseModel):
     )
     consistency: Consistency | None = Field(
         default=None, description="G6 vote record; None for a single, unvoted judgement."
+    )
+    evidence_omitted: int = Field(
+        default=0,
+        ge=0,
+        description="Evidence items of the cited kinds that were found but are not in "
+        "``evidence`` (per-group cap, or the verdict's own short list). Reporters state "
+        "it so a capped list never reads as the whole (L-037).",
     )
 
     @property

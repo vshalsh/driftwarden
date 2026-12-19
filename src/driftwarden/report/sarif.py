@@ -220,6 +220,12 @@ def _finding_result(f: Finding, commit: str, since: TimelineRow | None = None) -
         "claimId": c.id,
         "evidence": [e.id for e in f.evidence],
     }
+    if v.evidence_omitted:
+        # L-037 (S2-1): the evidence list is capped; state the true total.
+        props["evidenceOmitted"] = v.evidence_omitted
+        props["evidenceTotal"] = len(f.evidence) + v.evidence_omitted
+    if len(related) > MAX_RELATED:
+        props["relatedLocationsCapped"] = {"shown": MAX_RELATED, "total": len(related)}
     if f.in_change is not None:
         props["inChange"] = f.in_change
     if since is not None and v.status == "VIOLATED":

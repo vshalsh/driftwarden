@@ -81,7 +81,13 @@ from typing import Any
 
 from driftwarden.grounding.ledger import Ledger
 from driftwarden.judge.evidence import EvidenceSet
-from driftwarden.judge.judge import Judge, gate, rule_verdict
+from driftwarden.judge.judge import (
+    INCOMPLETE_PREFIX,
+    Judge,
+    gate,
+    is_incomplete_holding,
+    rule_verdict,
+)
 from driftwarden.llm.base import JsonResult, LLMError, LLMResponse, Provider
 from driftwarden.llm.schema import Schema
 from driftwarden.models import (
@@ -264,6 +270,8 @@ class ConsistencyRunner:
         if rule_decided and v.origin == "rule" and v.grounding == "VERIFIED":
             if v.status != "UNKNOWN":
                 return "the rules decided the claim (rule verdict stands whatever the model says)"
+            if v.rationale.startswith(INCOMPLETE_PREFIX):
+                return "evidence incomplete: the would-be HOLDING stays UNKNOWN whatever the model"
         return None
 
     # ------------------------------------------------------------------ public
@@ -271,7 +279,8 @@ class ConsistencyRunner:
     def run(self, claim: Claim, es: EvidenceSet | None = None) -> Verdict:
         """The voted verdict on ``claim`` (see the module docstring)."""
         es = es or self.judge.evidence(claim)  # once: every run sees the same evidence
-        rule_decided = rule_verdict(claim, es).status != "UNKNOWN"
+        ruled = rule_verdict(claim, es)
+        rule_decided = ruled.status != "UNKNOWN" or is_incomplete_holding(ruled, es)
         self.stats["claims"] += 1
         verdicts: list[Verdict] = []
         votes: list[RunVote] = []

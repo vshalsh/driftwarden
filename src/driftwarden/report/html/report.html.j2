@@ -47,7 +47,7 @@
 {% if f["since"] %}<dt>Since</dt><dd>{% if f["since"]["known"] %}first violated at commit <code class="dw-mono" title="{{ f["since"]["full"] }}">{{ f["since"]["commit"] }}</code>{% if f["since"]["date"] %} ({{ f["since"]["date"] }}){% endif %}{% if f["since"]["subject"] %} <q>{{ f["since"]["subject"] }}</q>{% endif %}{% if f["since"]["root"] %}; violated since the first commit{% endif %}{% else %}{{ f["since"]["text"] }}{% endif %}</dd>{% endif %}
 {% for n in f["notes"] %}<dt>Note</dt><dd>{{ n }}</dd>{% endfor %}
 </dl>
-<h4 class="dw-sub">Evidence ({{ f["evidence"]|length }})</h4>
+<h4 class="dw-sub">Evidence ({{ f["evidence"]|length }}{% if f["evidence_omitted"] %} of {{ f["evidence"]|length + f["evidence_omitted"] }} found; {{ f["evidence_omitted"] }} more not listed: the list is capped{% endif %})</h4>
 {{ evidence_list(f["evidence"]) }}
 <footer class="dw-card__foot">{{ grounding(f["grounding"], f["consistency"]) }}</footer>
 </article>
@@ -61,7 +61,7 @@
 {{ adr_loc(f["adr"], " dw-row__loc") }}
 {% if f["rationale"] %}<span class="dw-row__why">{{ f["rationale"] }}</span>{% endif %}
 {% if f["not_judged_reason"] %}<span class="dw-row__why">Not judged: {{ f["not_judged_reason"] }}</span>{% endif %}
-{% if f["evidence"] %}<span class="dw-row__why">{{ f["evidence"]|length }} evidence item{{ "" if f["evidence"]|length == 1 else "s" }}: {% for e in f["evidence"] %}<code class="dw-loc" dir="ltr">{{ e["label"] }}</code>{{ ", " if not loop.last }}{% endfor %}</span>{% endif %}
+{% if f["evidence"] %}<span class="dw-row__why">{{ f["evidence"]|length }} evidence item{{ "" if f["evidence"]|length == 1 else "s" }}{% if f["evidence_omitted"] %} listed of {{ f["evidence"]|length + f["evidence_omitted"] }} found (the list is capped){% endif %}: {% for e in f["evidence"] %}<code class="dw-loc" dir="ltr">{{ e["label"] }}</code>{{ ", " if not loop.last }}{% endfor %}</span>{% endif %}
 </li>
 {%- endmacro -%}
 <!doctype html>
@@ -123,6 +123,7 @@
 <li><a href="#unknown">{{ badge("UNKNOWN", v.unknown|length) }}</a></li>
 </ul>
 <p class="dw-scope">{{ v.summary.decisions_judged }} of {{ v.summary.decisions }} decisions judged · {{ v.summary.claims_judged }} of {{ v.summary.claims }} claims judged · {{ v.gs.verified }} of {{ v.gs.total }} verifier checks passed{% if v.demoted %} · {{ v.demoted }} item{{ "" if v.demoted == 1 else "s" }} moved to Could not verify by the report-time evidence re-check{% endif %}</p>
+{% if v.skipped_total %}<p class="dw-scope"><a href="#not-read">Evidence incomplete: {{ v.skipped_total }} file{{ "" if v.skipped_total == 1 else "s" }} not read</a>, so no claim is shown as holding; a claim that would hold is Unknown.</p>{% endif %}
 {% if v.pr_mode %}<p class="dw-scope">PR mode{% if v.meta.changed_paths is not none %}: {{ v.meta.changed_paths }} changed path{{ "" if v.meta.changed_paths == 1 else "s" }}{% endif %} · {{ v.in_change_count }} of {{ v.violated|length + v.drifting|length }} violated or drifting findings are in this change; they are listed first.</p>{% endif %}
 </div>
 </nav>
@@ -284,6 +285,15 @@
 </table>
 </div>
 </section>
+
+{% if v.skipped_total %}
+<section id="not-read" class="dw-section" aria-labelledby="not-read-h">
+<h2 id="not-read-h" class="dw-h2">Files not read ({{ v.skipped_total }})</h2>
+<p class="dw-lede">These files could hold evidence but were not read (for example over the 2 MiB per-file parse limit). A violation inside them cannot be seen, so no claim is reported as holding while any is listed.</p>
+<ul class="dw-reasons">{% for f in v.skipped %}<li><code class="dw-loc" dir="ltr">{{ f["path"] }}</code>: {{ f["reason"] }}</li>{% endfor %}</ul>
+{% if v.skipped_total > v.skipped|length %}<p class="dw-lede">… and {{ v.skipped_total - v.skipped|length }} more file{{ "" if v.skipped_total - v.skipped|length == 1 else "s" }} not read (list capped at {{ v.skipped|length }}; all are in the JSON report).</p>{% endif %}
+</section>
+{% endif %}
 
 {% if v.notes %}
 <section id="notes" class="dw-section" aria-labelledby="notes-h">
