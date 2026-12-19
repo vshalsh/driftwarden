@@ -248,28 +248,39 @@ def _as_text(data: bytes, path: str) -> str | None:
 _NUL_REASON = "contains NUL bytes (binary content in a source or manifest file); not read"
 
 
-def _unread_text(path: str) -> tuple[str, str] | None:
-    """A file selected by name as source or manifest whose content is binary (a NUL
-    byte after decoding): it could hold evidence but is not read, so it is an
-    evidence gap (L-039 N2), never a silent skip. Files with a binary extension
-    (png, so, jar, zip, ...) and extensionless files (compiled executables) stay
-    ignored."""
-    if _wanted(path) and not is_binary(b"", path):
+def _source_like(path: str, head: bytes | None = None) -> bool:
+    """The snapshot loaders' own rule for "could hold evidence": a source or manifest
+    file name, or an extensionless file whose shebang (in ``head``) the indexer
+    recognises (``bin/worker`` with ``#!/usr/bin/env python3``). A binary extension
+    (png, so, jar, zip, ...) never is."""
+    if is_binary(b"", path):
+        return False
+    return _wanted(path) or detect_language(path, head or None) in TEXT_LANGUAGES
+
+
+def _unread_text(path: str, head: bytes | None = None) -> tuple[str, str] | None:
+    """A source-like file (:func:`_source_like`) whose content is binary (a NUL byte
+    after decoding): it could hold evidence but is not read, so it is an evidence gap
+    (L-039 N2), never a silent skip. Binary-extension files and extensionless files
+    without a recognised shebang (compiled executables) stay ignored."""
+    if _source_like(path, head):
         return path, _NUL_REASON
     return None
 
 
-def _citable(path: str, skipped: list[tuple[str, str]]) -> bool:
+def _citable(path: str, skipped: list[tuple[str, str]], head: Callable[[], bytes | None]) -> bool:
     """Whether ``path`` can be cited as evidence. A path the G2 verifier rejects
     (a newline or other control character, a backslash, ...) could only yield
     evidence that fails verification and so demotes the whole claim (L-039 N4).
     Such a file is left out of the snapshot instead; when it is a source or
     manifest file it is listed as not read under a safely escaped name, so the
-    other files' evidence stands and a would-be HOLDING is UNKNOWN."""
+    other files' evidence stands and a would-be HOLDING is UNKNOWN. Source-like is
+    decided as the loaders decide it (:func:`_source_like`): an extensionless file is
+    classified by its shebang, read through ``head`` only for such a path."""
     problem = path_problem(path)
     if problem is None:
         return True
-    if _wanted(path) or detect_language(path) in TEXT_LANGUAGES:
+    if _source_like(path, head() if _maybe_script(path) else None):
         skipped.append(
             (escape_path(path), f"path cannot be cited as evidence ({problem}); not read")
         )
@@ -331,10 +342,22 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
     sha = git.resolve_commit(root, commit)
     excludes = _Excludes(list(cfg.exclude))
     skipped: list[tuple[str, str]] = []
+
+    def blob_head(e: git.TreeEntry) -> Callable[[], bytes | None]:
+        def read() -> bytes | None:
+            if e.mode == "120000" or not e.size:
+                return None
+            try:
+                return git.read_blobs(root, [e.sha])[e.sha][:SNIFF_BYTES]
+            except (git.GitError, KeyError, OSError):
+                return b"#!/bin/sh\n"  # unreadable: fail closed (counted as source)
+
+        return read
+
     entries = [
         e
         for e in git.tree_entries(root, sha)
-        if _safe(e.path) and not excludes(e.path) and _citable(e.path, skipped)
+        if _safe(e.path) and not excludes(e.path) and _citable(e.path, skipped, blob_head(e))
     ]
     want = [e for e in entries if e.mode != "120000" and e.size <= MAX_PARSE_BYTES]
     # Extensionless files may be scripts with a shebang (bin/worker): read them too and
@@ -366,7 +389,7 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
             binary = text is None
             lang = None if binary else detect_language(e.path, data[:SNIFF_BYTES])
             file_entries.append(FileEntry(e.path, e.size, lang, binary, tracked=True))
-            if text is None and (gap := _unread_text(e.path)):
+            if text is None and (gap := _unread_text(e.path, data[:SNIFF_BYTES])):
                 skipped.append(gap)
             if text is None or (not _wanted(e.path) and lang not in TEXT_LANGUAGES):
                 continue
@@ -395,12 +418,27 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
     )
 
 
+def _file_head(root: Path, f: FileEntry) -> Callable[[], bytes | None]:
+    """Lazily read the first ``SNIFF_BYTES`` of a working-tree file (never a symlink)."""
+
+    def read() -> bytes | None:
+        if f.is_symlink:
+            return None
+        try:
+            with open(root / f.path, "rb") as fh:
+                return fh.read(SNIFF_BYTES)
+        except OSError:
+            return b"#!/bin/sh\n"  # unreadable: fail closed (counted as source)
+
+    return read
+
+
 def _worktree_snapshot(root: Path, cfg: Config) -> Snapshot:
     skipped: list[tuple[str, str]] = []
     listed = index_files(root, cfg.exclude)
     files = FileIndex(
         root=listed.root,
-        files=[f for f in listed.files if _citable(f.path, skipped)],
+        files=[f for f in listed.files if _citable(f.path, skipped, _file_head(root, f))],
         source=listed.source,
         skipped=listed.skipped,
     )
@@ -418,6 +456,12 @@ def _worktree_snapshot(root: Path, cfg: Config) -> Snapshot:
             if big:
                 skipped.append(big)
             continue
+        if f.is_binary and _maybe_script(f.path):
+            # An extensionless file the index saw as binary (NUL bytes): a shebang
+            # script with a NUL is an evidence gap, a compiled executable is not.
+            if gap := _unread_text(f.path, _file_head(root, f)()):
+                skipped.append(gap)
+            continue
         if not (_wanted(f.path) or f.language in TEXT_LANGUAGES):  # shebang scripts too
             continue
         try:
@@ -426,7 +470,7 @@ def _worktree_snapshot(root: Path, cfg: Config) -> Snapshot:
             skipped.append((f.path, f"could not be read ({type(exc).__name__}); not read"))
             continue
         text = _as_text(data, f.path)
-        if text is None and (gap := _unread_text(f.path)):
+        if text is None and (gap := _unread_text(f.path, data[:SNIFF_BYTES])):
             skipped.append(gap)
         if text is not None and f.size <= MAX_PARSE_BYTES:
             texts[f.path] = text

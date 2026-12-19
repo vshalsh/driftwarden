@@ -504,3 +504,61 @@ def test_n8_capped_evidence_is_one_plain_sentence():
     assert omitted_lines(5, 3, 0) == ["- … and 3 more evidence item(s)"]
     assert omitted_lines(5, 0, 0) == []
     assert MARKER_PREFIX == "[REDACTED:"
+
+
+# =========================================================================== review P2:
+# uncitable / NUL extensionless scripts are classified by shebang, like the loaders do
+
+
+@pytest.mark.parametrize(
+    "shebang",
+    [b"#!/usr/bin/env python3\n", b"#!/bin/sh\n", b"#!/usr/bin/env node\n"],
+)
+def test_p2_uncitable_shebang_script_is_an_evidence_gap(tmp_path, shebang):
+    if not _newline_name_supported(tmp_path):
+        pytest.skip("file system does not allow a newline in a file name")
+    repo = make(
+        tmp_path,
+        {
+            "docs/adr/0001-pymongo.md": adr("We will not use pymongo."),
+            "bin/work\ner": shebang + b"import pymongo\n",
+            "bin/elf\nbin": b"\x7fELF\x02\x01\x01import pymongo\n",  # not a script
+            "src/ok.py": "import os\n",
+        },
+    )
+    for commit in ("HEAD", WORKTREE):
+        assert [p for p, _ in load_snapshot(repo, commit).gaps()] == ["bin/work\\x0aer"], commit
+    res = scan(repo)
+    assert res.exit_code == 0, res.output
+    assert "0 HOLDING, 1 UNKNOWN" in res.output and "bin/work\\x0aer" in res.output
+
+
+def test_p2_nul_shebang_script_is_an_evidence_gap(tmp_path):
+    repo = make(
+        tmp_path,
+        {
+            "docs/adr/0001-pymongo.md": adr("We will not use pymongo."),
+            "bin/worker": b"#!/usr/bin/env python3\nimport pymongo\x00\n",
+            "bin/tool": b"\x7fELF\x00import pymongo",  # compiled: stays ignored
+            "src/ok.py": "import os\n",
+        },
+    )
+    for commit in ("HEAD", WORKTREE):
+        assert [p for p, _ in load_snapshot(repo, commit).gaps()] == ["bin/worker"], commit
+    res = scan(repo)
+    assert res.exit_code == 0, res.output
+    assert "0 HOLDING, 1 UNKNOWN" in res.output
+
+
+def test_p2_extensionless_binaries_alone_stay_holding(tmp_path):
+    repo = make(
+        tmp_path,
+        {
+            "docs/adr/0001-pymongo.md": adr("We will not use pymongo."),
+            "bin/tool": b"\x7fELF\x00import pymongo",
+            "src/ok.py": "import os\n",
+        },
+    )
+    res = scan(repo)
+    assert res.exit_code == 0, res.output
+    assert "1 HOLDING" in res.output and "Evidence incomplete" not in res.output
