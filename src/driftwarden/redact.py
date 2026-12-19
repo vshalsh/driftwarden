@@ -23,8 +23,18 @@ What is replaced (each with a visible ``[REDACTED:<kind>]`` marker):
   that starts inside a PEM block whose BEGIN line it does not include is safe.
 * Credentials in URLs (``scheme://user:password@host``).
 * The value of an assignment whose name says it is a secret (``password``,
-  ``secret``, ``token``, ``api_key``, ...) when the value is long enough
-  (8+ characters quoted, 12+ unquoted).
+  ``secret``, ``token``, ``api_key``, ...) when the value is long enough:
+  a quoted value of 8+ characters is replaced through its closing quote (same
+  quote character, backslash escapes honoured), so a passphrase with spaces or
+  punctuation (``password = "correct horse battery staple"``) is covered (L-039
+  N1); an unquoted single token of 12+ characters; and an unquoted YAML/INI
+  style value of 8+ characters up to the end of the line
+  (``password: correct horse``, ``secret = two words``). The end-of-line rule
+  needs a blank after the operator and the key first on its line, comment or
+  list item (``# password: x``, ``- token: x``), and skips a Titlecase prose
+  label (``Token: ...`` in an ADR), prose (``customer secrets: ...``), a path
+  (``/etc/passwd: ...``), a value that holds a call ``(`` and a bare
+  ``scheme://`` URL, so ADR prose and code are not blanked out.
 
 This is **best effort**, not a secret scanner: anything that does not match one
 of these shapes is shown as written. Keep secrets out of source control.
@@ -183,10 +193,16 @@ def _secret_name(name: str) -> bool:
     return any(pair in _SECRET_PAIRS for pair in zip(words, words[1:], strict=False))
 
 
-_ASSIGN_QUOTED = re.compile(
-    r"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]{1,64}[\"']?[ \t]{0,5}(?:=>|:=|[:=])[ \t]{0,5})"
-    r"([\"'])([^\"'\s]{8,})\2"
-)
+# The ``name op`` prefix of an assignment. Only the short, bounded prefix is
+# matched by a regex; the value is scanned by hand (see _redact_assignments).
+_ASSIGN_PREFIX = re.compile(
+    r"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]{1,64})([\"']?[ \t]{0,5}(?:=>|:=|={1,3}|:)[ \t]{0,5})"
+)  # '==' / '===' too: comparing a secret name with a literal discloses the literal
+_QUOTED_MIN = 8
+_LINE_VALUE_MIN = 8
+_KEY_BEFORE = frozenset("\r\n#;,{(-*`\"'")  # what may precede a key (end-of-line rule)
+_TITLE_LABEL = re.compile(r"[A-Z][a-z]+")
+_URL_HEAD = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,20}://")
 _ASSIGN_BARE = re.compile(
     r"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]{1,64}[ \t]{0,5}[:=][ \t]{0,5})"
     r"([A-Za-z0-9+/_\-!@%^*~]{12,}={0,2})(?![^\s,;&#])"
@@ -284,11 +300,148 @@ def _leading_ws(line: str) -> str:
     return line[: len(line) - len(line.lstrip(" \t"))]
 
 
-def _assign_quoted(m: re.Match[str]) -> str:
-    name, q, value = m.group(1), m.group(2), m.group(3)
-    if _ONE_MARKER.fullmatch(value) or not _secret_name(name):
-        return m.group(0)  # a value that is exactly one marker is already redacted
-    return f"{name}{q}{marker('secret')}{q}"
+def _quoted_end(text: str, start: int, q: str) -> int:
+    """Index of the closing ``q`` for a value opened just before ``start``, or of
+    the end of the line (``\\n`` or end of text) when it is never closed. A
+    backslash escapes the next character but never a line break, so the scan
+    stays on one line. One forward pass (linear)."""
+    n = len(text)
+    k = start
+    while k < n:
+        c = text[k]
+        if c == "\n" or c == q:
+            return k
+        k += 2 if c == "\\" and k + 1 < n and text[k + 1] != "\n" else 1
+    return n
+
+
+class _LineFacts:
+    """Per-line facts for the end-of-line rule, cached so that many assignment
+    prefixes on one long line never rescan it (keeps the pass linear). Queries
+    come with non-decreasing ``j``, so each cached "next index" is reused until
+    the scan passes it."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.eol = -1  # end of the line holding the last query
+        self.vend = -1  # eol minus trailing blanks
+        self.ws = -1  # next blank at/after the last query, or vend
+        self.paren = -1  # next '(' at/after the last query, or vend
+
+    def line_end(self, j: int) -> int:
+        if j > self.eol:
+            t = self.text
+            e = t.find("\n", j)
+            self.eol = len(t) if e < 0 else e
+            v = self.eol
+            while v > j and t[v - 1] in " \t\r":
+                v -= 1
+            self.vend = v
+            self.ws = self.paren = -1
+        return self.eol
+
+    def _next(self, cached: int, j: int, chars: str) -> int:
+        if cached >= j:
+            return cached
+        t, k, end = self.text, j, self.vend
+        while k < end and t[k] not in chars:
+            k += 1
+        return k
+
+    def _key_position(self, start: int) -> bool:
+        """The key at ``start`` is the first token of its line, comment, list item or
+        mapping entry: only blanks separate it from the start of the line or from one
+        of ``# // - { ( , ; * ` " '``. The blanks walked back over end at the previous
+        token, so no character is walked twice across keys (linear)."""
+        t = self.text
+        k = start - 1
+        while k >= 0 and t[k] in " \t":
+            k -= 1
+        if k < 0 or t[k] in _KEY_BEFORE:
+            return True
+        return t[k] == "/" and k > 0 and t[k - 1] == "/"
+
+    def value_secret(self, name: str, sep: str, start: int, j: int) -> tuple[bool, int]:
+        """Whether the unquoted value text[j:vend] of the key at ``start`` is
+        redacted; and vend."""
+        self.line_end(j)
+        vend = self.vend
+        if vend - j < _LINE_VALUE_MIN:
+            return False, vend
+        if sep[-1:] not in (" ", "\t"):
+            return False, vend  # "key: value" / "key = value" style only, not "etc/passwd:3"
+        if not self._key_position(start):
+            return False, vend  # "customer secrets: ..." is prose; "/etc/passwd: x" a path
+        if _TITLE_LABEL.fullmatch(name):
+            return False, vend  # "Token: we use JWTs" is an ADR prose label, not config
+        t = self.text
+        if t.startswith(MARKER_PREFIX, j) and _ONE_MARKER.fullmatch(t, j, vend):
+            return False, vend
+        self.paren = self._next(self.paren, j, "(")
+        if self.paren < vend:
+            return False, vend  # a call is code, not a literal
+        self.ws = self._next(self.ws, j, " \t")
+        if _URL_HEAD.match(t, j, vend) and self.ws >= vend:
+            return False, vend  # a bare URL: URL credentials have their own pass
+        if ":" not in sep and self.ws >= vend:
+            return False, vend  # one bare token after '=': the 12+ char bare rule decides
+        return True, vend
+
+
+def _redact_assignments(text: str) -> str:
+    """Replace the value of every secret-named assignment (see module doc).
+
+    A forward scan: the bounded ``name op`` prefix is found by regex, the value
+    is scanned by hand to its closing quote or the end of the line, and the scan
+    resumes after it. A prefix whose name is not secret resumes right after the
+    prefix, so a secret assignment nested in a non-secret string
+    (``msg = "password = 'two words'"``) is still found. Every character is
+    consumed by at most one value scan, so the whole pass is linear.
+    """
+    if "=" not in text and ":" not in text:
+        return text
+    out: list[str] = []
+    pos = 0  # text[:pos] is already emitted
+    scan = 0
+    n = len(text)
+    facts = _LineFacts(text)
+    while True:
+        m = _ASSIGN_PREFIX.search(text, scan)
+        if m is None:
+            break
+        name, sep = m.group(1), m.group(2)
+        j = m.end()
+        if not _secret_name(name):
+            scan = j
+            continue
+        if j < n and text[j] in "\"'":
+            q = text[j]
+            if text.startswith(q * 3, j):  # Python triple quote: close on q*3
+                eol = facts.line_end(j)
+                k = text.find(q * 3, j + 3, eol)
+                k, width, opened = (eol, 0, j + 3) if k < 0 else (k, 3, j + 3)
+            else:
+                k = _quoted_end(text, j + 1, q)
+                width = 1 if k < n and text[k] == q else 0
+                opened = j + 1
+            value = text[opened:k]
+            if len(value) >= _QUOTED_MIN and not _ONE_MARKER.fullmatch(value):
+                out.append(text[pos:opened])
+                out.append(marker("secret"))
+                pos = k
+            scan = k + width
+            continue
+        secret, vend = facts.value_secret(name, sep, m.start(), j)
+        if secret:
+            out.append(text[pos:j])
+            out.append(marker("secret"))
+            pos = scan = vend
+        else:
+            scan = j
+    if not out:
+        return text
+    out.append(text[pos:])
+    return "".join(out)
 
 
 def _assign_bare(m: re.Match[str]) -> str:
@@ -333,7 +486,7 @@ def _redact_once(text: str) -> str:
     out = _AWS_SECRET.sub(lambda m: m.group(1) + marker("aws-secret-key"), out)
     for kind, rx in _SHAPES:
         out = rx.sub(marker(kind), out)
-    out = _ASSIGN_QUOTED.sub(_assign_quoted, out)
+    out = _redact_assignments(out)
     out = _ASSIGN_BARE.sub(_assign_bare, out)
     return out
 

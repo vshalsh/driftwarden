@@ -15,7 +15,7 @@ Every finding comes with `file:line@commit` evidence that a deterministic verifi
 ## Quick start
 
 ```bash
-pip install -e ".[dev]"                     # from a checkout; not on PyPI before v0.1.0
+pip install "driftwarden @ git+https://github.com/vshalsh/driftwarden"   # or: pip install driftwarden-*.whl
 cd your-repo
 driftwarden scan .                          # auto: llm if ANTHROPIC_API_KEY is set, else offline
 driftwarden scan . --mode offline           # no network, no key
@@ -25,6 +25,10 @@ driftwarden scan . --format json,md,sarif   # report files in .driftwarden/ (or 
 driftwarden report .driftwarden/driftwarden.json --format md,sarif --out ../dw-out/   # re-render, no rescan
 driftwarden --version
 ```
+
+`pip install driftwarden` works once v0.1.0 is on PyPI; a built wheel installs the same
+way (`pip install dist/driftwarden-<version>-py3-none-any.whl`). Contributors install from a
+checkout instead, with the test and lint tools: `pip install -e ".[dev]"`.
 
 Reports go to `<repo>/.driftwarden/` by default, which ignores itself. A path you give
 to `--json-out` or `--out` is used as is: point it outside the repository (as above), or
@@ -50,7 +54,8 @@ is listed but never judged.
 
 Evidence quotes the source line it cites. Secret-like text on that line (GitHub, AWS,
 Slack, Stripe and Google keys, JWTs, PEM private keys, `user:password@` in URLs, and
-long values assigned to names such as `password` or `api_key`) is replaced by a marker
+long values assigned to names such as `password` or `api_key`, including quoted
+passphrases with spaces) is replaced by a marker
 such as `[REDACTED:github-token]` when the evidence is captured. Every output inherits
 this: the reports, the PR comment, the job summary, the terminal and the grounding
 ledger. The verifier redacts the file text the same way before it compares, so redacted
@@ -110,11 +115,19 @@ the decision's VERIFIED G1 record, or the finding is *Could not verify* (re-scan
   in the terminal summary, the Markdown report, the PR comment, the HTML report and the
   JSON (`skipped_files`). UNKNOWN does not change the exit code (0 when nothing is
   VIOLATED), so read the "evidence incomplete" line before treating a pass as "all good",
-  or exclude generated files with `exclude` in the config. Binary files (NUL bytes) and
-  extensionless files over the limit are not counted as skipped source.
+  or exclude generated files with `exclude` in the config. A file named as source or as a
+  manifest (`.py`, `package.json`, ...), or an extensionless script with a recognised
+  shebang, whose content holds NUL bytes is listed as not read too. Files with a binary
+  extension (`.png`, `.so`, `.jar`, `.zip`, ...), extensionless binaries and extensionless
+  files over the limit are not counted as skipped source.
+- **File names the verifier cannot cite** (a newline, tab or other control character, or a
+  backslash) never verify. When a verdict has other evidence of the same kind, such an
+  item is left out of its citations with an "evidence incomplete" note naming the file
+  (escaped, `src/a\x0ab.py`), so the verdict stands; when it is the only evidence, the
+  finding is *Could not verify*.
 - **Evidence lists are capped** at 50 items per group (relation, kind, production). Every
-  report states the true total ("300 found, 5 shown here (45 in the full report, 250 not
-  listed: the list is capped)"); SARIF results carry `evidenceTotal` / `evidenceOmitted`.
+  report states the true total ("300 evidence item(s) found, 5 shown here, 50 in the full
+  report (the list is capped)"); SARIF results carry `evidenceTotal` / `evidenceOmitted`.
 - **Status:** only `accepted` decisions are judged; an ADR without a status is `unknown` and
   is listed as not judged. **YAML front matter that is not valid YAML** (for example an
   unclosed `[` or quote, or an unquoted `title: Use: Postgres`) is not guessed from: the
@@ -231,6 +244,14 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
   accepted) are not detected. Each one is judged on its own.
 - Files over the size limit (2 MiB) are not read, and they make the verdicts that depend
   on them UNKNOWN. Each claim keeps at most 50 evidence items per kind of evidence.
+- `--json-out FILE` and `--out DIR` are used exactly as given: an existing file at that
+  path (even a tracked one, such as an ADR) is overwritten without asking. Point them
+  outside the repository or at an ignored path.
+- Run output is never written through a symlink in the repository: a committed
+  `.driftwarden` symlink (or an `--out` reached through a symlink into the repository) makes
+  `scan` exit 2. The `.driftwarden/.gitignore` is written only when the scan creates that
+  directory.
+- Secret redaction is best effort (see [Secrets in evidence](#secrets-in-evidence)).
 - `driftwarden verify` (re-verify a ledger on its own) is not available yet. `scan`
   verifies every record, and `report` re-gates a saved report.
 
@@ -240,8 +261,13 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
 |---|---|
 | 0 | No VIOLATED claim and no G1 grounding mismatch |
 | 1 | At least one VERIFIED claim is VIOLATED |
-| 2 | Usage or config error (including `--mode llm` with no usable provider) |
-| 3 | G1 grounding mismatch: an ADR decision or claim quote is not at its cited lines. Wins over 1 |
+| 2 | Usage or config error (including `--mode llm` with no usable provider, an invalid root `pyproject.toml`, or a symlinked output directory) |
+| 3 | G1 grounding mismatch: an ADR decision or claim quote is not at its cited lines. Wins over 1. Only `scan` and `report --exit-code` return 3 |
+
+`gate` (the GitHub Action's pass/fail check) is narrower: it exits 1 only for a VERIFIED
+violation (with `--fail-on verified-violation`, the default) and never fails on a G1
+mismatch, a *Could not verify* item or a drifting claim; 2 means an unreadable report or
+an unwritable output file.
 
 ## Architecture
 
