@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from driftwarden.grounding.ledger import new_run_id
+from driftwarden.outdir import make_self_ignored, symlink_problem
 
 OUT_DIR = ".driftwarden"
 _SUBDIR = Path("logs") / "llm"
@@ -52,13 +53,11 @@ def _fallback_dirs(root: Path) -> list[Path]:
 def resolve_base(root: Path) -> Path | None:
     """``<root>/.driftwarden`` if writable, else a fallback dir, else None."""
     base = root / OUT_DIR
-    if _writable(base):
-        ignore = base / ".gitignore"
-        if not ignore.exists():
-            try:
-                ignore.write_text("# Written by driftwarden; run output, not source.\n*\n")
-            except OSError:
-                pass
+    created = not os.path.lexists(base)
+    # L-039 N3: never through a symlink in (or into) the repository; the .gitignore
+    # goes only into a directory this call created.
+    if symlink_problem(root, base) is None and _writable(base):
+        make_self_ignored(base, created=created)
         return base
     for alt in _fallback_dirs(root):
         if _writable(alt):

@@ -98,9 +98,12 @@ working-tree file that could not be read. Every claim then carries an
 would-be HOLDING into UNKNOWN "evidence incomplete" (L-037, fail closed; this
 replaces the earlier "HOLDING with a note" policy, which let a violation in an
 oversized file pass a CI gate). VIOLATED / DRIFTING found in the files that were
-read stand. Known limit: an extensionless file over the limit is not classified
-(its shebang is not read), so it is not listed; nor are binary files (NUL bytes),
-which no interpreter loads as source.
+read stand. A file selected by name as source or manifest (``.py``,
+``requirements.txt``, ...) whose content holds a NUL byte is listed too (L-039 N2):
+it is not parsed, but it is not silently treated as binary either. Known limit: an
+extensionless file over the limit is not classified (its shebang is not read), so
+it is not listed; nor are files with a binary extension (png, so, jar, zip, ...) or
+extensionless binaries, which no interpreter loads as source.
 
 Known limits: Python imports are matched by module name, so a distribution
 whose import name differs from every catalog/literal pattern is found only
@@ -121,6 +124,7 @@ from pydantic import BaseModel, Field
 
 from driftwarden import git
 from driftwarden.config import Config
+from driftwarden.grounding.verify import escape_path, path_problem
 from driftwarden.index.files import (
     MAX_PARSE_BYTES,
     SNIFF_BYTES,
@@ -241,6 +245,37 @@ def _as_text(data: bytes, path: str) -> str | None:
     return None if "\x00" in text else text
 
 
+_NUL_REASON = "contains NUL bytes (binary content in a source or manifest file); not read"
+
+
+def _unread_text(path: str) -> tuple[str, str] | None:
+    """A file selected by name as source or manifest whose content is binary (a NUL
+    byte after decoding): it could hold evidence but is not read, so it is an
+    evidence gap (L-039 N2), never a silent skip. Files with a binary extension
+    (png, so, jar, zip, ...) and extensionless files (compiled executables) stay
+    ignored."""
+    if _wanted(path) and not is_binary(b"", path):
+        return path, _NUL_REASON
+    return None
+
+
+def _citable(path: str, skipped: list[tuple[str, str]]) -> bool:
+    """Whether ``path`` can be cited as evidence. A path the G2 verifier rejects
+    (a newline or other control character, a backslash, ...) could only yield
+    evidence that fails verification and so demotes the whole claim (L-039 N4).
+    Such a file is left out of the snapshot instead; when it is a source or
+    manifest file it is listed as not read under a safely escaped name, so the
+    other files' evidence stands and a would-be HOLDING is UNKNOWN."""
+    problem = path_problem(path)
+    if problem is None:
+        return True
+    if _wanted(path) or detect_language(path) in TEXT_LANGUAGES:
+        skipped.append(
+            (escape_path(path), f"path cannot be cited as evidence ({problem}); not read")
+        )
+    return False
+
+
 def _maybe_script(path: str) -> bool:
     """An extensionless file the name alone cannot classify (``bin/worker``)."""
     name = path.rsplit("/", 1)[-1]
@@ -295,7 +330,12 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
         return _worktree_snapshot(root, cfg)
     sha = git.resolve_commit(root, commit)
     excludes = _Excludes(list(cfg.exclude))
-    entries = [e for e in git.tree_entries(root, sha) if _safe(e.path) and not excludes(e.path)]
+    skipped: list[tuple[str, str]] = []
+    entries = [
+        e
+        for e in git.tree_entries(root, sha)
+        if _safe(e.path) and not excludes(e.path) and _citable(e.path, skipped)
+    ]
     want = [e for e in entries if e.mode != "120000" and e.size <= MAX_PARSE_BYTES]
     # Extensionless files may be scripts with a shebang (bin/worker): read them too and
     # keep the ones the indexer's shebang detection recognises.
@@ -304,7 +344,7 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
     wanted = {e.path for e in want}
 
     texts: dict[str, str] = {}
-    skipped = [s for s in (_too_large(e.path, e.size) for e in entries if e.mode != "120000") if s]
+    skipped += [s for s in (_too_large(e.path, e.size) for e in entries if e.mode != "120000") if s]
     file_entries: list[FileEntry] = []
     with tempfile.TemporaryDirectory(prefix="driftwarden-snap-") as tmp:
         base = Path(tmp)
@@ -326,6 +366,8 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
             binary = text is None
             lang = None if binary else detect_language(e.path, data[:SNIFF_BYTES])
             file_entries.append(FileEntry(e.path, e.size, lang, binary, tracked=True))
+            if text is None and (gap := _unread_text(e.path)):
+                skipped.append(gap)
             if text is None or (not _wanted(e.path) and lang not in TEXT_LANGUAGES):
                 continue
             dest = base / e.path
@@ -335,7 +377,11 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
         file_entries.sort(key=lambda f: f.path)
         graph = build_import_graph(FileIndex(root=base, files=file_entries, source="git"))
 
-    manifests = [m for m in scan_manifests(root, sha) if not excludes(m.path)]
+    manifests = [
+        m
+        for m in scan_manifests(root, sha)
+        if not excludes(m.path) and path_problem(m.path) is None
+    ]
     skipped.extend(_unparsed(manifests))
     files = FileIndex(root=root, files=file_entries, source=f"git:{sha}")
     return Snapshot(
@@ -350,11 +396,17 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
 
 
 def _worktree_snapshot(root: Path, cfg: Config) -> Snapshot:
-    files = index_files(root, cfg.exclude)
+    skipped: list[tuple[str, str]] = []
+    listed = index_files(root, cfg.exclude)
+    files = FileIndex(
+        root=listed.root,
+        files=[f for f in listed.files if _citable(f.path, skipped)],
+        source=listed.source,
+        skipped=listed.skipped,
+    )
     graph = build_import_graph(files)
     texts: dict[str, str] = {}
     manifests: list[ManifestResult] = []
-    skipped: list[tuple[str, str]] = []
     # Same selection as the commit snapshot: by file name, not by the index's language
     # (requirements*.txt has none), symlinks never followed.
     for f in files:
@@ -374,6 +426,8 @@ def _worktree_snapshot(root: Path, cfg: Config) -> Snapshot:
             skipped.append((f.path, f"could not be read ({type(exc).__name__}); not read"))
             continue
         text = _as_text(data, f.path)
+        if text is None and (gap := _unread_text(f.path)):
+            skipped.append(gap)
         if text is not None and f.size <= MAX_PARSE_BYTES:
             texts[f.path] = text
         res = _manifest_at(f.path, decode_text(data), WORKTREE)

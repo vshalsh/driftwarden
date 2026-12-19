@@ -213,7 +213,7 @@ def path_problem(path: object) -> str | None:
     for ch in path:
         if ch == "\\":
             return "path contains a backslash (repository paths use '/')"
-        if unicodedata.category(ch) in ("Cc", "Cs", "Zl", "Zp") or ch in _BIDI:
+        if _unprintable_path_char(ch):
             return f"path contains control character {ch!r}"
     if path.startswith("/"):
         return "path is absolute"
@@ -225,6 +225,26 @@ def path_problem(path: object) -> str | None:
     if any(seg.casefold() == ".git" for seg in segments):
         return "path points into .git"
     return None
+
+
+def _unprintable_path_char(ch: str) -> bool:
+    return unicodedata.category(ch) in ("Cc", "Cs", "Zl", "Zp") or ch in _BIDI
+
+
+def escape_path(path: str) -> str:
+    """``path`` with a backslash and every character :func:`path_problem` rejects
+    as a control character written as an escape (``\\n`` -> ``\\x0a``), so a
+    file name that cannot be cited can still be named safely in a report (L-039)."""
+    out: list[str] = []
+    for ch in path:
+        if ch == "\\":
+            out.append("\\\\")
+        elif _unprintable_path_char(ch):
+            o = ord(ch)
+            out.append(f"\\x{o:02x}" if o < 0x100 else f"\\u{o:04x}")
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def commit_problem(root: Path, commit: object) -> str | None:
