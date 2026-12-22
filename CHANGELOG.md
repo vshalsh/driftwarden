@@ -29,6 +29,12 @@ All three were reproduced, fixed and covered by tests (`tests/test_l041_fortify.
   the rules read from the same decision is refused. Both are listed under *Could not
   verify*.
 
+- Review of #47 (Codex): an `only` or boundary violation shown by cited evidence is no
+  longer made UNKNOWN because an occurrence of the allowed technology could not be cited;
+  only a `require` verdict depends on that. A model claim is refused as contradicting a
+  rule claim only when both cite the same lines or carry the same scope, so "No Redis in
+  domain/" and "workers/ must use Redis" are both judged.
+
 ### Added
 
 - `DRIFTWARDEN_GIT_TIMEOUT` (seconds, default 300, `0` for no limit): a git call that

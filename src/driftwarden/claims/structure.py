@@ -331,21 +331,42 @@ def fragment_reason(text: str | None, prov: Provenance) -> str | None:
 _OPPOSITE = {"require": ("forbid",), "only": ("forbid",), "forbid": ("require", "only")}
 
 
-def contradiction_reason(kind: str, rule: dict[str, Any], rule_claims: list[Claim]) -> str | None:
+def contradiction_reason(
+    kind: str,
+    rule: dict[str, Any],
+    rule_claims: list[Claim],
+    prov: Provenance | None = None,
+) -> str | None:
     """Why a model claim contradicts a rule claim of the same decision, or None (L-041):
     the rules read "We will not use Kafka" as forbid Kafka, so a model claim that
-    requires Kafka from that decision is refused, not judged."""
+    requires Kafka from that decision is refused, not judged.
+
+    Opposite kinds on the same technology are a contradiction only when the two speak
+    about the same thing: they cite overlapping lines (one sentence, read two ways), or
+    every qualifier (scope, action, ...) is the same on both. "No Redis in domain/" and
+    "workers/ must use Redis" are two decisions, and both are judged."""
     terms = set(_terms(rule, kind)) if kind in _OPPOSITE else set()
     if not terms:
         return None
+    mine = qualifiers(kind, rule)
     for other in rule_claims:
-        if other.kind in _OPPOSITE[kind]:
-            clash = terms & set(_terms(other.rule, other.kind))
-            if clash:
-                return (
-                    f"contradicts rule claim {other.kind}({', '.join(sorted(clash))}) read "
-                    f"from the same decision ({other.source.path}:{other.source.line_start})"
-                )
+        if other.kind not in _OPPOSITE[kind]:
+            continue
+        clash = terms & set(_terms(other.rule, other.kind))
+        if not clash:
+            continue
+        src = other.source
+        same_lines = (
+            prov is not None
+            and prov.path == src.path
+            and prov.line_start <= src.line_end
+            and src.line_start <= prov.line_end
+        )
+        if same_lines or mine == qualifiers(other.kind, other.rule):
+            return (
+                f"contradicts rule claim {other.kind}({', '.join(sorted(clash))}) read "
+                f"from the same decision ({src.path}:{src.line_start})"
+            )
     return None
 
 
@@ -489,7 +510,7 @@ def structure_decision(
             elif why := (
                 fragment_reason(text, prov)
                 or contradiction_reason(
-                    p["kind"], p["rule"], [c for c, _ in verified if c.origin == "rule"]
+                    p["kind"], p["rule"], [c for c, _ in verified if c.origin == "rule"], prov
                 )
             ):
                 # L-041: the quote exists (G1 VERIFIED) but cannot carry this claim.

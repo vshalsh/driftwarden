@@ -194,6 +194,26 @@ def test_violation_shown_by_other_cited_evidence_stands(tmp_path, monkeypatch):
     assert any("src/app.py:2-2" in n and "not citable" in n for n in v.notes)
 
 
+def test_only_violation_stands_when_an_allowed_occurrence_cannot_be_cited(tmp_path, monkeypatch):
+    # Codex on #47: the cited alternative alone proves an ``only`` violation; an
+    # uncitable occurrence of the allowed technology does not put it in doubt.
+    repo = make(
+        tmp_path,
+        {
+            "docs/adr/0001-pg-only.md": adr("PostgreSQL is the only datastore."),
+            "src/db.py": "import psycopg2\n",
+            "src/legacy.py": "import pymongo\n",
+        },
+    )
+    assert only_verdict(scan(repo, tmp_path)).status == "VIOLATED"
+    _uncitable(monkeypatch, "src/db.py")
+    report = scan(repo, tmp_path / "second")
+    v = only_verdict(report)
+    assert v.status == "VIOLATED" and [e.ref.path for e in v.evidence] == ["src/legacy.py"]
+    assert any("src/db.py" in n and "not citable" in n for n in v.notes)
+    assert report.summary.exit_code == 1
+
+
 class _Scripted(OfflineProvider):
     offline = False
     name = "scripted"
@@ -382,6 +402,19 @@ def test_contradiction_with_the_rule_reading():
     assert contradiction_reason("forbid", {"forbid": ["Kafka"]}, [forbid]) is None
     assert contradiction_reason("require", {"require": ["RabbitMQ"]}, [forbid]) is None
     assert contradiction_reason("free", {"text": "use Kafka"}, [forbid]) is None
+
+
+def test_opposite_claims_with_different_scopes_are_not_a_contradiction():
+    # Codex on #47: "No Redis in domain/" and "workers/ must use Redis" are two decisions.
+    scoped = _rule_claim("forbid", {"forbid": ["Redis"], "scope": "domain/"})
+    model = {"require": ["Redis"], "scope": "workers/"}
+    other_line = _prov("Workers must use Redis.", 9)
+    assert contradiction_reason("require", model, [scoped], other_line) is None
+    # The same scope is a contradiction wherever the model quotes from.
+    same = {"require": ["Redis"], "scope": "domain/"}
+    assert "contradicts" in contradiction_reason("require", same, [scoped], other_line)
+    # One sentence read two ways is a contradiction whatever the model adds to it.
+    assert "contradicts" in contradiction_reason("require", model, [scoped], scoped.source)
 
 
 def _claims_provider(claims: list[dict]) -> _Scripted:

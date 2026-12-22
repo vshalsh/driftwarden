@@ -511,9 +511,11 @@ def _demote_incomplete(v: Verdict, es: EvidenceSet) -> Verdict:
     return Verdict.model_validate(data)
 
 
-# Relations whose presence a verdict can depend on: losing one of these occurrences
-# can turn a satisfied claim into "required technology not found" (a false VIOLATED).
-_PRESENCE = frozenset({"required", "allowed", "inside_boundary"})
+# The relation a VIOLATED / DRIFTING verdict can depend on being absent: "required
+# technology not found" is false when the required one is the occurrence that could not
+# be cited. ``allowed`` and ``inside_boundary`` are not here: an ``only`` or ``boundary``
+# violation is established by its cited alternative / outside-boundary evidence alone.
+_PRESENCE = frozenset({"required"})
 
 
 def _demote_uncitable(v: Verdict, es: EvidenceSet) -> Verdict:
@@ -523,8 +525,8 @@ def _demote_uncitable(v: Verdict, es: EvidenceSet) -> Verdict:
     with only a note, so a real violation could read as HOLDING. Now:
 
     * a would-be HOLDING is UNKNOWN (the uncited occurrence may break the claim);
-    * a VIOLATED or DRIFTING is UNKNOWN when an uncited occurrence is of a presence
-      relation (the "missing" technology may be the one that could not be cited).
+    * a VIOLATED or DRIFTING is UNKNOWN when an uncited occurrence is of the
+      ``required`` relation (the "missing" technology may be the one not cited).
 
     A VIOLATED / DRIFTING that other, cited evidence demonstrates stands."""
     if not es.uncitable or v.status == "UNKNOWN":
