@@ -94,6 +94,12 @@ def _visible(text: str) -> str:
     return _CTRL.sub(lambda m: f"[U+{ord(m.group()):04X}]", text)
 
 
+def _one_line(text: str) -> str:
+    """``text`` with newline, tab and line/paragraph separators shown as ``[U+XXXX]``
+    too (``_visible`` keeps tab and newline for multi-line values)."""
+    return re.sub("[\t\n\u2028\u2029]", lambda m: f"[U+{ord(m.group()):04X}]", text)
+
+
 def _finalize(value: Any) -> Any:
     """Applied to every ``{{ }}`` output before autoescape."""
     if value is None:
@@ -236,7 +242,8 @@ class _View:
             "quote": c.source.quote,
             "rule": rule_text(c),
             "rationale": v.rationale,
-            "notes": list(v.notes),
+            # One line each (L-040, F-6): a raw path in a note may hold a newline or tab.
+            "notes": [_one_line(n) for n in v.notes],
             "evidence": [_evidence_view(e) for e in f.evidence],
             "evidence_omitted": v.evidence_omitted,
             "since": self.since(c.id),

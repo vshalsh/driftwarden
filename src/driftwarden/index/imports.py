@@ -280,7 +280,7 @@ _PY_NEWLINE = re.compile(r"\r\n|\r|\n")
 
 
 def _python_line_map(text: str) -> Callable[[int], int]:
-    """Python line number -> DriftWarden line number (L-040).
+    """Python line number -> DriftWarden line number (L-041).
 
     Python's parser ends a line at ``\\n``, ``\\r\\n`` and at a lone ``\\r``; every
     citation in DriftWarden counts ``\\n`` only (``text.split_lines``, as git and the

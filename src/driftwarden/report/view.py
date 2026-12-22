@@ -43,6 +43,7 @@ from typing import Any
 
 from driftwarden.grounding.verify import g4_date_subject_row, normalise
 from driftwarden.models import (
+    UNCITED_NOTE_PREFIX,
     WORKTREE,
     Claim,
     DependencyRef,
@@ -682,6 +683,13 @@ def build_view(report: Report) -> ReportView:
     ]
     view.could_not_verify = _sort(cnv)
     return view
+
+
+def disclosure_notes(notes: list[str] | tuple[str, ...]) -> list[str]:
+    """The verdict notes every reporter shows next to the evidence: evidence that was
+    found but is not cited because its path cannot be cited (L-039 N4; shown everywhere
+    since L-040, F-3, not only in the JSON)."""
+    return [n for n in notes if n.startswith(f"{UNCITED_NOTE_PREFIX}:") and "not cited" in n]
 
 
 def drift_score(by_status: dict[str, int]) -> float | None:

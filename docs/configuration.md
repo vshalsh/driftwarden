@@ -1,7 +1,8 @@
 # Configuration, ADR discovery and limits
 
 This page covers where DriftWarden looks for ADRs, the configuration keys, which ADRs are
-judged, the limits a scan works within, and how secrets in evidence are redacted.
+judged, what is scanned, the limits a scan works within, and how secrets in evidence are
+redacted.
 
 ## Where ADRs are found
 
@@ -38,6 +39,12 @@ Only ADRs whose status is **accepted** are judged. The status comes from a `Stat
 - An accepted ADR whose decision text the offline rule library cannot turn into a
   testable claim is printed as `not judged ... no testable claim was extracted`. It never
   gets a verdict, true or false. See *Known limits* in the README.
+- An ADR whose YAML front matter cannot be parsed, or whose file contains NUL bytes, is
+  never guessed from: its status is `unknown`, it is not judged, and the reason
+  ("front matter could not be parsed", "contains NUL bytes") is printed as a warning.
+- An ADR whose **file name** the verifier cannot cite (a newline, tab or other control
+  character, or a backslash) fails G1: it is listed under *Could not verify* and `scan`
+  exits 3. Rename the file.
 
 ## Configuration file
 
@@ -75,13 +82,56 @@ adr_paths = ["doc/decisions", "design/design.md"]
 mode = "offline"
 ```
 
+## What is scanned
+
+| What | Files | Used for |
+|---|---|---|
+| Python imports | `.py`, `.pyi`, `.pyw`, extensionless scripts with a `python` shebang | forbid / require / only / boundary rules |
+| JavaScript/TypeScript imports | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `node`/`deno` shebangs | same |
+| Java imports | `.java` | same |
+| Go imports | `.go` | same |
+| Python dependencies | `requirements*.txt`, `*requirements*.in`, `requirements/*.txt`, `constraints.txt`, `pyproject.toml` | same |
+| npm dependencies | `package.json` (not under `node_modules/`) | same |
+| Maven / Gradle dependencies | `pom.xml`, `*.pom`, `build.gradle[.kts]`, `settings.gradle[.kts]`, `*.versions.toml` | same |
+| Go modules | `go.mod` | same |
+| .NET packages | MSBuild project files (`*.csproj` ...), `Directory.Packages.props`, `Directory.Build.props`, `packages.config` | same |
+| Container images, infrastructure | Dockerfiles, Compose files, Kubernetes manifests, Terraform (`.tf`, `.tf.json`, `.tofu`) | same |
+| Other source (Kotlin, Scala, C#, Ruby, Rust, PHP, Swift, C/C++, Vue, Svelte, `.ipynb` notebooks, R, Julia, Lua, Dart, Elixir, ...) | listed, imports **not** read | only through the manifests above; named in the scope note |
+| Shell, SQL, YAML and other text | read as text | never rule evidence; keyword context for the LLM judge only |
+
+Technologies are matched per ecosystem: `requests` in an ADR is the Python package, so a
+JavaScript `require('requests')` (an npm package of the same name) does not match it.
+
+**Scope note.** When an absence claim (forbid, "only X", or a boundary) is HOLDING and
+the repository holds source files whose imports are not read, the verdict's rationale ends
+with a note such as `scope: import graph covers Python, JavaScript/TypeScript, Java and
+Go; not import-scanned: .ipynb (1 file), .rb (2 files); dependency manifests were
+checked`. It appears wherever the rationale does (terminal, Markdown, HTML, PR comment,
+JSON). It does not change the status or the exit code. Vendored code, symlinks and
+manifests are not counted in it.
+
+**Symlinks** are never followed. A symlink to a file outside the repository is ignored
+(a CI checkout would not have that file either); a symlink to a file inside the repository
+adds nothing, because the target file is scanned under its own path.
+
 ## Limits
 
 - **File size.** Files over the size limit (2 MiB) are not read, and they make the
   verdicts that depend on them UNKNOWN.
 - **Evidence cap.** Each claim keeps at most 50 evidence items per kind of evidence.
-  When there are more, the JSON report's notes say how many were not listed. An undocumented
-  decision keeps at most 10 evidence items per technology.
+  When there are more, every report states the true total ("300 evidence item(s) found;
+  50 shown here (the list is capped)"). An undocumented decision keeps at most 10 evidence
+  items per technology.
+- **Uncitable file names.** Evidence in a file whose name has a newline, tab or other
+  control character, or a backslash, cannot be cited. When other evidence of the same kind
+  exists, the item is left out with an "evidence incomplete: ... not cited" note (shown in
+  every report, not counted as capped). When it is the only evidence, the claim is UNKNOWN
+  under *Could not verify*, and the exit code stays 0 (fail closed: no verdict rests on a
+  path the verifier cannot check).
+- **Output location and permissions.** Report files are mode `0600`. If
+  `<repo>/.driftwarden` cannot be written (for example, it is a regular file), the default
+  output goes to `$XDG_CACHE_HOME/driftwarden/<repo>-<hash>/` (by default `~/.cache/...`),
+  then to the temp directory, with a warning; use `--out DIR` in CI.
 - **Drift timeline.** For each VIOLATED claim, the scan searches history for the first
   commit at which it stopped holding (G4). Histories up to 300 commits are searched
   in full. In a shallow clone, older commits are not available, and the entry says so.
@@ -127,7 +177,7 @@ was redacted as a whole. If redaction itself fails, every non-empty line is repl
 | `key-material` | A line that is only a long base64 run (40+ characters, mixed case and digits), the shape of a key body. This catches a quote or context window that starts inside a PEM block whose BEGIN line is outside it |
 | `url-secret` | The value of a secret URL query or fragment parameter (`token=`, `access_token=`, `password=`, `key=`, `secret=`, `sig=`...). Other parameters, such as `ref=`, are kept |
 | `url-credentials` | The user info of a URL: `user:password` in `https://user:password@host/`, or a user name that is a token (token-shaped, or 20+ mixed letters and digits). Short user names such as `git` in `ssh://git@host` are kept. Host, port, path, query and fragment are never changed |
-| `secret` | The value assigned to a name that says it is a secret (`password`, `passwd`, `pwd`, `pass`, `secret`, `token`, `api_key`, `access_key`, `private_key`, `credential`...): a quoted value of 8 or more characters, up to its closing quote even when it holds spaces or punctuation (`password = "correct horse battery staple"`; backslash-escaped quotes are skipped); a single unquoted token of 12 or more characters; or an unquoted value of 8 or more characters to the end of the line in YAML/INI style (`password: correct horse`, `secret = two words`). The end-of-line form needs a blank after `:` or `=` and the name first on its line, comment or list item (`# password: ...`, `- token: ...`); it skips a Titlecase prose label (`Token: ...` in an ADR), prose such as `customer secrets: ...`, a value with a call `(`, and a bare URL |
+| `secret` | The value assigned to a name that says it is a secret (`password`, `passwd`, `pwd`, `pass`, `secret`, `token`, `api_key`, `access_key`, `private_key`, `credential`...): a quoted value of 8 or more characters, up to its closing quote even when it holds spaces or punctuation (`password = "correct horse battery staple"`; backslash-escaped quotes are skipped); a single unquoted token of 12 or more characters (so `password=hunter2`, 7 characters, is kept); or an unquoted value of 8 or more characters to the end of the line in YAML/INI style (`password: correct horse`, `secret = two words`). The end-of-line form needs a blank after `:` or `=` and the name first on its line, comment or list item (`# password: ...`, `- token: ...`); it skips a Titlecase prose label (`Token: ...` in an ADR), prose such as `customer secrets: ...`, a value with a call `(`, and a bare URL |
 
 The verifier (G1, G2) applies the same redaction to the file text it re-reads before it
 compares, so redacted evidence still verifies. A forged quote still fails. A marker

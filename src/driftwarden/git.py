@@ -3,7 +3,7 @@
 No GitPython: every call is a plain ``git`` invocation so behaviour matches
 what a user would see on the command line.
 
-Scanning a repository you did not create (L-040)
+Scanning a repository you did not create (L-041)
 ------------------------------------------------
 ``git`` runs programs named in the repository's own ``.git/config``. That file is
 never part of a clone, but it does travel inside an unpacked archive, a copied

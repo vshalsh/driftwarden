@@ -1224,7 +1224,7 @@ def test_llm_mode_ids_are_stable_between_runs(make_repo):
 
 def test_model_claim_that_contradicts_the_rule_reading_is_refused(make_repo):
     """Was a documented limit of G1 ("a model claim whose rule contradicts its (real) quote
-    still verifies ... asserted so a future semantic gate is noticed"). L-040 added that
+    still verifies ... asserted so a future semantic gate is noticed"). L-041 added that
     gate for the case the rules can read: the model's forbid(PostgreSQL) contradicts the
     rule claim only(PostgreSQL) from the same sentence, so it is reported as unverified
     and never judged."""

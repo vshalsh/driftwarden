@@ -4,10 +4,10 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
-## 2026-12-19: review hardening (L-040)
+## 2026-12-19: review hardening (L-041)
 
 An independent review on 2026-12-18 found three ways a wrong result could get through.
-All three were reproduced, fixed and covered by tests (`tests/test_l040_fortify.py`).
+All three were reproduced, fixed and covered by tests (`tests/test_l041_fortify.py`).
 
 ### Fixed
 
@@ -62,3 +62,4 @@ Listed from the merge commits on `main`; see each pull request for its evidence.
 - L-037 incomplete evidence fails closed; true evidence counts (#43).
 - L-038 secrets redacted in evidence; documentation and CLI fixes (#42).
 - L-039 fixes for the second black-box run, including file names that cannot be cited (#44).
+- L-040 fixes for the third black-box run: scope notes, uncited-evidence notes in every report, final README (#45).

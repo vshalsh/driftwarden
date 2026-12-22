@@ -399,7 +399,7 @@ def test_git_is_not_called_for_rejected_provenance(ab, monkeypatch):
     verify_source_quote(repo, _prov("a\x00.py", sha))
     verify_source_quote(repo, _prov("./a/b.py", sha))
 
-    # L-040: before its first call in a repository, the git wrapper reads the configured
+    # L-041: before its first call in a repository, the git wrapper reads the configured
     # filter names (``git config --get-regexp``, which runs nothing). Neither call takes
     # the rejected commit or path.
     def harmless(c: list[str]) -> bool:

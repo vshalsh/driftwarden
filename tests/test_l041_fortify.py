@@ -1,4 +1,4 @@
-"""L-040: fixes for the independent review of 2026-12-18 (four leaks in the promise
+"""L-041: fixes for the independent review of 2026-12-18 (four leaks in the promise
 "a finding is a fact only when deterministic code has confirmed it; nothing is dropped
 silently").
 
@@ -396,7 +396,7 @@ def _claims_provider(claims: list[dict]) -> _Scripted:
 @pytest.mark.parametrize("quote", ["Kafka", "use Kafka", "We will not use Kafka."])
 def test_inverted_model_claim_is_could_not_verify_not_a_violation(tmp_path, quote):
     """The review's repro: the ADR forbids Kafka, the repository uses RabbitMQ, and the
-    model proposes require(Kafka). Before L-040 that was VIOLATED / VERIFIED, exit 1."""
+    model proposes require(Kafka). Before L-041 that was VIOLATED / VERIFIED, exit 1."""
     repo = make(tmp_path, {"docs/adr/0001-no-kafka.md": NO_KAFKA, "src/app.py": "import pika\n"})
     line = NO_KAFKA.split("\n").index("We will not use Kafka.") + 1
     proposal = {

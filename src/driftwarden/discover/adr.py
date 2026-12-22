@@ -164,6 +164,7 @@ def _norm_heading(text: str) -> str:
 
 
 FRONT_MATTER_MAX_CHARS = 65_536
+ADR_NUL = "contains NUL bytes"
 FRONT_MATTER_BROKEN = "front matter could not be parsed"
 
 
@@ -424,6 +425,15 @@ def parse_adr(text: str, path: str, commit: str) -> Decision:
         notes.append(
             f"{FRONT_MATTER_BROKEN} ({doc.front_matter_error}); its status is treated as "
             "unknown, never guessed"
+        )
+
+    if "\x00" in text:
+        # L-040 (F-5): binary content is never parsed into a claim ("forbid
+        # [pymongo.\x00]"). Same family as broken front matter: listed, not judged.
+        status, superseded_by, date_raw = "unknown", None, None
+        notes.append(
+            f"{ADR_NUL} (binary content), so its text could not be parsed; its status is "
+            "treated as unknown and it is not judged"
         )
 
     return Decision(

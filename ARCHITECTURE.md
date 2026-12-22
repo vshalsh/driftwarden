@@ -6,7 +6,7 @@
 
 The language model is used for the parts that need judgement: reading prose decisions, turning them into testable claims, weighing evidence, and drafting ADRs. **Every fact the model asserts is re-checked by deterministic code before anything reaches the user.** A finding that fails the check is shown as *Could not verify*. It is never shown as a violation and never dropped silently.
 
-What the deterministic check proves, and what it does not (L-040): it proves that a quote
+What the deterministic check proves, and what it does not (L-041): it proves that a quote
 is in the file at the cited lines and commit. It does not prove that the quote supports
 the statement built on it. Three rules close the gap where code can:
 

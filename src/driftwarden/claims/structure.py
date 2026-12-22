@@ -293,7 +293,7 @@ _LEAD_MARKUP = re.compile(r"^(?:[#>*+\-\s]|\d+[.)]\s)+")
 
 
 def fragment_reason(text: str | None, prov: Provenance) -> str | None:
-    """Why a model quote is only a fragment of the statement it cites, or None (L-040).
+    """Why a model quote is only a fragment of the statement it cites, or None (L-041).
 
     G1 proves the quote is in the cited lines, not that it says what the claim says:
     "Kafka" and "use Kafka" are both inside "We will not use Kafka.", and a claim built
@@ -332,7 +332,7 @@ _OPPOSITE = {"require": ("forbid",), "only": ("forbid",), "forbid": ("require", 
 
 
 def contradiction_reason(kind: str, rule: dict[str, Any], rule_claims: list[Claim]) -> str | None:
-    """Why a model claim contradicts a rule claim of the same decision, or None (L-040):
+    """Why a model claim contradicts a rule claim of the same decision, or None (L-041):
     the rules read "We will not use Kafka" as forbid Kafka, so a model claim that
     requires Kafka from that decision is refused, not judged."""
     terms = set(_terms(rule, kind)) if kind in _OPPOSITE else set()
@@ -492,7 +492,7 @@ def structure_decision(
                     p["kind"], p["rule"], [c for c, _ in verified if c.origin == "rule"]
                 )
             ):
-                # L-040: the quote exists (G1 VERIFIED) but cannot carry this claim.
+                # L-041: the quote exists (G1 VERIFIED) but cannot carry this claim.
                 reject("llm", p["kind"], p["subject"], p["rule"], prov, why, res)
             else:
                 try:
