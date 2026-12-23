@@ -1222,10 +1222,12 @@ def test_llm_mode_ids_are_stable_between_runs(make_repo):
     assert sig(a) == sig(b)
 
 
-def test_observation_g1_proves_quote_exists_not_that_claim_follows_from_it(make_repo):
-    """Documented limit of G1: a model claim whose rule contradicts its (real) quote still
-    verifies. 'LLM proposes, deterministic code disposes' needs a semantic check later
-    (judge). Asserted so a future semantic gate is noticed."""
+def test_model_claim_that_contradicts_the_rule_reading_is_refused(make_repo):
+    """Was a documented limit of G1 ("a model claim whose rule contradicts its (real) quote
+    still verifies ... asserted so a future semantic gate is noticed"). L-041 added that
+    gate for the case the rules can read: the model's forbid(PostgreSQL) contradicts the
+    rule claim only(PostgreSQL) from the same sentence, so it is reported as unverified
+    and never judged."""
     repo, d = one(make_repo, adr("PostgreSQL is the only datastore."))
     c = llm_claim(
         "forbid",
@@ -1235,7 +1237,9 @@ def test_observation_g1_proves_quote_exists_not_that_claim_follows_from_it(make_
         d.source.line_start,
     )
     cs = structure_decision(d, repo, mode="llm", provider=scripted(lambda a, r: [c]))
-    assert [x for x in cs.claims if x.origin == "llm" and x.kind == "forbid"]
+    assert not [x for x in cs.claims if x.origin == "llm"]
+    refused = [u for u in cs.unverified if u.origin == "llm" and u.kind == "forbid"]
+    assert len(refused) == 1 and "contradicts rule claim" in refused[0].reason
 
 
 # ================================================================== 6. G1 tamper run

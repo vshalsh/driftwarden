@@ -136,6 +136,17 @@ adds nothing, because the target file is scanned under its own path.
   commit at which it stopped holding (G4). Histories up to 300 commits are searched
   in full. In a shallow clone, older commits are not available, and the entry says so.
 
+## Git safety and time limit
+
+Every git call turns off the settings that make git run a program from the scanned
+repository's own configuration (`core.fsmonitor`, hooks, `log.showSignature`, filter
+drivers), never prompts, and takes no optional locks. See "Scanning a repository you did
+not create" in the README for what this covers and what it does not.
+
+| Environment variable | Default | Meaning |
+|---|---|---|
+| `DRIFTWARDEN_GIT_TIMEOUT` | `300` | Seconds one git call may run before the scan stops with an error. `0` means no limit. A value that is not a number means the default. |
+
 ## Secrets in evidence
 
 Each evidence item quotes the source line it cites, and that text goes into every

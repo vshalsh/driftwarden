@@ -2,13 +2,40 @@
 
 No GitPython: every call is a plain ``git`` invocation so behaviour matches
 what a user would see on the command line.
+
+Scanning a repository you did not create (L-041)
+------------------------------------------------
+``git`` runs programs named in the repository's own ``.git/config``. That file is
+never part of a clone, but it does travel inside an unpacked archive, a copied
+directory or a shared checkout, and ``driftwarden scan`` used to run whatever it
+named (``core.fsmonitor`` ran on the first ``git status``). Every git call here
+therefore goes through :func:`git_command` and :func:`git_env`, which
+
+* turn off ``core.fsmonitor``, hooks (``core.hooksPath``), ``log.showSignature``
+  (``gpg.program``) and every ``filter.<name>`` clean / smudge / process command the
+  repository's configuration defines (found by reading the config, which runs
+  nothing);
+* never page, never prompt, never take optional locks (so no index rewrite, and so
+  no ``post-index-change`` hook);
+* end after ``DRIFTWARDEN_GIT_TIMEOUT`` seconds (default 300) with a ``GitError``.
+
+A revision or commit argument that starts with ``-`` is refused before git sees it.
+
+Known limits: your own global and system git configuration is trusted (it is
+yours). A partial clone may still fetch a missing object from its configured
+remote. Disabling a filter makes a file that the filter rewrites (Git LFS, ``ident``
+is unaffected) read as modified, so its ADR is taken from the working tree
+(``WORKTREE`` provenance) instead of HEAD; nothing is dropped.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from driftwarden.text import decode_text
@@ -34,22 +61,131 @@ class LogEntry:
     subject: str
 
 
+DEFAULT_TIMEOUT = 300.0
+"""Seconds one git call may run (``DRIFTWARDEN_GIT_TIMEOUT`` overrides; 0 = no limit)."""
+
+# Settings that make git run a program, pinned off on every call. ``-c`` on the
+# command line wins over the repository, global and system files.
+_SAFE_CONFIG = (
+    "core.fsmonitor=false",
+    f"core.hooksPath={os.devnull}",
+    "log.showSignature=false",
+)
+_FILTER_KEY = re.compile(r"^(filter\..+)\.(clean|smudge|process)$", re.I)
+
+
+def git_timeout() -> float | None:
+    """The per-call limit in seconds, or None for no limit."""
+    raw = os.environ.get("DRIFTWARDEN_GIT_TIMEOUT", "").strip()
+    try:
+        value = float(raw) if raw else DEFAULT_TIMEOUT
+    except ValueError:
+        value = DEFAULT_TIMEOUT
+    return value if value > 0 else None
+
+
+def git_env() -> dict[str, str]:
+    """The environment for every git call: no pager, no prompt, no optional locks."""
+    env = dict(os.environ)
+    env.update(
+        GIT_OPTIONAL_LOCKS="0",
+        GIT_TERMINAL_PROMPT="0",
+        GIT_PAGER="cat",
+        PAGER="cat",
+    )
+    return env
+
+
+@lru_cache(maxsize=64)
+def _filter_overrides(cwd: str) -> tuple[str, ...]:
+    """``-c`` values that blank every filter driver command configured for ``cwd``.
+
+    ``git config --get-regexp`` only reads configuration; it runs no filter, hook or
+    monitor. Any failure (not a repository, no git) gives no overrides: the call that
+    follows reports the real error."""
+    try:
+        proc = subprocess.run(
+            [
+                _git_exe(os.environ.get("PATH")),
+                "config",
+                "-z",
+                "--name-only",
+                "--get-regexp",
+                r"^filter\..*",
+            ],
+            cwd=cwd,
+            capture_output=True,
+            check=False,
+            env=git_env(),
+            timeout=git_timeout(),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ()
+    names: list[str] = []
+    for key in proc.stdout.decode("utf-8", "replace").split("\0"):
+        m = _FILTER_KEY.match(key.strip())
+        if m and m.group(1) not in names:
+            names.append(m.group(1))
+    out: list[str] = []
+    for name in names:
+        out += [f"{name}.clean=", f"{name}.smudge=", f"{name}.process=", f"{name}.required=false"]
+    return tuple(out)
+
+
+@lru_cache(maxsize=8)
+def _git_exe(path: str | None) -> str:
+    """Where ``git`` is on ``path``, looked up once per PATH value, not once per call.
+
+    A timeline makes thousands of calls; a search of every PATH entry on each one is
+    measurable. Not found gives plain ``git``, so the call itself reports it missing."""
+    return shutil.which("git", path=path) or "git"
+
+
+def git_command(args: list[str], cwd: str | Path) -> list[str]:
+    """``git`` with the safe configuration for ``cwd`` in front of ``args`` (module doc)."""
+    cmd = [_git_exe(os.environ.get("PATH"))]
+    for value in (*_SAFE_CONFIG, *_filter_overrides(str(cwd))):
+        cmd += ["-c", value]
+    return [*cmd, *args]
+
+
+def _refuse_option(rev: str, what: str = "revision") -> None:
+    """A revision is never an option: ``--output=...`` as a rev would write a file."""
+    if not isinstance(rev, str) or not rev or rev.startswith("-"):
+        raise GitError(f"not a {what}: {rev!r}")
+
+
+def _commit_arg(rev: str) -> str:
+    """``<rev>^{commit}`` for a git argument, refusing a value git would read as an option."""
+    _refuse_option(rev, "commit")
+    return f"{rev}^{{commit}}"
+
+
 def _run(args: list[str], cwd: str | Path) -> str:
     return _run_bytes(args, cwd).decode("utf-8", "replace")
 
 
-def _run_bytes(args: list[str], cwd: str | Path) -> bytes:
+def _run_bytes(args: list[str], cwd: str | Path, stdin: bytes | None = None) -> bytes:
     try:
         proc = subprocess.run(
-            ["git", *args],
+            git_command(args, cwd),
             cwd=str(cwd),
+            input=stdin,
+            stdin=subprocess.DEVNULL if stdin is None else None,
             capture_output=True,
             check=False,
+            env=git_env(),
+            timeout=git_timeout(),
         )
     except FileNotFoundError as exc:
         raise GitNotFoundError("git executable not found on PATH") from exc
     except NotADirectoryError as exc:
         raise NotAGitRepoError(f"not a directory: {cwd}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(
+            f"git {' '.join(args[:2])} did not finish in {exc.timeout:g} s "
+            "(set DRIFTWARDEN_GIT_TIMEOUT to allow more)"
+        ) from exc
     if proc.returncode != 0:
         stderr = proc.stderr.decode("utf-8", "replace").strip()
         if "not a git repository" in stderr:
@@ -92,7 +228,7 @@ def head_sha(path: str | Path) -> str:
 def commit_exists(repo: str | Path, commit: str) -> bool:
     """True if ``commit`` resolves to a commit object."""
     try:
-        _run(["rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}"], repo)
+        _run(["rev-parse", "--verify", "--quiet", _commit_arg(commit)], repo)
         return True
     except NotAGitRepoError:
         raise
@@ -104,17 +240,19 @@ def show_file(repo: str | Path, commit: str, path: str) -> str:
     """Contents of ``path`` (repo-relative, POSIX) at ``commit``, decoded with
     ``text.decode_text`` (UTF-8 by default; UTF-16/32 recognised)."""
     rel = Path(path).as_posix()
-    return decode_text(_run_bytes(["show", f"{commit}:{rel}"], repo))
+    _refuse_option(commit, "commit")
+    return decode_text(_run_bytes(["show", "--no-textconv", f"{commit}:{rel}"], repo))
 
 
 def resolve_commit(repo: str | Path, rev: str) -> str:
     """Full SHA of the commit ``rev`` names. Raises GitError if it is not a commit."""
-    return _run(["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], repo).strip()
+    _refuse_option(rev)
+    return _run(["rev-parse", "--verify", "--quiet", _commit_arg(rev)], repo).strip()
 
 
 def ls_tree(repo: str | Path, commit: str) -> list[str]:
     """All file paths (repo-relative, POSIX) tracked at ``commit``."""
-    out = _run(["ls-tree", "-r", "-z", "--name-only", f"{commit}^{{commit}}"], repo)
+    out = _run(["ls-tree", "-r", "-z", "--name-only", _commit_arg(commit)], repo)
     return [p for p in out.split("\0") if p]
 
 
@@ -142,7 +280,8 @@ def log(
 
     Fields and records are NUL-separated (``-z``): a commit message cannot contain
     NUL, so no subject or author name can collide with the delimiters."""
-    args = ["log", "-z", "--format=%H%x00%an%x00%aI%x00%s"]
+    _refuse_option(rev)
+    args = ["log", "-z", "--no-show-signature", "--format=%H%x00%an%x00%aI%x00%s"]
     if max_count is not None:
         args.append(f"--max-count={max_count}")
     args.append(rev)
@@ -188,7 +327,7 @@ class TreeEntry:
 
 def tree_entries(repo: str | Path, commit: str) -> list[TreeEntry]:
     """Every blob tracked at ``commit`` (submodules are not blobs and are skipped)."""
-    out = _run_bytes(["ls-tree", "-r", "-z", "-l", "--full-tree", f"{commit}^{{commit}}"], repo)
+    out = _run_bytes(["ls-tree", "-r", "-z", "-l", "--full-tree", _commit_arg(commit)], repo)
     entries = []
     for rec in out.decode("utf-8", "replace").split("\0"):
         if not rec:
@@ -209,19 +348,8 @@ def read_blobs(repo: str | Path, shas: list[str]) -> dict[str, bytes]:
     unique = list(dict.fromkeys(shas))
     if not unique:
         return {}
-    try:
-        proc = subprocess.run(
-            ["git", "cat-file", "--batch"],
-            cwd=str(repo),
-            input=("\n".join(unique) + "\n").encode(),
-            capture_output=True,
-            check=False,
-        )
-    except FileNotFoundError as exc:
-        raise GitNotFoundError("git executable not found on PATH") from exc
-    if proc.returncode != 0:
-        raise GitError(f"git cat-file --batch failed: {proc.stderr.decode('utf-8', 'replace')}")
-    data, pos, blobs = proc.stdout, 0, {}
+    stdout = _run_bytes(["cat-file", "--batch"], repo, stdin=("\n".join(unique) + "\n").encode())
+    data, pos, blobs = stdout, 0, {}
     for _ in unique:
         nl = data.index(b"\n", pos)
         parts = data[pos:nl].decode("utf-8", "replace").split()
@@ -236,20 +364,24 @@ def read_blobs(repo: str | Path, shas: list[str]) -> dict[str, bytes]:
 
 def parents(repo: str | Path, commit: str) -> list[str]:
     """Full SHAs of ``commit``'s parents (empty for a root commit)."""
-    out = _run(["rev-list", "--parents", "-n", "1", f"{commit}^{{commit}}"], repo).split()
+    out = _run(["rev-list", "--parents", "-n", "1", _commit_arg(commit)], repo).split()
     return out[1:]
 
 
 def last_commit_touching(repo: str | Path, rev: str, path: str) -> str | None:
     """Newest commit reachable from ``rev`` that changed ``path``, or None."""
-    out = _run(["log", "-1", "--format=%H", rev, "--", Path(path).as_posix()], repo).strip()
+    _refuse_option(rev)
+    out = _run(
+        ["log", "-1", "--no-show-signature", "--format=%H", rev, "--", Path(path).as_posix()],
+        repo,
+    ).strip()
     return out or None
 
 
 def blob_at(repo: str | Path, commit: str, path: str) -> str | None:
     """Blob SHA of ``path`` at ``commit``, or None when the path is not a file there."""
     rel = Path(path).as_posix()
-    out = _run_bytes(["ls-tree", "-z", f"{commit}^{{commit}}", "--", rel], repo)
+    out = _run_bytes(["ls-tree", "-z", _commit_arg(commit), "--", rel], repo)
     for rec in out.decode("utf-8", "replace").split("\0"):
         meta, _, name = rec.partition("\t")
         parts = meta.split()
@@ -261,6 +393,8 @@ def blob_at(repo: str | Path, commit: str, path: str) -> str | None:
 def is_ancestor(repo: str | Path, ancestor: str, descendant: str) -> bool:
     """True if ``ancestor`` is ``descendant`` or one of its ancestors (False on any error)."""
     try:
+        _refuse_option(ancestor)
+        _refuse_option(descendant)
         _run(["merge-base", "--is-ancestor", ancestor, descendant], repo)
         return True
     except NotAGitRepoError:
@@ -278,7 +412,7 @@ def changed_paths(repo: str | Path, base: str, head: str = "HEAD") -> list[str]:
         if not rev or rev.startswith("-") or not commit_exists(repo, rev):
             raise GitError(f"not a commit in this repository: {rev!r} (fetch it first?)")
     try:
-        mb = _run(["merge-base", f"{base}^{{commit}}", f"{head}^{{commit}}"], repo).strip()
+        mb = _run(["merge-base", _commit_arg(base), _commit_arg(head)], repo).strip()
     except NotAGitRepoError:
         raise
     except GitError as exc:
@@ -286,7 +420,7 @@ def changed_paths(repo: str | Path, base: str, head: str = "HEAD") -> list[str]:
             f"{base!r} and {head!r} have no merge base (shallow clone? fetch more history)"
         ) from exc
     out = _run_bytes(
-        ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", mb, f"{head}^{{commit}}"],
+        ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", mb, _commit_arg(head)],
         repo,
     )
     paths = [p.decode("utf-8", "replace") for p in out.split(b"\0") if p]
@@ -295,7 +429,7 @@ def changed_paths(repo: str | Path, base: str, head: str = "HEAD") -> list[str]:
 
 def rev_list_topo(repo: str | Path, tip: str) -> list[str]:
     """Every commit reachable from ``tip``, in topological order, ancestors first."""
-    out = _run(["rev-list", "--topo-order", "--reverse", f"{tip}^{{commit}}"], repo)
+    out = _run(["rev-list", "--topo-order", "--reverse", _commit_arg(tip)], repo)
     return out.split()
 
 
@@ -317,7 +451,7 @@ def shallow_boundary(repo: str | Path) -> frozenset[str]:
 def list_dir(repo: str | Path, commit: str, directory: str) -> list[str]:
     """Repo-relative paths of the blobs directly inside ``directory`` ("" = root) at
     ``commit`` (not recursive)."""
-    args = ["ls-tree", "-z", f"{commit}^{{commit}}"]
+    args = ["ls-tree", "-z", _commit_arg(commit)]
     if directory:
         args += ["--", directory.rstrip("/") + "/"]
     out = _run_bytes(args, repo).decode("utf-8", "replace")
@@ -332,7 +466,7 @@ def list_dir(repo: str | Path, commit: str, directory: str) -> list[str]:
 
 def commit_time(repo: str | Path, commit: str) -> int:
     """Committer timestamp (Unix seconds) of ``commit``."""
-    return int(_run(["show", "-s", "--format=%ct", f"{commit}^{{commit}}"], repo).strip())
+    return int(_run(["show", "-s", "--format=%ct", _commit_arg(commit)], repo).strip())
 
 
 def is_clean(repo: str | Path) -> bool:

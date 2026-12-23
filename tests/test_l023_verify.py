@@ -398,7 +398,17 @@ def test_git_is_not_called_for_rejected_provenance(ab, monkeypatch):
     verify_source_quote(repo, _prov("a/b.py", "HEAD"))
     verify_source_quote(repo, _prov("a\x00.py", sha))
     verify_source_quote(repo, _prov("./a/b.py", sha))
-    assert all("rev-parse" in c and "--show-toplevel" in c for c in calls), calls
+
+    # L-041: before its first call in a repository, the git wrapper reads the configured
+    # filter names (``git config --get-regexp``, which runs nothing). Neither call takes
+    # the rejected commit or path.
+    def harmless(c: list[str]) -> bool:
+        return ("rev-parse" in c and "--show-toplevel" in c) or (
+            "config" in c and "--get-regexp" in c
+        )
+
+    assert all(harmless(c) for c in calls), calls
+    assert not any("HEAD" in c or "./a/b.py" in c or "a\x00.py" in c for c in calls), calls
 
 
 # ---------------------------------------------------------------- callers pass pinned provenance
