@@ -30,7 +30,7 @@ Known limits (accepted for v0.1.0; tracked for a later ticket):
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -194,15 +194,31 @@ def scan_manifests(repo: str | Path, commit: str = "HEAD") -> list[ManifestResul
     """Every manifest tracked at ``commit``, parsed. Commit is resolved to a full SHA."""
     root = git.repo_root(repo)
     sha = git.resolve_commit(root, commit)
+    return scan_manifest_files(git.ls_tree(root, sha), lambda p: git.show_file(root, sha, p), sha)
+
+
+def is_manifest_candidate(path: str) -> bool:
+    """A tracked path ``scan_manifest_files`` reads: a manifest by name, not under
+    ``node_modules/``."""
+    return "node_modules/" not in f"/{path}" and detect(path) is not None
+
+
+def scan_manifest_files(
+    paths: Iterable[str], read: Callable[[str], str], sha: str
+) -> list[ManifestResult]:
+    """``scan_manifests`` over ``paths`` (the files tracked at commit ``sha``, in tree
+    order), with ``read(path)`` giving a file's decoded text or raising git.GitError.
+    A snapshot passes a reader over blobs it already holds, so the manifests cost no
+    further git calls."""
     results: list[ManifestResult] = []
-    for path in git.ls_tree(root, sha):
+    for path in paths:
         if "node_modules/" in f"/{path}":
             continue  # vendored packages' own manifests are not this repo's dependencies
         parser = detect(path)
         if parser is None:
             continue
         try:
-            text = git.show_file(root, sha, path)
+            text = read(path)
         except git.GitError as exc:
             results.append(ManifestResult(path=path, kind=parser.kind, errors=[str(exc)]))
             continue

@@ -34,7 +34,7 @@ jobs:
       - name: Ruff
         run: ruff check .
       - name: Pytest
-        run: pytest -rf
+        run: pytest -rf --durations=25
 
   coverage:
     # L-016: coverage of the core (claims, discover, grounding, index, judge, models,
@@ -57,7 +57,8 @@ jobs:
       # Wall-clock budget tests (-m timing) run in the py3.10-3.13 matrix; coverage tracing
       # (+ xdist) inflates runtime ~3x and makes them fail on budgets, so they are excluded here.
       - name: Pytest with coverage
-        run: pytest -rf -n auto --dist loadfile -m "not timing" --cov=driftwarden --cov-branch --cov-report=term-missing:skip-covered --cov-report=xml --cov-report=json:coverage.json
+        # --durations: the slowest tests are printed, so a slow run names its cause (L-042).
+        run: pytest -rf --durations=25 -n auto --dist loadfile -m "not timing" --cov=driftwarden --cov-branch --cov-report=term-missing:skip-covered --cov-report=xml --cov-report=json:coverage.json
       - name: Coverage summary
         if: always()
         shell: bash  # -eo pipefail, so the gate's exit code survives the pipe into tee
