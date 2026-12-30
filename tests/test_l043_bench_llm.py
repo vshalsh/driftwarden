@@ -94,3 +94,49 @@ def test_cli_llm_without_a_key_is_an_error_not_an_offline_run(monkeypatch, tmp_p
         bench_run.main(["--mode", "llm", "--repo", REPO, "--out", str(tmp_path)])
     assert "needs a usable provider" in str(exc.value) and "ANTHROPIC_API_KEY" in str(exc.value)
     assert not list(tmp_path.iterdir())
+
+
+def test_a_failed_model_call_makes_the_run_invalid(tmp_path):
+    """Codex on #50: an unusable provider must not yield rule-only scores labelled llm."""
+    from driftwarden.llm.base import LLMError
+
+    def responder(req):
+        raise LLMError("401 invalid x-api-key")
+
+    out = tmp_path / "out"
+    res = bench_run.run(
+        out,
+        repos=[REPO],
+        mode="llm",
+        provider=_Scripted(responder=responder),
+        compare_library=False,
+    )
+    llm = res["pipeline"]["llm"]
+    assert llm["valid"] is False and llm["failed_model_calls"] > 0
+    md = (out / f"{bench_run.default_name('pipeline', 'llm')}.md").read_text(encoding="utf-8")
+    assert "INVALID llm-mode run" in md
+
+
+def test_valid_run_is_marked_valid(llm_run):
+    res, _, _ = llm_run
+    assert res["pipeline"]["llm"] == {**res["pipeline"]["llm"], "valid": True}
+    assert res["pipeline"]["llm"]["failed_model_calls"] == 0
+
+
+def test_s4_ignores_ledgers_left_by_an_earlier_run(tmp_path):
+    """Codex on #50: with --keep and a narrower --repo, old ledgers must not count."""
+    keep = tmp_path / "corpus"
+    stale = keep / bench_run.LEDGER_DIRNAME / "llm-run" / "nodeapi"
+    stale.mkdir(parents=True)
+    row = {"check_id": "G2", "status": "VERIFIED", "origin": "model", "subject": "x/e1"}
+    (stale / "old.jsonl").write_text((json.dumps(row) + "\n") * 250, encoding="utf-8")
+    res = bench_run.run(
+        tmp_path / "out",
+        keep=keep,
+        repos=[REPO],
+        mode="llm",
+        provider=_Scripted(responder=_responder([])),
+        compare_library=False,
+    )
+    assert res["thresholds"]["S4"]["ledger_rows"] == 0
+    assert not stale.exists()

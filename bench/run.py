@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -96,6 +97,27 @@ def llm_provider(
             f"(set {key_env_name(cfg)}, or --provider openai with --base-url and --model)"
         )
     return prov
+
+
+LLM_FAILURE_MARKERS = ("LLM structuring failed", "LLM judge failed")
+"""Notes the pipeline writes when a model call failed and the rule result was kept."""
+
+
+def model_failures(report: Any) -> int:
+    """How many notes anywhere in a Report JSON record a failed model call. A run with
+    any is not a model measurement of those claims: the rule verdict stood in."""
+    if isinstance(report, dict):
+        n = sum(model_failures(v) for k, v in report.items() if k != "notes")
+        notes = report.get("notes")
+        if isinstance(notes, list):
+            n += sum(
+                1 for x in notes if isinstance(x, str) and any(m in x for m in LLM_FAILURE_MARKERS)
+            )
+            n += sum(model_failures(x) for x in notes if not isinstance(x, str))
+        return n
+    if isinstance(report, list):
+        return sum(model_failures(x) for x in report)
+    return 0
 
 
 def predict(repo_path: str | Path) -> list[dict[str, Any]]:
@@ -371,6 +393,13 @@ def render_pipeline_markdown(p: dict[str, Any]) -> str:
         f"({p['S3']['verified']}) | |"
     )
     s3, s4 = p["S3"], p["S4_inputs"]
+    llm = p.get("llm")
+    if llm is not None and not llm["valid"]:
+        L += [
+            "",
+            f"**INVALID llm-mode run: {llm['failed_model_calls']} model call(s) failed and the "
+            "rule result was kept. Do not use the S2 or S4 figures of this run.**",
+        ]
     mark = {True: "PASS", False: "FAIL", None: "not measured"}
     L += [
         "",
@@ -445,6 +474,13 @@ def run(
         per_repo: dict[str, dict[str, Any]] = {}
         timing: dict[str, float] = {}
         library_preds: list[dict[str, Any]] = []
+        failed_calls: dict[str, int] = {}
+        ledger_base = root / LEDGER_DIRNAME
+        if mode == "llm":
+            # A run-owned directory, emptied first: with --keep and a narrower --repo an
+            # older run's ledgers must not count towards this run's S4.
+            ledger_base = ledger_base / "llm-run"
+            shutil.rmtree(ledger_base, ignore_errors=True)
         for repo in sorted(truths):
             path = root / repo
             t0 = time.perf_counter()
@@ -454,23 +490,34 @@ def run(
                 predictions.extend(predict_library(path))
                 timing[repo] = time.perf_counter() - t0
                 continue
-            report = scan_repo(path, root / LEDGER_DIRNAME, mode=mode, provider=provider)
+            report = scan_repo(path, ledger_base, mode=mode, provider=provider)
             timing[repo] = time.perf_counter() - t0
-            predictions.extend(report_to_predictions(report.model_dump(mode="json"), repo))
+            report_json = report.model_dump(mode="json")
+            predictions.extend(report_to_predictions(report_json, repo))
             per_repo[repo] = pipeline_stats(report, path)
+            if mode == "llm":
+                failed_calls[repo] = model_failures(report_json)
             if compare_library:
                 from bench.probe_library import predict_library
 
                 library_preds.extend(predict_library(path))
         if mode == "llm" and ledger_dir is None:
             # S4 is counted over the model-origin rows of this run's own ledgers.
-            ledger_dir = root / LEDGER_DIRNAME
+            ledger_dir = ledger_base
         res = score(truths, predictions, ledger_dir, meta={"predictor": predictor, "mode": mode})
         if predictor == "pipeline":
             diffs = compare_predictions(truths, predictions, library_preds)
             res["pipeline"] = summarise_pipeline(per_repo, diffs if compare_library else None)
             if mode == "llm":
                 res["pipeline"]["mode"] = "llm"
+                total_failed = sum(failed_calls.values())
+                res["pipeline"]["llm"] = {
+                    "failed_model_calls": total_failed,
+                    "failed_model_calls_per_repo": dict(sorted(failed_calls.items())),
+                    "valid": total_failed == 0,
+                    "note": "a failed model call leaves the rule result in place, so a run "
+                    "with any is not a model measurement; S2 and S4 from it must not be used.",
+                }
         md, _ = write_results(res, out_dir, name)
         if "pipeline" in res:
             md.write_text(
@@ -546,6 +593,14 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write("\n" + render_pipeline_markdown(res["pipeline"]))
     sys.stdout.write("\n" + render_timing(res["_timing"]))
     print(f"\nwrote {res['_paths']['md']} and {res['_paths']['json']}")
+    llm = res.get("pipeline", {}).get("llm")
+    if llm is not None and not llm["valid"]:
+        print(
+            f"error: {llm['failed_model_calls']} model call(s) failed; this is not a valid "
+            "llm-mode measurement",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
