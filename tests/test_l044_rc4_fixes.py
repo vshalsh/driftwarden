@@ -146,6 +146,24 @@ def test_runtime_package_in_an_unrelated_root_is_never_holding(tmp_path, shadow,
     assert shadow in v.rationale
 
 
+@pytest.mark.parametrize("stmt", ["from requests import api\n", "from requests import get\n"])
+def test_namespace_directory_in_an_unrelated_root_is_never_decided(tmp_path, stmt):
+    """Codex on #50: a same-named directory without __init__ in a foreign root is as
+    ambiguous as a package there: not HOLDING, and not a definite external import."""
+    repo = make(
+        tmp_path,
+        {
+            "docs/adr/0001-x.md": NO_REQUESTS,
+            "src/app.py": stmt,
+            "tools/vendor/requests/api.py": "def get(u): ...\n",
+            "tools/vendor/other/__init__.py": "",
+        },
+    )
+    v = only_verdict(scan(repo, tmp_path))
+    assert v.status == "UNKNOWN", (v.status, v.rationale)
+    assert "evidence incomplete" in v.rationale and "src/app.py:1" in v.rationale
+
+
 def test_a_local_package_the_file_can_import_is_still_local(tmp_path):
     """The package sits in the importing file's own root: an ordinary local import."""
     repo = make(

@@ -104,8 +104,8 @@ class ImportEdge:
     category: Category
     target: str | None = None
     package: str | None = None
-    """The external package; on a ``local`` Python edge, the top-level name when the
-    target was found only in a source root that does not contain the importing file
+    """The external package; on a ``local`` or ``unresolved`` Python edge, the top-level
+    name when the target was found only in a source root that does not contain the importing file
     (``tests/fixtures/requests/`` for ``src/app.py``): the import may really be the
     external package of that name, so the judge must not read it as "not used"."""
     names: tuple[str, ...] = ()
@@ -644,10 +644,10 @@ class _Resolver:
                 hit: _PyHit = (cat, None, top, names, shown)
                 if hit not in out:
                     out.append(hit)
-            elif c == "local":
-                out.append((c, target, top, names, shown))
             else:
-                out.append((c, target, _pkg, names, shown))
+                # local runtime file, or a namespace directory (no __init__) whose
+                # imported names are not files: either may be the external package.
+                out.append((c, target, top, names, shown))
         return out
 
     @staticmethod
@@ -696,8 +696,8 @@ class _Resolver:
                     return found(self._py_from(pkg_dir, mod_file, raw.names, shown), root)
             for root in roots:
                 pkg_dir = self._join(root, raw.module)
-                if pkg_dir in self.py_dirs and not self._foreign(source, root):
-                    return self._py_from(pkg_dir, None, raw.names, shown)
+                if pkg_dir in self.py_dirs:
+                    return found(self._py_from(pkg_dir, None, raw.names, shown), root)
         # Deepest local prefix: a.b.c -> a/b/c.py, else a/b, else a.
         for n in range(len(parts), 0, -1):
             for root in roots:

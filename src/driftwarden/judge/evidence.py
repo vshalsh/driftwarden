@@ -768,7 +768,7 @@ def _occurrences(snap: Snapshot) -> list[_Occurrence]:
     for e in snap.imports:
         # A local edge with a package name was resolved through a source root that does
         # not contain the importing file (RC4 F-2): it still counts as an occurrence.
-        shadow = e.category == "local" and bool(e.package)
+        shadow = e.category in ("local", "unresolved") and bool(e.package)
         if e.category not in ("external", "stdlib") and not shadow:
             continue
         ns = catalog.LANGUAGE_NAMESPACE.get(e.language)
@@ -874,7 +874,7 @@ class _Collector:
             e = o.edge
             where = (
                 f"{e.source}:{e.line} imports {e.module}, which may be the external package "
-                f"and not the same-named in-repo {e.target}"
+                f"and not the same-named in-repo {e.target or 'directory'}"
             )
             if (relation, where) not in self.uncitable:
                 self.notes.append(f"{where}; not decided")
