@@ -44,33 +44,35 @@ A pipeline run adds a `pipeline` section to the result:
 `--predictor library` calls the building blocks (`scan_adrs`, `structure_scan`, `judge_claims`,
 `detect_undocumented`) directly. It remains a calibration aid and the basis of the canary test.
 
-### Latest pipeline result (2026-12-18, offline, 8 repos, 283 records)
+### Latest pipeline result (2026-12-23, offline, 8 repos, 285 records, main @dd944b1)
 
-S2: VIOLATED precision **1.000** (26 TP, 0 FP), recall **0.839** (26 of 31; FAIL against 0.85).
-Recall over phrasings the offline rules support: 1.000 (26 of 26). Undocumented decisions: precision
-1.000, recall 1.000 (32 of 32). S3: **66 of 66** shown findings VERIFIED, 0 Could-not-verify verdicts
-dropped (PASS). S4: not measured offline (0 model citations). Whole run: about 8 s of scanning
-(0.7 to 1.2 s per repo) on 4 CPUs.
+S2: VIOLATED precision **1.000** (29 TP, 0 FP), recall **0.935** (29 of 31; PASS against 0.85).
+Undocumented decisions: precision 1.000, recall 1.000 (32 of 32). S3: **69 of 69** shown findings
+VERIFIED, 0 Could-not-verify verdicts dropped (PASS). S4: not measured offline (0 model citations).
+Whole run: about 45 s of scanning (3 to 8 s per repo) on 4 CPUs.
+
+This is an in-sample figure: the corpus was available while the rule library was built (L-031).
+On phrasings written afterwards by a separate tester, VIOLATED recall is 0.833 and 16.9 %
+(43 of 255), with 100 % precision; see "Measured accuracy" in the top-level README.
 
 | Repo | Decisions (judged) | HOLDING | DRIFTING | VIOLATED | UNKNOWN | COULD_NOT_VERIFY | Could-not-verify items | Shown findings (verified) | Ledger rows (pass rate) |
 |---|---|---|---|---|---|---|---|---|---|
-| cloudbase | 14 (10) | 2 | 1 | 4 | 3 | 0 | 0 | 9 (9) | 66 (1.000) |
-| datahub | 16 (11) | 5 | 2 | 3 | 1 | 0 | 0 | 8 (8) | 74 (1.000) |
-| fleetgate | 12 (7) | 3 | 1 | 3 | 0 | 0 | 0 | 8 (8) | 70 (1.000) |
-| gradlehub | 15 (9) | 3 | 1 | 5 | 0 | 0 | 0 | 10 (10) | 89 (1.000) |
-| ledgerboot | 15 (9) | 4 | 1 | 2 | 2 | 0 | 0 | 6 (6) | 71 (1.000) |
-| megamono | 14 (9) | 4 | 0 | 3 | 2 | 0 | 0 | 9 (9) | 88 (1.000) |
-| nodeapi | 16 (10) | 6 | 1 | 3 | 0 | 0 | 0 | 8 (8) | 85 (1.000) |
-| shopfront | 15 (8) | 4 | 1 | 3 | 0 | 0 | 0 | 8 (8) | 80 (1.000) |
-| **all** | | 31 | 8 | 26 | 8 | 0 | 0 | 66 (66) | |
+| cloudbase | 15 (10) | 2 | 1 | 4 | 3 | 0 | 0 | 9 (9) | 116 (1.000) |
+| datahub | 16 (11) | 5 | 2 | 3 | 1 | 0 | 0 | 8 (8) | 110 (1.000) |
+| fleetgate | 12 (8) | 3 | 1 | 4 | 0 | 0 | 0 | 9 (9) | 120 (1.000) |
+| gradlehub | 15 (9) | 4 | 1 | 5 | 0 | 0 | 0 | 10 (10) | 150 (1.000) |
+| ledgerboot | 15 (10) | 5 | 1 | 2 | 2 | 0 | 0 | 6 (6) | 96 (1.000) |
+| megamono | 14 (9) | 4 | 0 | 3 | 2 | 0 | 0 | 9 (9) | 126 (1.000) |
+| nodeapi | 16 (11) | 6 | 1 | 4 | 0 | 0 | 0 | 9 (9) | 137 (1.000) |
+| shopfront | 15 (9) | 4 | 1 | 4 | 0 | 0 | 0 | 9 (9) | 132 (1.000) |
+| **all** | | 33 | 8 | 29 | 8 | 0 | 0 | 69 (69) | |
 
 The pipeline and the library predictor give the same merged status for every decision, so the same
-precision and recall. The 5 missed VIOLATED decisions are all phrasings the offline rules do not
-decide (labelled `UNKNOWN_OR_SKIPPED`); the pipeline fails closed on them: 2 are judged UNKNOWN
-(cloudbase ADR-0012, megamono ADR-0005) and 3 yield no testable claim, so no prediction (fleetgate
-ADR-0009, nodeapi ADR-0009, shopfront ADR-0011). None is a wrong confident status. Reaching S2
-recall offline needs more rule phrasings (L-031) or an llm-mode run. No verdict failed the grounding
-gate on this corpus, so *Could not verify* does not cost any recall here.
+precision and recall. The 2 missed VIOLATED decisions (cloudbase ADR-0012, megamono ADR-0005) are phrasings
+the offline rules do not decide (labelled `UNKNOWN_OR_SKIPPED`); the pipeline fails closed on them
+and none is a wrong confident status. No verdict failed the grounding gate on this corpus, so
+*Could not verify* does not cost any recall here. The earlier result (2026-12-18, 283 records,
+recall 0.839, 26 of 31) was measured before L-031 widened the rule phrasings.
 
 ## The corpus
 

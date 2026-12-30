@@ -12,7 +12,7 @@ Every finding comes with `file:line@commit` evidence that a deterministic verifi
 
 > 🚧 **Under active development; v0.1.0 is not released yet** (the original target, 2026-11-02, has passed). Progress is tracked in [DELIVERY_LOG.md](DELIVERY_LOG.md), and user-visible changes in [CHANGELOG.md](CHANGELOG.md).
 >
-> **Last updated 2026-12-19 (L-041, review hardening):** an independent review found three ways a wrong result could get through, and all three are fixed. A violation in a Python file with unusual line endings is now reported instead of read as HOLDING. A scan no longer runs programs named in the scanned repository's `.git/config`. In LLM mode, a claim built on a fragment of a sentence ("Kafka" out of "We will not use Kafka.") is refused. See [Scanning a repository you did not create](#scanning-a-repository-you-did-not-create) and [Known limits](#known-limits).
+> **Last updated 2026-12-22 (L-041, review hardening, merged in #47):** an independent review found three ways a wrong result could get through, and all three are fixed. A violation in a Python file with unusual line endings is now reported instead of read as HOLDING. A scan no longer runs programs named in the scanned repository's `.git/config`. In LLM mode, a claim built on a fragment of a sentence ("Kafka" out of "We will not use Kafka.") is refused. See [Scanning a repository you did not create](#scanning-a-repository-you-did-not-create) and [Known limits](#known-limits).
 
 ## Quick start
 

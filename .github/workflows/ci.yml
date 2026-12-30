@@ -41,6 +41,9 @@ jobs:
     # pipeline, report, timeline, undocumented, git, text). Single py3.12 run.
     name: coverage (py3.12)
     runs-on: ubuntu-latest
+    # The job takes about 30 min since L-042 (fewer git processes per judged commit). It
+    # took 89-90+ min before and was cancelled at 90 on main (0273b9f, dd944b1); the
+    # limit was 150 for a few days as a stopgap (#48).
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4

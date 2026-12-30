@@ -17,7 +17,7 @@ released yet; everything below is on `main` ahead of v0.1.0.
 - A normal scan reads the manifests of the scanned commit in the same call as its source
   files, instead of one `git show` per manifest.
 
-## 2026-12-19: review hardening (L-041)
+## 2026-12-22: review hardening (L-041, #47)
 
 An independent review on 2026-12-18 found three ways a wrong result could get through.
 All three were reproduced, fixed and covered by tests (`tests/test_l041_fortify.py`).
