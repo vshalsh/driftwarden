@@ -411,6 +411,20 @@ def _unverified(u: Unverified, ctx: _Ctx) -> list[str]:
     return out
 
 
+def _violates_lines(rec, ctx: _Ctx) -> list[str]:
+    """L-042: the existing decisions this technology goes against, before the evidence."""
+    t = ctx.lim.text
+    out = []
+    for link in rec.violates:
+        title = f": {esc(link.decision_title, limit=t)}" if link.decision_title else ""
+        out.append(
+            f"- Goes against **{esc(link.claim_id)}** ({esc(link.decision_id)}{title}), "
+            f"reported as {esc(link.status)}. ADR: {adr_link(link.source, ctx.link_base)}: "
+            f"{esc(link.source.quote, limit=t)}"
+        )
+    return out
+
+
 def _undocumented(u: Undocumented, ctx: _Ctx) -> list[str]:
     rec, t = u.record, ctx.lim.text
     first = short_sha(rec.introducing_commits[0]) if rec.introducing_commits else "?"
@@ -418,6 +432,7 @@ def _undocumented(u: Undocumented, ctx: _Ctx) -> list[str]:
         f"**{esc(rec.id)}**: {esc(rec.title or rec.technology, limit=t)} "
         f"(category {esc(rec.category)}, introduced {code(first)})",
         "",
+        *_violates_lines(rec, ctx),
         *_evidence_lines(u.evidence, ctx, ""),
         "",
     ]

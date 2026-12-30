@@ -113,6 +113,20 @@ never as a finding, and never dropped. Free-text fields (``title``, ``notes``,
 ``Evidence.detail``, ``searched_terms``) are descriptive, not evidential, and
 are not verified.
 
+**Violated decisions (L-042).** "No ADR mentions it" does not mean "no ADR is about
+it": ``PostgreSQL is the only datastore`` never names MongoDB, yet it rules MongoDB
+out. When the scan's verdicts are given (``verdicts``), :func:`violated_claims` links a
+record to every claim that was judged VIOLATED or DRIFTING with VERIFIED grounding and
+whose verdict cites an occurrence of the record's technology as the offending evidence
+(relation ``forbidden`` / ``alternative`` / ``outside_boundary``), in the record's
+category or on one of the record's own evidence lines. The record is still reported
+(the choice is in the code and no ADR records it), but ``UndocumentedDecision.violates``
+names the decisions it goes against, and every reporter and the ADR draft say so. The
+link is re-checked like the rest of the record: the claim's ADR quote must pass G1 at
+the scanned commit and, when claims are given, be the source of that very claim. A
+link that fails makes the record *Could not verify*. That the verdict was VIOLATED is
+the judge's finding and is verified by the judge's own gate, not here.
+
 Known limits: name-based (see ``judge.catalog``), so technologies reached
 through generic clients, connection URLs or vendored code are not seen; the
 history walk follows one file path (a file renamed with the technology in it is
@@ -180,6 +194,8 @@ from driftwarden.models import (
     Introduction,
     Provenance,
     UndocumentedDecision,
+    Verdict,
+    ViolatedClaim,
 )
 from driftwarden.text import decode_text, split_lines
 
@@ -718,6 +734,103 @@ def adr_mentions(
     ]
 
 
+# --------------------------------------------------------------------------- violated decisions
+
+OFFENDING_RELATIONS = frozenset({"forbidden", "alternative", "outside_boundary"})
+LINK_STATUSES = ("VIOLATED", "DRIFTING")
+
+
+def _spot(ref: Provenance) -> tuple[str, int, int]:
+    return (ref.path, ref.line_start, ref.line_end)
+
+
+def violated_claims(
+    technology: str,
+    category: str,
+    evidence: Iterable[Evidence],
+    commit: str,
+    claims: Iterable[Claim],
+    verdicts: Iterable[Verdict],
+    decisions: Iterable[Decision] = (),
+) -> list[ViolatedClaim]:
+    """The claims of this scan that the technology ``(technology, category)`` goes
+    against: judged VIOLATED or DRIFTING at ``commit`` with VERIFIED grounding, citing
+    an occurrence of ``technology`` as offending evidence. An offending item counts
+    when the claim is about the record's category (``rule["category"]`` or the subject)
+    or when it is one of the record's own ``evidence`` lines, so ``aws-sdk`` as a cloud
+    SDK and ``aws-sdk`` as a Terraform provider are not mixed up. Ordered by claim id;
+    VIOLATED and DRIFTING claims alike."""
+    by_id = {c.id: c for c in claims}
+    titles = {d.id: d.title for d in decisions}
+    spots = {_spot(e.ref) for e in evidence}
+    out: dict[str, ViolatedClaim] = {}
+    for v in verdicts:
+        claim = by_id.get(v.claim_id)
+        if (
+            claim is None
+            or v.status not in LINK_STATUSES
+            or v.grounding != "VERIFIED"
+            or v.commit != commit
+            or claim.source.commit != commit
+        ):
+            continue
+        same_category = category in (claim.rule.get("category"), claim.subject)
+        ids = [
+            e.id
+            for e in v.evidence
+            if e.technology == technology
+            and e.relation in OFFENDING_RELATIONS
+            and (same_category or _spot(e.ref) in spots)
+        ]
+        if ids:
+            out[claim.id] = ViolatedClaim(
+                claim_id=claim.id,
+                decision_id=claim.decision_id,
+                decision_title=titles.get(claim.decision_id, ""),
+                status=v.status,
+                source=claim.source,
+                evidence_ids=ids,
+            )
+    return [out[k] for k in sorted(out)]
+
+
+def _verify_links(
+    root: Path, rec: UndocumentedDecision, claims: Iterable[Claim], fail, checks: list
+) -> None:
+    """G1 on every violated-decision link: the ADR quote is at its cited lines at the
+    scanned commit and, when the scan's claims are given, it is that claim's source."""
+    by_id = {c.id: c for c in claims}
+    seen: set[str] = set()
+    for link in rec.violates:
+        subject = f"{rec.id}/{link.claim_id}"
+        if link.claim_id in seen:
+            fail(f"violated claim {link.claim_id} is listed twice", link.source, "G1")
+        seen.add(link.claim_id)
+        if link.source.commit != rec.commit:
+            fail(
+                f"violated claim {link.claim_id}: its ADR quote is not cited at the scanned commit",
+                link.source,
+                "G1",
+            )
+            continue
+        g1 = verify_source_quote(root, link.source, check_id="G1", subject=subject)
+        if g1.status != "VERIFIED":
+            fail(f"violated claim {link.claim_id}: {g1.reason}", link.source, "G1")
+        else:
+            checks.append(g1)
+        if by_id:
+            claim = by_id.get(link.claim_id)
+            if claim is None:
+                fail(f"violated claim {link.claim_id} is not a claim of this scan", cid="G1")
+            elif claim.source != link.source or claim.decision_id != link.decision_id:
+                fail(
+                    f"violated claim {link.claim_id}: the cited ADR quote or decision is "
+                    "not that claim's",
+                    link.source,
+                    "G1",
+                )
+
+
 # --------------------------------------------------------------------------- verification
 
 
@@ -854,6 +967,7 @@ def verify_undocumented(
                 reasons.append(r.reason)
         for intro in rec.introductions:
             _verify_intro(root, rec, intro, by_id.get(intro.evidence_id), hist, fail, checks)
+        _verify_links(root, rec, claims, fail, checks)
         # Coverage: still undocumented?
         if decisions is not None:
             terms = technology_terms(rec.technology, rec.category, names)
@@ -1087,11 +1201,14 @@ def detect_undocumented(
     snapshot: Snapshot | None = None,
     ledger: Ledger | None = None,
     max_evidence: int = DEFAULT_MAX_EVIDENCE,
+    verdicts: Iterable[Verdict] | None = None,
 ) -> UndocumentedScan:
     """Technology choices at ``commit`` that no ADR (``decisions``, and ``claims`` if
     given) mentions, each re-verified. ``decisions=None`` discovers the ADRs *as they
     are at the scanned commit* (``scan_adrs_at``); the working tree is never read.
-    ``commit`` must name a commit (WORKTREE has no history).
+    ``commit`` must name a commit (WORKTREE has no history). ``verdicts`` (the scan's
+    verdicts on ``claims``) links each record to the decisions it goes against
+    (:func:`violated_claims`); without them no record has links.
 
     Every record's checks are appended to ``ledger`` when one is given. Raises
     git.GitError if ``commit`` is not a commit, ValueError for WORKTREE.
@@ -1105,6 +1222,7 @@ def detect_undocumented(
         # so a later ADR cannot document (or a later edit undocument) an older commit.
         decisions = scan_adrs_at(root, snap.commit, config).decisions
     claims = list(claims or [])
+    verdicts = list(verdicts or [])
     hist = _History(root, (config or Config()).exclude)
     groups, notes = _collect(snap, hist.keys)
     result = UndocumentedScan(commit=snap.commit, notes=notes)
@@ -1156,6 +1274,9 @@ def detect_undocumented(
             introductions=intros,
             introducing_commits=commits,
             searched_terms=terms,
+            violates=violated_claims(
+                key[0], key[1], evidence, snap.commit, claims, verdicts, decisions
+            ),
             grounding="VERIFIED",
             reasons=[],
             checks=[],
@@ -1181,4 +1302,5 @@ __all__ = [
     "occurrence_keys",
     "technology_terms",
     "verify_undocumented",
+    "violated_claims",
 ]

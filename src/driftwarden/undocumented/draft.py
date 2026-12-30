@@ -28,6 +28,15 @@ citations:
   (at the scanned commit; detail = kind, and for a manifest item the package,
   version spec, ecosystem and scope that G3 re-checks).
 
+**Violated decisions (L-042).** When the record names decisions its technology goes
+against (``UndocumentedDecision.violates``), the draft says so in three fixed places,
+none of which the LLM path may reword: a paragraph after the context that names each
+decision and its status, a ``TODO: confirm`` item under *Decision Outcome* (supersede
+or amend that decision, or change the code instead), and a *Decisions this choice
+goes against* list that quotes the ADR line of each violated claim. Decision ids and
+titles are untrusted text and are rendered as escaped code spans. The gate re-checks
+each quoted ADR line (G1).
+
 **The gate** (:func:`verify_draft`, fail closed). The record is re-verified from
 scratch (``verify_undocumented``: G2/G3 on the evidence, G5 on the introductions).
 The draft text is then **pinned to the record**: it must be byte-for-byte the
@@ -123,6 +132,7 @@ from driftwarden.models import (
     Provenance,
     UndocumentedDecision,
     VerdictGrounding,
+    ViolatedClaim,
 )
 from driftwarden.redact import redact_secrets
 from driftwarden.text import split_lines
@@ -437,12 +447,68 @@ _NOTICE = (
 )
 
 
+CONFLICT_HEADING = "### Decisions this choice goes against"
+
+
+def _decision_span(link: ViolatedClaim) -> str:
+    title = f" ({_inline(link.decision_title)})" if link.decision_title.strip() else ""
+    return f"{_inline(link.decision_id)}{title}"
+
+
+def _conflict_decisions(rec: UndocumentedDecision) -> list[ViolatedClaim]:
+    """One link per decision (the first claim of each), in the record's order."""
+    seen: dict[str, ViolatedClaim] = {}
+    for link in rec.violates:
+        seen.setdefault(link.decision_id, link)
+    return list(seen.values())
+
+
+def conflict_paragraph(rec: UndocumentedDecision) -> str:
+    """The fixed paragraph naming the existing decisions ``rec`` goes against."""
+    links = _conflict_decisions(rec)
+    by_dec: dict[str, set[str]] = {}
+    for link in rec.violates:
+        by_dec.setdefault(link.decision_id, set()).add(link.status)
+    parts = [
+        f"{_decision_span(link)}, reported as "
+        f"{'VIOLATED' if 'VIOLATED' in by_dec[link.decision_id] else 'DRIFTING'}"
+        for link in links
+    ]
+    many = len(links) > 1
+    return (
+        f"**This choice goes against {'existing decisions' if many else 'an existing decision'}:** "
+        f"{'; '.join(parts)}. The ADR lines are quoted under "
+        '"Decisions this choice goes against" below. Accepting this draft as it stands '
+        "would leave decisions that contradict each other."
+    )
+
+
+def _conflict_todo(rec: UndocumentedDecision, name: str) -> str:
+    ids = ", ".join(_inline(link.decision_id) for link in _conflict_decisions(rec))
+    return (
+        f"{TODO} how this relates to {ids}: supersede or amend "
+        f"{'those decisions' if len(_conflict_decisions(rec)) > 1 else 'that decision'}, "
+        f"or remove {name} from the code instead of accepting this draft."
+    )
+
+
+def _conflict_detail(link: ViolatedClaim) -> str:
+    return f", decision {_decision_span(link)}, reported as {link.status}"
+
+
 def render_markdown(
     rec: UndocumentedDecision, infos: dict[str, _CommitInfo], context: str | None = None
 ) -> str:
     """The MADR text for ``rec``; ``context`` replaces the template paragraph."""
     name = technology_name(rec.technology)
     first = rec.introducing_commits[0]
+    conflict = ["", conflict_paragraph(rec)] if rec.violates else []
+    conflict_todo = ["", _conflict_todo(rec, name)] if rec.violates else []
+    conflict_cites: list[str] = []
+    if rec.violates:
+        conflict_cites = [CONFLICT_HEADING, ""]
+        for link in rec.violates:
+            conflict_cites += _cite_block(link.claim_id, link.source, _conflict_detail(link))
     lines = [
         "---",
         f"status: {DRAFT_STATUS}",
@@ -456,6 +522,7 @@ def render_markdown(
         "## Context and Problem Statement",
         "",
         context if context is not None else template_context(rec, infos),
+        *conflict,
         "",
         _NOTICE,
         "",
@@ -467,6 +534,7 @@ def render_markdown(
         "## Decision Outcome",
         "",
         f'Chosen option: "{name}", because {TODO}. The repository does not record the reasons.',
+        *conflict_todo,
         "",
         "### Consequences",
         "",
@@ -474,6 +542,7 @@ def render_markdown(
         "",
         "## More Information",
         "",
+        *conflict_cites,
         "### Introducing commits",
         "",
         *(_commit_line(c, infos[c]) for c in rec.introducing_commits),
@@ -713,6 +782,14 @@ def _check_citations(root: Path, rec, result, cited_refs: list[Provenance]) -> N
     by_id = {e.id: e for e in rec.evidence}
     items = [(i.evidence_id, i.ref, None) for i in rec.introductions]
     items += [(e.id, e.ref, e) for e in rec.evidence]
+    for link in rec.violates:
+        # L-042: the ADR line of each violated claim the draft quotes (G1).
+        g1 = verify_source_quote(
+            root, link.source, check_id="G1", subject=f"draft:{rec.id}/{link.claim_id}"
+        )
+        result(g1.status == "VERIFIED", f"[{link.claim_id}] {g1.reason}", link.source, "G1")
+        if g1.status == "VERIFIED":
+            cited_refs.append(link.source)
     for eid, ref, ev in items:
         g2 = verify_source_quote(root, ref, check_id="G2", subject=f"draft:{rec.id}/{eid}")
         result(g2.status == "VERIFIED", f"[{eid}] {g2.reason}", ref, "G2")

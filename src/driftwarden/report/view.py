@@ -111,6 +111,27 @@ def evidence_verified(
     return None
 
 
+def link_verified(link, checks: list[GroundingResult], record_id: str, commit: str) -> str | None:
+    """None when a violated-decision link of an undocumented record (L-042) is backed by
+    its own VERIFIED G1 row in ``checks``; else why not. Same rule as evidence: the ADR
+    quote is displayed only when this report holds the verifier record for exactly it."""
+    ref = link.source
+    where = f"{ref.path}:{ref.line_start}"
+    if not location_ok(ref):
+        return f"{link.claim_id}: {where} is not a canonical repo-relative path with lines >= 1"
+    if ref.commit != commit:
+        return f"{link.claim_id}: {where} is from commit {ref.commit[:12]}, not {commit[:12]}"
+    mine = [c for c in checks if c.subject == f"{record_id}/{link.claim_id}"]
+    if not any(
+        c.check_id == "G1" and c.status == "VERIFIED" and c.provenance == ref for c in mine
+    ) or any(c.status != "VERIFIED" for c in mine):
+        return (
+            f"{link.claim_id}: the quoted ADR line {where} has no matching VERIFIED G1 "
+            "record in this report"
+        )
+    return None
+
+
 def claim_quote_problem(
     cr: ClaimResult, decision: DecisionResult | None
 ) -> tuple[str, bool] | None:
@@ -652,6 +673,11 @@ def build_view(report: Report) -> ReportView:
             p
             for ev in rec.evidence
             if (p := evidence_verified(ev, rec.checks, f"{rec.id}/{ev.id}", rec.commit)) is not None
+        ]
+        problems += [
+            p
+            for link in rec.violates
+            if (p := link_verified(link, rec.checks, rec.id, rec.commit)) is not None
         ]
         if rec.could_not_verify:
             problems = list(rec.reasons) or ["record is not VERIFIED"]
