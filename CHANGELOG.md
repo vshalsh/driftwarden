@@ -4,7 +4,7 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
-## 2026-12-30: faster drift timeline (L-042)
+## 2026-12-30: faster drift timeline (L-045)
 
 ### Changed
 

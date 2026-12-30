@@ -1,6 +1,6 @@
-"""L-042: a timeline judgement costs a fixed, small number of git processes.
+"""L-045: a timeline judgement costs a fixed, small number of git processes.
 
-Every git call is a process. Before L-042 one judged commit cost about twelve of them
+Every git call is a process. Before L-045 one judged commit cost about twelve of them
 (root and commit looked up twice, the tree listed three times, every manifest fetched
 with its own ``git show``, the cited file read once for G2 and once for G3), and the
 G4 check judges the window a second time. The timeline system tests judge hundreds of

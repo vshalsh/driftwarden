@@ -41,7 +41,7 @@ jobs:
     # pipeline, report, timeline, undocumented, git, text). Single py3.12 run.
     name: coverage (py3.12)
     runs-on: ubuntu-latest
-    # The job takes about 30 min since L-042 (fewer git processes per judged commit). It
+    # The job takes about 30 min since L-045 (fewer git processes per judged commit). It
     # took 89-90+ min before and was cancelled at 90 on main (0273b9f, dd944b1); the
     # limit was 150 for a few days as a stopgap (#48).
     timeout-minutes: 90
@@ -60,7 +60,7 @@ jobs:
       # Wall-clock budget tests (-m timing) run in the py3.10-3.13 matrix; coverage tracing
       # (+ xdist) inflates runtime ~3x and makes them fail on budgets, so they are excluded here.
       - name: Pytest with coverage
-        # --durations: the slowest tests are printed, so a slow run names its cause (L-042).
+        # --durations: the slowest tests are printed, so a slow run names its cause (L-045).
         run: pytest -rf --durations=25 -n auto --dist loadfile -m "not timing" --cov=driftwarden --cov-branch --cov-report=term-missing:skip-covered --cov-report=xml --cov-report=json:coverage.json
       - name: Coverage summary
         if: always()
