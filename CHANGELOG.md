@@ -4,7 +4,7 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
-## 2026-12-19: review hardening (L-041)
+## 2026-12-22: review hardening (L-041, #47)
 
 An independent review on 2026-12-18 found three ways a wrong result could get through.
 All three were reproduced, fixed and covered by tests (`tests/test_l041_fortify.py`).

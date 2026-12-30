@@ -41,7 +41,9 @@ jobs:
     # pipeline, report, timeline, undocumented, git, text). Single py3.12 run.
     name: coverage (py3.12)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # 90 was the limit until 2026-12: the job then took 89-90+ min and was cancelled on
+    # main (0273b9f, dd944b1). The slow drift-timeline system tests dominate under tracing.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
