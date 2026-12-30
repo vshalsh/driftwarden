@@ -590,6 +590,7 @@ class _Resolver:
                 self.py_dirs.add(d)
                 d = posixpath.dirname(d)
         self.py_roots = self._python_roots(py)
+        self._stub_only_cache: dict[str, bool] = {}
         self.java_classes: dict[str, str] = {}
         self.java_packages: dict[str, list[str]] = defaultdict(list)
         self.go_modules: list[tuple[str, str]] = []  # (module path, repo dir), longest first
@@ -631,23 +632,33 @@ class _Resolver:
         path of ``source`` (``stubs/`` or ``tests/fixtures/`` for ``src/app.py``)."""
         return root not in ("", "src", "lib") and not source.startswith(root + "/")
 
-    @staticmethod
-    def _shadow(hits: list[_PyHit], top: str) -> list[_PyHit]:
-        """Hits found through a foreign root (black-box RC4 F-2). A stub (``.pyi``) there
-        describes a package whose runtime is installed, so the import is external. A
-        runtime file there stays ``local`` but carries the top-level name, so the judge
-        fails closed instead of reading a possible external import as absent."""
+    def _stub_only(self, root: str, top: str) -> bool:
+        """True when the top-level package ``top`` under ``root`` has no runtime file
+        (only ``.pyi``): it describes a package installed elsewhere."""
+        key = self._join(root, top)
+        hit = self._stub_only_cache.get(key)
+        if hit is None:
+            pre = key + "/"
+            hit = f"{key}.py" not in self.paths and not any(
+                p.startswith(pre) and p.endswith(".py") for p in self.paths
+            )
+            self._stub_only_cache[key] = hit
+        return hit
+
+    def _shadow(self, hits: list[_PyHit], root: str, top: str) -> list[_PyHit]:
+        """Hits found through a foreign root (black-box RC4 F-2). A stub-only package
+        there describes a package whose runtime is installed, so the import is external.
+        A package with any runtime file there keeps its hits but each carries the
+        top-level name, so the judge fails closed instead of reading a possible external
+        import as absent; that holds for a stubbed child of a runtime package too."""
+        if not self._stub_only(root, top):
+            return [(c, target, top, names, shown) for c, target, _p, names, shown in hits]
         cat: Category = "stdlib" if top in PY_STDLIB else "external"
         out: list[_PyHit] = []
-        for c, target, _pkg, names, shown in hits:
-            if c == "local" and target and target.endswith(".pyi"):
-                hit: _PyHit = (cat, None, top, names, shown)
-                if hit not in out:
-                    out.append(hit)
-            else:
-                # local runtime file, or a namespace directory (no __init__) whose
-                # imported names are not files: either may be the external package.
-                out.append((c, target, top, names, shown))
+        for _c, _target, _p, names, shown in hits:
+            hit: _PyHit = (cat, None, top, names, shown)
+            if hit not in out:
+                out.append(hit)
         return out
 
     @staticmethod
@@ -684,7 +695,7 @@ class _Resolver:
         top = parts[0]
 
         def found(hits: list[_PyHit], root: str) -> list[_PyHit]:
-            return self._shadow(hits, top) if self._foreign(source, root) else hits
+            return self._shadow(hits, root, top) if self._foreign(source, root) else hits
 
         if raw.kind == "from":
             # A package or module in any root wins over a namespace directory (no

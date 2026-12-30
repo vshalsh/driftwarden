@@ -164,6 +164,35 @@ def test_namespace_directory_in_an_unrelated_root_is_never_decided(tmp_path, stm
     assert "evidence incomplete" in v.rationale and "src/app.py:1" in v.rationale
 
 
+def test_stubbed_child_of_a_runtime_package_stays_ambiguous(tmp_path):
+    """Codex on #50: a .pyi child does not make a runtime package stub-only."""
+    repo = make(
+        tmp_path,
+        {
+            "docs/adr/0001-x.md": NO_REQUESTS,
+            "src/app.py": "from requests import api\n",
+            "tools/legacy/requests/__init__.py": "api = object()\n",
+            "tools/legacy/requests/api.pyi": "def get(u: str) -> object: ...\n",
+        },
+    )
+    v = only_verdict(scan(repo, tmp_path))
+    assert v.status == "UNKNOWN", (v.status, v.rationale)
+    assert "evidence incomplete" in v.rationale
+
+
+def test_stub_only_package_with_stubbed_children_is_external(tmp_path):
+    repo = make(
+        tmp_path,
+        {
+            "docs/adr/0001-x.md": NO_REQUESTS,
+            "src/app.py": "from requests import api\n",
+            "stubs/requests/__init__.pyi": "",
+            "stubs/requests/api.pyi": "def get(u: str) -> object: ...\n",
+        },
+    )
+    assert only_verdict(scan(repo, tmp_path)).status == "VIOLATED"
+
+
 def test_a_local_package_the_file_can_import_is_still_local(tmp_path):
     """The package sits in the importing file's own root: an ordinary local import."""
     repo = make(
