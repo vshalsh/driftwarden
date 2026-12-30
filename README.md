@@ -312,9 +312,10 @@ VIOLATED (3), grounding VERIFIED
     evidence  src/shop/legacy/catalog.py:3@f9f785c  imports pymongo
 ...
 Undocumented UD-queue-kafka: Use Kafka as queue / message broker (introduced f9f785c)
+    goes against  ADR-0005.c1 (VIOLATED)  docs/adr/0005-message-broker.md:13@f9f785c
     evidence  requirements.txt:6@f9f785c  declares kafka-python ==2.0.2
     evidence  src/shop/events.py:1@f9f785c  imports kafka
-Grounding (all checks): 54/54 VERIFIED, pass rate 100.0% [G1 14/14, G2 23/23, G3 7/7, G4 n/a, G5 10/10, G6 n/a]
+Grounding (all checks): 92/92 VERIFIED, pass rate 100.0% [G1 17/17, G2 23/23, G3 7/7, G4 35/35, G5 10/10, G6 n/a]
 Summary: drift score 66.7% (decided claims not HOLDING), 1 UNKNOWN, 0 unverified item(s), 3 undocumented decision(s), 0 draft(s); exit code 1
 ```
 
