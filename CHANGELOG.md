@@ -4,6 +4,38 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2026-12-30: fourth black-box round (L-044) and benchmark in LLM mode (L-043)
+
+A black-box round on `main` at `dd944b1` found two ways a real violation could read as
+HOLDING, and one way an ADR that is not in force could fail a build. All three are fixed
+and covered by tests (`tests/test_l044_rc4_fixes.py`).
+
+### Fixed
+
+- **A source file saved as UTF-16 or UTF-32 is now read.** It was treated as binary and
+  left out of the import scan without a note, so a forbidden import in it read HOLDING.
+- **A folder with the name of an external package no longer hides imports of that
+  package.** With `stubs/requests/` in the repository, `import requests` in `src/app.py`
+  was read as an import of that folder. A stub folder (`.pyi` only) elsewhere in the
+  repository is now ignored for this. A same-named folder with runtime code in a part of
+  the repository the importing file does not belong to makes the claim UNKNOWN
+  "evidence incomplete"; it is never HOLDING.
+- **A status that only contains the word "accepted" is no longer judged.** "Not
+  accepted", "Draft, not yet accepted", "Accepted pending review" and "Accepted, then
+  withdrawn" were all treated as accepted and could end a scan with exit code 1.
+
+### Added
+
+- `python -m bench.run --mode llm` runs the benchmark with a model, for S2 in LLM mode and
+  S4. A run in which any model call failed is marked invalid. See `bench/README.md`.
+
+### Still open from that round
+
+- Dependencies declared only in `setup.py`, `setup.cfg`, `Pipfile` or a lock file are
+  not read. Code under `src/specs/`, `src/fixtures/`, `src/testing/` or `e2e/` counts as
+  test code. `DRIFTWARDEN_GIT_TIMEOUT=inf` and an absolute `adr_paths` pattern end in a
+  traceback. An accepted ADR with front matter only exits 3.
+
 ## 2026-12-19: review hardening (L-041)
 
 An independent review on 2026-12-18 found three ways a wrong result could get through.
