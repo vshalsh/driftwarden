@@ -231,6 +231,36 @@ def test_same_technology_in_another_category_links_only_on_its_own_lines(mongo):
     assert len(violated_claims("mongodb", "iac-provider", rec.evidence, *args)) == 1
 
 
+def test_a_category_alias_in_the_claim_still_links(mongo):
+    # Codex on #49: "PostgreSQL is the only database" gives category "database"; the
+    # record's category is the catalog's "datastore". No shared line is needed.
+    _, report = mongo
+    rec, v = record(report), _verdict(report)
+    claim = claims_of(report)[0]
+    alias = claim.model_copy(
+        update={"subject": "database", "rule": {**claim.rule, "category": "database"}}
+    )
+    got = violated_claims("mongodb", "datastore", [], rec.commit, [alias], [v])
+    assert [x.claim_id for x in got] == ["ADR-0001.c1"]
+    other = claim.model_copy(
+        update={"subject": "queue", "rule": {**claim.rule, "category": "queue"}}
+    )
+    assert violated_claims("mongodb", "datastore", [], rec.commit, [other], [v]) == []
+
+
+def test_claims_may_be_a_generator(tmp_path):
+    # Codex on #49: verify_undocumented reads the claims twice (links, coverage).
+    repo = make(tmp_path, MONGO)
+    report = scan(repo, tmp_path)
+    rec = record(report)
+    claim = claims_of(report)[0]
+    naming = claim.model_copy(update={"rule": {**claim.rule, "only": ["PostgreSQL", "mongodb"]}})
+    as_list = verify_undocumented(repo, rec, decisions=[], claims=[naming])
+    as_gen = verify_undocumented(repo, rec, decisions=[], claims=(c for c in [naming]))
+    assert as_list.could_not_verify and as_gen.could_not_verify
+    assert any("documented" in r for r in as_gen.reasons)
+
+
 def test_without_verdicts_no_record_has_links(tmp_path):
     from driftwarden.undocumented import detect_undocumented
 

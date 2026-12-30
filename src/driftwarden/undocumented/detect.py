@@ -774,7 +774,10 @@ def violated_claims(
             or claim.source.commit != commit
         ):
             continue
-        same_category = category in (claim.rule.get("category"), claim.subject)
+        # The claim may name the category by an alias ("database"); normalise it the
+        # way the judge does before comparing with the record's catalog category.
+        named = [x for x in (claim.rule.get("category"), claim.subject) if isinstance(x, str)]
+        same_category = any(category in (x, catalog.category_for(x)) for x in named)
         ids = [
             e.id
             for e in v.evidence
@@ -908,6 +911,7 @@ def verify_undocumented(
     and UNDOCUMENTED, or UNKNOWN / MISMATCH with every reason. Never raises for bad
     provenance; raises only if ``repo`` is not a git repository."""
     root = git.repo_root(repo)
+    claims = tuple(claims)  # read twice below (links, coverage): a generator is fine
     hist = _hist or _History(root, (config or Config()).exclude)
     checks: list[GroundingResult] = []
     reasons: list[str] = []
