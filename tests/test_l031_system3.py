@@ -2,6 +2,12 @@
 """L-031 system test 3 (v3 held-out): realistic ADR paragraphs -> own seeded repo -> offline pipeline.
 
 Run the full report with: python tests/test_l031_system3.py out.json
+
+L-046: the same set in llm mode (needs a provider key; the pytest tests stay offline):
+python tests/test_l031_system3.py out.json --mode llm [--provider anthropic] [--model ID]
+Each claim is then judged the way ``driftwarden scan`` judges it in llm mode (3 runs and
+a vote). A run in which any model call failed exits 1 and its numbers must not be used:
+the rule result stood in for the model there.
 """
 
 from __future__ import annotations
@@ -302,21 +308,64 @@ def rescore(res: dict) -> dict:
     return res
 
 
-def evaluate(tmp: str | None = None, only: tuple[int, int] | None = None, log=None) -> dict:
+LLM_FAILURE_MARKERS = ("LLM structuring failed", "LLM judge failed")
+"""Notes the pipeline writes when a model call failed and the rule result was kept
+(the same markers ``bench.run`` counts)."""
+
+
+def _failed_calls(notes) -> int:
+    return sum(1 for n in notes if any(m in str(n) for m in LLM_FAILURE_MARKERS))
+
+
+def evaluate(
+    tmp: str | None = None,
+    only: tuple[int, int] | None = None,
+    log=None,
+    *,
+    mode: str = "offline",
+    provider=None,
+) -> dict:
+    """``mode="llm"`` needs ``provider`` (L-046): the model proposes claims next to the
+    rules and judges what the rules cannot decide, 3 runs and a vote per claim, as in
+    ``pipeline.run_scan``. The result then has an ``llm`` section; ``valid`` is False
+    when any model call failed."""
     import l031_sys3_data as D
     from driftwarden.claims.structure import structure_decision
     from driftwarden.discover.adr import scan_adrs
-    from driftwarden.judge.judge import judge_claims
+    from driftwarden.judge.consistency import ConsistencyRunner
+    from driftwarden.judge.judge import Judge, judge_claims
 
+    if mode not in ("offline", "llm"):
+        raise ValueError(f"mode must be offline or llm, got {mode!r}")
+    if mode == "llm" and (provider is None or provider.offline):
+        raise ValueError("mode 'llm' needs a non-offline provider")
     root = Path(tmp or tempfile.mkdtemp(prefix="l031s3_"))
     out = []
+    llm = {"failed_model_calls": 0, "claims_from_model": 0, "model_claims_refused": 0}
 
     def pipeline(repo: Path):
         scan = scan_adrs(str(repo))
         res = []
+        runner = None
         for d in scan.decisions:
-            cs = structure_decision(d, str(repo), mode="offline")
-            vs = judge_claims(str(repo), list(cs.claims), mode="offline") if cs.claims else []
+            if mode == "offline":
+                cs = structure_decision(d, str(repo), mode="offline")
+                vs = judge_claims(str(repo), list(cs.claims), mode="offline") if cs.claims else []
+            else:
+                cs = structure_decision(d, str(repo), mode="llm", provider=provider)
+                llm["failed_model_calls"] += _failed_calls(cs.notes)
+                llm["claims_from_model"] += sum(1 for c in cs.claims if c.origin == "llm")
+                llm["model_claims_refused"] += sum(1 for u in cs.unverified if u.origin == "llm")
+                vs = []
+                if cs.claims:
+                    if runner is None:  # one snapshot per repository
+                        runner = ConsistencyRunner(Judge(str(repo), mode="llm", provider=provider))
+                    vs = runner.run_all(list(cs.claims))
+                for v in vs:
+                    votes = v.consistency.votes if v.consistency is not None else []
+                    llm["failed_model_calls"] += _failed_calls(v.notes) or sum(
+                        1 for vote in votes if vote.error
+                    )
             for c, v in zip(cs.claims, vs, strict=True):
                 res.append((d.source.path, c, v))
         return res
@@ -342,6 +391,8 @@ def evaluate(tmp: str | None = None, only: tuple[int, int] | None = None, log=No
                     "rule": c.rule,
                     "status": v.status,
                     "match": claim_matches(c, truth),
+                    "origin": c.origin,
+                    "verdict_origin": v.origin,
                     "why": (getattr(v, "rationale", "") or "")[:300],
                 }
                 for _, c, v in rs
@@ -383,6 +434,8 @@ def evaluate(tmp: str | None = None, only: tuple[int, int] | None = None, log=No
                             "rule": c.rule,
                             "status": v.status,
                             "match": False,
+                            "origin": c.origin,
+                            "verdict_origin": v.origin,
                             "fixture": name,
                             "why": (getattr(v, "rationale", "") or "")[:300],
                         }
@@ -391,7 +444,15 @@ def evaluate(tmp: str | None = None, only: tuple[int, int] | None = None, log=No
                     "clean": [],
                 }
             )
-    return {"rows": out, "repo": str(root)}
+    res = {"rows": out, "repo": str(root), "mode": mode}
+    if mode == "llm":
+        res["llm"] = {
+            **llm,
+            "valid": llm["failed_model_calls"] == 0,
+            "note": "a failed model call leaves the rule result in place, so a run with any "
+            "is not a model measurement and its numbers must not be used.",
+        }
+    return res
 
 
 def pct(a, b):
@@ -465,7 +526,11 @@ def ratios(t: dict) -> dict:
 
 
 def report(res: dict) -> str:
-    lines = []
+    lines = [f"mode={res.get('mode', 'offline')}"]
+    if "llm" in res:
+        lines.append(f"llm: {res['llm']}")
+        if not res["llm"]["valid"]:
+            lines.append("NOT a valid llm-mode measurement: do not use the numbers below.")
     for title, kw in (
         ("ALL", {}),
         ("EXCL uncat+call-verb-free", {"skip_tags": ("uncat",)}),
@@ -506,12 +571,56 @@ def test_system3_s2():
         pytest.xfail(f"S2 not met on v3: {r}")
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> int:
+    import argparse
     import time
 
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("out", help="result JSON file")
+    ap.add_argument("--mode", choices=["offline", "llm"], default="offline")
+    ap.add_argument("--provider", choices=["anthropic", "openai"], default="anthropic")
+    ap.add_argument("--model", help="llm mode: model id (default: the provider default)")
+    ap.add_argument("--base-url", help="llm mode: provider base URL")
+    ap.add_argument(
+        "--only",
+        nargs=2,
+        type=int,
+        metavar=("FROM", "TO"),
+        help="positives FROM..TO only (0-based slice), no negatives; for a quick look, "
+        "not a measurement",
+    )
+    a = ap.parse_args(argv)
+    provider = None
+    if a.mode == "llm":
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from bench.run import llm_provider
+
+        # Exits when there is no usable key: never a silent offline run.
+        provider = llm_provider(a.provider, a.model, a.base_url)
     t0 = time.time()
     res = evaluate(
-        log=lambda n: print(n, round(time.time() - t0), flush=True) if n % 25 == 0 else None
+        only=tuple(a.only) if a.only else None,
+        log=lambda n: print(n, round(time.time() - t0), flush=True) if n % 25 == 0 else None,
+        mode=a.mode,
+        provider=provider,
     )
-    Path(sys.argv[1]).write_text(json.dumps(res, default=str, indent=1))
+    res["summary"] = {"tot": summarise(res)["tot"], "ratios": ratios(summarise(res)["tot"])}
+    res["sev1"] = summarise(res)["sev1"]
+    if provider is not None:
+        res["llm"]["model"] = getattr(provider, "model", None)
+        res["llm"]["cost"] = provider.cost_log.totals()
+    Path(a.out).write_text(json.dumps(res, default=str, indent=1))
     print(report(res))
+    print(f"sev1 (confidently wrong VIOLATED): {len(res['sev1'])}")
+    if "llm" in res and not res["llm"]["valid"]:
+        print(
+            f"error: {res['llm']['failed_model_calls']} model call(s) failed; this is not a "
+            "valid llm-mode measurement",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

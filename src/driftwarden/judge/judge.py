@@ -88,7 +88,11 @@ Two paths:
   an unresolvable actor, a purpose outside the catalog, an ambiguous generic
   subject, an unevaluated or call-site qualifier): a cited line proves the quote
   exists, not that it establishes the qualifier, so the verdict stays UNKNOWN
-  with the model's status in ``proposed_status`` (L-026). If the
+  with the model's status in ``proposed_status`` (L-026). A model HOLDING is
+  also refused when the rules could not locate what the restriction allows
+  (``EvidenceSet.unlocated``: ``allowed_in`` / ``scope`` that names no directory,
+  ``only`` members that map to no technology): a cited line cannot show that
+  nothing exists outside it; a cited violation is still accepted (L-046). If the
   rule verdict fails the gate, it is reported as *Could not verify* with its
   failed evidence; the model's verdict never replaces a failed rule gate. So text
   in code comments, ADRs or snippets that talks the model into "HOLDING"
@@ -1009,6 +1013,25 @@ class Judge:
                     *proposed.notes,
                     f"model proposed {pre.status}; kept UNKNOWN because the rules failed "
                     f"closed ({net}); rule verdict: {ruled.rationale}"[:600],
+                ],
+            )
+            return Verdict.model_validate(data)
+        if es.unlocated and proposed.grounding == "VERIFIED" and proposed.status == "HOLDING":
+            # L-046: the restriction allows a place or a set of things that was not located
+            # in the repository ("only used for rate limiting"). A cited line shows that
+            # something exists, not that nothing exists outside it. A cited violation
+            # (VIOLATED / DRIFTING) is still the model's to report.
+            data = proposed.model_dump()
+            data.update(
+                status="UNKNOWN",
+                proposed_status=pre.status,
+                rationale=f"what the decision allows was not located in the repository "
+                f"({es.unlocated}); model proposed HOLDING, not accepted (a cited line cannot "
+                f"show that nothing exists outside it). Model: {proposed.rationale}"[:2000],
+                notes=[
+                    *proposed.notes,
+                    f"model proposed HOLDING; kept UNKNOWN because what the decision allows "
+                    f"was not located ({es.unlocated})"[:600],
                 ],
             )
             return Verdict.model_validate(data)

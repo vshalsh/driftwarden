@@ -813,6 +813,14 @@ class EvidenceSet(BaseModel):
         "an unresolvable actor, a purpose that is not a catalog category). The resulting "
         "UNKNOWN is final: the model may not decide it either (L-026, D-L025-4).",
     )
+    unlocated: str | None = Field(
+        default=None,
+        description="Set when the rules could not find, in the repository, the place or the "
+        "set of things a restriction allows (``allowed_in`` / ``scope`` names no directory, "
+        "``only`` members map to no technology). A cited line can still show a violation, "
+        "but not that nothing exists outside something nobody located: a model HOLDING on "
+        "such a claim stays UNKNOWN (L-046).",
+    )
     category: str | None = None
     searched: str = Field(default="", description="What was searched, for absence verdicts.")
     scope_note: str | None = Field(
@@ -1338,6 +1346,7 @@ def _forbid(c: _Collector, es: EvidenceSet) -> None:
         dirs = [d for d in (resolve_dir(s, c.snap) for s in scope_raw) if d]
         if not dirs:
             es.undecidable = f"scope {scope_raw} does not name a repository directory"
+            es.unlocated = es.undecidable
             return
         where = _scope_filter(dirs)
         es.notes.append(f"restricted to {', '.join(d + '/' for d in dirs)}")
@@ -1419,6 +1428,9 @@ def _only(c: _Collector, es: EvidenceSet) -> None:
     res = _resolve_all(_str_list(rule.get("only")), es, allow_category=False)
     if es.unresolved or not res:
         es.undecidable = f"cannot map {', '.join(map(repr, es.unresolved))} to a technology"
+        # "Kafka is used for order events only" read as only("order events"): the allowed
+        # set is not something the evidence can find, so nothing shows what lies outside.
+        es.unlocated = es.undecidable
         return
     raw_cat = rule.get("category") if isinstance(rule.get("category"), str) else None
     cat = catalog.category_for(raw_cat)
@@ -1521,10 +1533,14 @@ def _boundary(c: _Collector, es: EvidenceSet) -> None:
     raw_dirs = _str_list(rule.get("allowed_in"))
     dirs = [d for d in (resolve_dir(s, c.snap) for s in raw_dirs) if d]
     if not dirs:
+        # "Redis is only used for rate limiting" read as allowed_in "rate limiting": a
+        # purpose, not a place. Nothing shows which code is inside and which outside.
         es.undecidable = f"allowed_in {raw_dirs} does not name a repository directory"
+        es.unlocated = es.undecidable
         return
     if len(dirs) < len(raw_dirs):
         es.undecidable = f"some of allowed_in {raw_dirs} do not name a repository directory"
+        es.unlocated = es.undecidable
         return
     for d in dirs:
         if not dir_exists(d, c.snap):
