@@ -67,6 +67,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from driftwarden.index.files import FileEntry, FileIndex
+from driftwarden.text import decode_text
 
 Category = Literal["local", "stdlib", "external", "unresolved"]
 IMPORT_LANGUAGES = ("python", "javascript", "typescript", "java", "go")
@@ -103,6 +104,10 @@ class ImportEdge:
     category: Category
     target: str | None = None
     package: str | None = None
+    """The external package; on a ``local`` or ``unresolved`` Python edge, the top-level
+    name when the target was found only in a source root that does not contain the importing file
+    (``tests/fixtures/requests/`` for ``src/app.py``): the import may really be the
+    external package of that name, so the judge must not read it as "not used"."""
     names: tuple[str, ...] = ()
 
 
@@ -585,6 +590,7 @@ class _Resolver:
                 self.py_dirs.add(d)
                 d = posixpath.dirname(d)
         self.py_roots = self._python_roots(py)
+        self._stub_only_cache: dict[str, bool] = {}
         self.java_classes: dict[str, str] = {}
         self.java_packages: dict[str, list[str]] = defaultdict(list)
         self.go_modules: list[tuple[str, str]] = []  # (module path, repo dir), longest first
@@ -612,8 +618,48 @@ class _Resolver:
     def _roots_for(self, source: str) -> list[str]:
         src_dir = posixpath.dirname(source)
         if src_dir in self.py_packages or src_dir in self.py_roots:
-            return self.py_roots
-        return [src_dir, *self.py_roots]  # a script's own directory is on sys.path
+            roots = self.py_roots
+        else:
+            roots = [src_dir, *self.py_roots]  # a script's own directory is on sys.path
+        # Roots the file can plausibly import from come first, so a package there wins
+        # over a same-named one in a root elsewhere in the repository.
+        return sorted(roots, key=lambda r: self._foreign(source, r))
+
+    @staticmethod
+    def _foreign(source: str, root: str) -> bool:
+        """True when ``root`` was inferred from a package somewhere else in the
+        repository and ``source`` is not under it: nothing says it is on the import
+        path of ``source`` (``stubs/`` or ``tests/fixtures/`` for ``src/app.py``)."""
+        return root not in ("", "src", "lib") and not source.startswith(root + "/")
+
+    def _stub_only(self, root: str, top: str) -> bool:
+        """True when the top-level package ``top`` under ``root`` has no runtime file
+        (only ``.pyi``): it describes a package installed elsewhere."""
+        key = self._join(root, top)
+        hit = self._stub_only_cache.get(key)
+        if hit is None:
+            pre = key + "/"
+            hit = f"{key}.py" not in self.paths and not any(
+                p.startswith(pre) and p.endswith(".py") for p in self.paths
+            )
+            self._stub_only_cache[key] = hit
+        return hit
+
+    def _shadow(self, hits: list[_PyHit], root: str, top: str) -> list[_PyHit]:
+        """Hits found through a foreign root (black-box RC4 F-2). A stub-only package
+        there describes a package whose runtime is installed, so the import is external.
+        A package with any runtime file there keeps its hits but each carries the
+        top-level name, so the judge fails closed instead of reading a possible external
+        import as absent; that holds for a stubbed child of a runtime package too."""
+        if not self._stub_only(root, top):
+            return [(c, target, top, names, shown) for c, target, _p, names, shown in hits]
+        cat: Category = "stdlib" if top in PY_STDLIB else "external"
+        out: list[_PyHit] = []
+        for _c, _target, _p, names, shown in hits:
+            hit: _PyHit = (cat, None, top, names, shown)
+            if hit not in out:
+                out.append(hit)
+        return out
 
     @staticmethod
     def _join(base: str, dotted: str) -> str:
@@ -645,25 +691,30 @@ class _Resolver:
             return self._py_from(self._join(base, raw.module), mod_file, raw.names, shown)
 
         roots = self._roots_for(source)
+        parts = raw.module.split(".")
+        top = parts[0]
+
+        def found(hits: list[_PyHit], root: str) -> list[_PyHit]:
+            return self._shadow(hits, root, top) if self._foreign(source, root) else hits
+
         if raw.kind == "from":
             # A package or module in any root wins over a namespace directory (no
             # __init__) in an earlier root, as in Python's path-based finder.
             for root in roots:
                 mod_file = self._py_module_file(root, raw.module)
                 if mod_file:
-                    return self._py_from(self._join(root, raw.module), mod_file, raw.names, shown)
+                    pkg_dir = self._join(root, raw.module)
+                    return found(self._py_from(pkg_dir, mod_file, raw.names, shown), root)
             for root in roots:
                 pkg_dir = self._join(root, raw.module)
                 if pkg_dir in self.py_dirs:
-                    return self._py_from(pkg_dir, None, raw.names, shown)
+                    return found(self._py_from(pkg_dir, None, raw.names, shown), root)
         # Deepest local prefix: a.b.c -> a/b/c.py, else a/b, else a.
-        parts = raw.module.split(".")
         for n in range(len(parts), 0, -1):
             for root in roots:
                 hit = self._py_module_file(root, ".".join(parts[:n]))
                 if hit:
-                    return [("local", hit, None, raw.names, shown)]
-        top = parts[0]
+                    return found([("local", hit, None, raw.names, shown)], root)
         cat: Category = "stdlib" if top in PY_STDLIB else "external"
         return [(cat, None, top, raw.names, shown)]
 
@@ -776,8 +827,9 @@ def _read(files: FileIndex, entry: FileEntry) -> str | None:
         data = (files.root / entry.path).read_bytes()
     except OSError:
         return None
-    text = data.decode("utf-8", "replace")
-    return text[1:] if text.startswith("﻿") else text
+    # The verifiers' decoding (UTF-16/32 too), so cited lines are the lines G2 checks.
+    text = decode_text(data)
+    return text[1:] if text.startswith("\ufeff") else text
 
 
 def build_import_graph(files: FileIndex) -> ImportGraph:

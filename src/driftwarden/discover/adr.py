@@ -275,6 +275,18 @@ def _preamble_meta(doc: _Doc) -> dict[str, str]:
     return meta
 
 
+_ACCEPTED_WORDS = r"(?:accepted|approved|adopted|agreed|decided|done|active)"
+_NOT_ACCEPTED = re.compile(
+    # negated: "not accepted", "not yet approved", "never adopted", "no longer active",
+    # "unaccepted", "non-active", "inactive"
+    r"\b(?:not|never|no longer|isn't|wasn't|yet to be|to be)\b(?:\s+\w+){0,2}?\s+"
+    rf"{_ACCEPTED_WORDS}\b"
+    rf"|\b(?:un|non[- ]?|in){_ACCEPTED_WORDS}\b"
+    # conditional: "accepted pending review", "approved subject to ...", "accepted if/once"
+    rf"|\b{_ACCEPTED_WORDS}\s*,?\s+(?:pending|subject to|if|once|provided|unless)\b"
+)
+
+
 def normalise_status(raw: str | None) -> tuple[Status, str | None]:
     """Map free-text status to a lifecycle state, plus the superseding ADR if any.
 
@@ -292,8 +304,14 @@ def normalise_status(raw: str | None) -> tuple[Status, str | None]:
         return "superseded", superseded_by
     if re.search(r"\b(deprecated|obsolete|retired)\b", text):
         return "deprecated", None
-    if re.search(r"\b(rejected|declined|abandoned)\b", text):
+    if re.search(r"\b(rejected|declined|abandoned|withdrawn|revoked|reversed)\b", text):
         return "rejected", None
+    if _NOT_ACCEPTED.search(text):
+        # "Not accepted", "Draft, not yet accepted", "Accepted pending review": the word is
+        # there but the decision is not in force (black-box RC4 F-4). Never judged.
+        if re.search(r"\b(proposed|proposal|draft|pending|rfc|in review|under review)\b", text):
+            return "proposed", None
+        return "unknown", None
     if re.search(r"\b(accepted|approved|adopted|agreed|decided|done|active)\b", text):
         return "accepted", None
     if re.search(r"\b(proposed|proposal|draft|pending|open|rfc|in review|under review)\b", text):

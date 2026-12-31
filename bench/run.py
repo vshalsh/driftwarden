@@ -20,7 +20,7 @@ Besides the scorer's result, a pipeline run adds a ``pipeline`` section (S3 show
 check with an independent re-verification of every cited location, Could-not-verify counts,
 claims by status, S4 inputs, per-decision differences from the library predictor). Wall-clock
 timing is written separately to ``<name>.timing.json`` so ``<name>.json`` and ``<name>.md``
-stay byte-identical between runs. No network and no API key is used: offline mode, no
+stay byte-identical between runs. By default no network and no API key is used: offline mode, no
 provider.
 """
 
@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -49,8 +50,15 @@ VERDICT_STATUSES = ("HOLDING", "DRIFTING", "VIOLATED", "UNKNOWN")
 # --------------------------------------------------------------------------- pipeline seam
 
 
-def scan_repo(repo_path: str | Path, ledger_base: str | Path | None = None) -> Any:
-    """``run_scan`` on one repo, offline, at HEAD. Returns the Report.
+def scan_repo(
+    repo_path: str | Path,
+    ledger_base: str | Path | None = None,
+    *,
+    mode: str = "offline",
+    provider: Any = None,
+) -> Any:
+    """``run_scan`` on one repo at HEAD, offline unless ``mode="llm"`` and a ``provider``
+    are given (L-043). Returns the Report.
 
     The ledger goes to ``ledger_base`` (default: a sibling directory of the repo) with a
     fixed run id, so nothing is written inside the repository and reruns are identical."""
@@ -63,7 +71,53 @@ def scan_repo(repo_path: str | Path, ledger_base: str | Path | None = None) -> A
     ledger = Ledger(base / repo.name, run_id=f"bench-{repo.name}")
     if ledger.path.exists():
         ledger.path.unlink()
-    return run_scan(repo, config=load_config(repo), mode="offline", ledger=ledger)
+    return run_scan(repo, config=load_config(repo), mode=mode, provider=provider, ledger=ledger)
+
+
+def llm_provider(
+    provider: str = "anthropic", model: str | None = None, base_url: str | None = None
+) -> Any:
+    """The provider for an llm-mode benchmark run (L-043), built the way ``scan`` builds
+    it; the key is read from the provider's usual environment variable. Raises
+    ``SystemExit`` when no usable provider can be built: an llm-mode benchmark must
+    never fall back to offline and report offline numbers as model numbers."""
+    from driftwarden.config import Config
+    from driftwarden.llm import get_provider, key_env_name
+    from driftwarden.llm.base import ProviderConfigError
+
+    cfg = Config(mode="llm", provider=provider, model=model, base_url=base_url)
+    try:
+        prov = get_provider(cfg)
+        reason = getattr(prov, "reason", "no provider") if prov.offline else None
+    except ProviderConfigError as exc:
+        reason = str(exc)
+    if reason is not None:
+        raise SystemExit(
+            f"--mode llm needs a usable provider: {reason} "
+            f"(set {key_env_name(cfg)}, or --provider openai with --base-url and --model)"
+        )
+    return prov
+
+
+LLM_FAILURE_MARKERS = ("LLM structuring failed", "LLM judge failed")
+"""Notes the pipeline writes when a model call failed and the rule result was kept."""
+
+
+def model_failures(report: Any) -> int:
+    """How many notes anywhere in a Report JSON record a failed model call. A run with
+    any is not a model measurement of those claims: the rule verdict stood in."""
+    if isinstance(report, dict):
+        n = sum(model_failures(v) for k, v in report.items() if k != "notes")
+        notes = report.get("notes")
+        if isinstance(notes, list):
+            n += sum(
+                1 for x in notes if isinstance(x, str) and any(m in x for m in LLM_FAILURE_MARKERS)
+            )
+            n += sum(model_failures(x) for x in notes if not isinstance(x, str))
+        return n
+    if isinstance(report, list):
+        return sum(model_failures(x) for x in report)
+    return 0
 
 
 def predict(repo_path: str | Path) -> list[dict[str, Any]]:
@@ -316,7 +370,7 @@ def render_pipeline_markdown(p: dict[str, Any]) -> str:
     """The pipeline section: a table the README can embed, plus S3 / S4 and diffs."""
     cols = ["HOLDING", "DRIFTING", "VIOLATED", "UNKNOWN", "COULD_NOT_VERIFY"]
     L = [
-        "## Pipeline run (run_scan, offline)",
+        f"## Pipeline run (run_scan, {'llm' if p.get('mode') == 'llm' else 'offline'})",
         "",
         "| Repo | Decisions (judged) | " + " | ".join(cols) + " | Could-not-verify items | "
         "Shown findings (verified) | Ledger rows (pass rate) |",
@@ -339,14 +393,27 @@ def render_pipeline_markdown(p: dict[str, Any]) -> str:
         f"({p['S3']['verified']}) | |"
     )
     s3, s4 = p["S3"], p["S4_inputs"]
+    llm = p.get("llm")
+    if llm is not None and not llm["valid"]:
+        L += [
+            "",
+            f"**INVALID llm-mode run: {llm['failed_model_calls']} model call(s) failed and the "
+            "rule result was kept. Do not use the S2 or S4 figures of this run.**",
+        ]
     mark = {True: "PASS", False: "FAIL", None: "not measured"}
     L += [
         "",
         f"- S3: {s3['verified']} of {s3['shown_findings']} shown findings VERIFIED "
         f"({_fmt(s3['rate'])}); Could-not-verify verdicts missing from the report: "
         f"{s3['silently_dropped']}. **{mark[s3['pass']]}**.",
-        f"- S4 inputs: {s4['model_citation_rows']} model-origin citation rows "
-        f"(offline: none). {mark[s4['pass']]}.",
+        (
+            f"- S4 inputs: {s4['model_citation_rows']} citation rows behind llm-origin "
+            f"verdicts, {s4['verified']} VERIFIED. The S4 result is the ledger row in the "
+            "thresholds table."
+            if p.get("mode") == "llm"
+            else f"- S4 inputs: {s4['model_citation_rows']} model-origin citation rows "
+            f"(offline: none). {mark[s4['pass']]}."
+        ),
     ]
     for repo, s in sorted(p["per_repo"].items()):
         for f in s["shown_findings_failures"]:
@@ -369,10 +436,11 @@ def render_pipeline_markdown(p: dict[str, Any]) -> str:
 # --------------------------------------------------------------------------- runner
 
 
-def default_name(predictor: str) -> str:
+def default_name(predictor: str, mode: str = "offline") -> str:
     if predictor == "library":
         return "latest"
-    return f"{_dt.date.today().isoformat()}-pipeline"
+    suffix = "-llm" if mode == "llm" else ""
+    return f"{_dt.date.today().isoformat()}-pipeline{suffix}"
 
 
 def run(
@@ -384,12 +452,20 @@ def run(
     name: str | None = None,
     repos: list[str] | None = None,
     compare_library: bool = True,
+    mode: str = "offline",
+    provider: Any = None,
 ) -> dict[str, Any]:
     if predictor == "scan":
         predictor = "pipeline"
     if predictor not in ("pipeline", "library"):
         raise ValueError(f"unknown predictor {predictor!r}")
-    name = name or default_name(predictor)
+    if mode not in ("offline", "llm"):
+        raise ValueError(f"unknown mode {mode!r} (expected offline or llm)")
+    if mode == "llm" and predictor != "pipeline":
+        raise ValueError("mode 'llm' needs the pipeline predictor")
+    if mode == "llm" and provider is None:
+        raise ValueError("mode 'llm' needs a provider")
+    name = name or default_name(predictor, mode)
     ctx = tempfile.TemporaryDirectory(prefix="dw-bench-") if keep is None else None
     root = Path(ctx.name if ctx else keep)  # type: ignore[arg-type]
     try:
@@ -398,6 +474,13 @@ def run(
         per_repo: dict[str, dict[str, Any]] = {}
         timing: dict[str, float] = {}
         library_preds: list[dict[str, Any]] = []
+        failed_calls: dict[str, int] = {}
+        ledger_base = root / LEDGER_DIRNAME
+        if mode == "llm":
+            # A run-owned directory, emptied first: with --keep and a narrower --repo an
+            # older run's ledgers must not count towards this run's S4.
+            ledger_base = ledger_base / "llm-run"
+            shutil.rmtree(ledger_base, ignore_errors=True)
         for repo in sorted(truths):
             path = root / repo
             t0 = time.perf_counter()
@@ -407,20 +490,34 @@ def run(
                 predictions.extend(predict_library(path))
                 timing[repo] = time.perf_counter() - t0
                 continue
-            report = scan_repo(path, root / LEDGER_DIRNAME)
+            report = scan_repo(path, ledger_base, mode=mode, provider=provider)
             timing[repo] = time.perf_counter() - t0
-            predictions.extend(report_to_predictions(report.model_dump(mode="json"), repo))
+            report_json = report.model_dump(mode="json")
+            predictions.extend(report_to_predictions(report_json, repo))
             per_repo[repo] = pipeline_stats(report, path)
+            if mode == "llm":
+                failed_calls[repo] = model_failures(report_json)
             if compare_library:
                 from bench.probe_library import predict_library
 
                 library_preds.extend(predict_library(path))
-        res = score(
-            truths, predictions, ledger_dir, meta={"predictor": predictor, "mode": "offline"}
-        )
+        if mode == "llm" and ledger_dir is None:
+            # S4 is counted over the model-origin rows of this run's own ledgers.
+            ledger_dir = ledger_base
+        res = score(truths, predictions, ledger_dir, meta={"predictor": predictor, "mode": mode})
         if predictor == "pipeline":
             diffs = compare_predictions(truths, predictions, library_preds)
             res["pipeline"] = summarise_pipeline(per_repo, diffs if compare_library else None)
+            if mode == "llm":
+                res["pipeline"]["mode"] = "llm"
+                total_failed = sum(failed_calls.values())
+                res["pipeline"]["llm"] = {
+                    "failed_model_calls": total_failed,
+                    "failed_model_calls_per_repo": dict(sorted(failed_calls.items())),
+                    "valid": total_failed == 0,
+                    "note": "a failed model call leaves the rule result in place, so a run "
+                    "with any is not a model measurement; S2 and S4 from it must not be used.",
+                }
         md, _ = write_results(res, out_dir, name)
         if "pipeline" in res:
             md.write_text(
@@ -466,7 +563,20 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="pipeline only: skip the per-decision comparison with the library predictor",
     )
+    ap.add_argument(
+        "--mode",
+        choices=["offline", "llm"],
+        default="offline",
+        help="offline (default: no provider, no network) or llm (needs a provider key; "
+        "measures S2 with the model and S4 over this run's model citations)",
+    )
+    ap.add_argument("--provider", choices=["anthropic", "openai"], default="anthropic")
+    ap.add_argument("--model", help="llm mode: model id (default: the provider default)")
+    ap.add_argument("--base-url", help="llm mode: provider base URL")
     a = ap.parse_args(argv)
+    if a.mode == "llm" and a.predictor == "library":
+        ap.error("--mode llm needs --predictor pipeline")
+    provider = llm_provider(a.provider, a.model, a.base_url) if a.mode == "llm" else None
     res = run(
         a.out,
         keep=a.keep,
@@ -475,12 +585,22 @@ def main(argv: list[str] | None = None) -> int:
         name=a.name,
         repos=a.repo,
         compare_library=not a.no_compare_library,
+        mode=a.mode,
+        provider=provider,
     )
     sys.stdout.write(render_markdown(res))
     if "pipeline" in res:
         sys.stdout.write("\n" + render_pipeline_markdown(res["pipeline"]))
     sys.stdout.write("\n" + render_timing(res["_timing"]))
     print(f"\nwrote {res['_paths']['md']} and {res['_paths']['json']}")
+    llm = res.get("pipeline", {}).get("llm")
+    if llm is not None and not llm["valid"]:
+        print(
+            f"error: {llm['failed_model_calls']} model call(s) failed; this is not a valid "
+            "llm-mode measurement",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
