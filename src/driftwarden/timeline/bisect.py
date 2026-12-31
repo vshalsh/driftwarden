@@ -45,7 +45,8 @@ Search (``search`` field) and its trade-off
       "checked" flag so that no reader can mistake an unchecked value for False.
 
     Cost: exhaustive judges n commits (each snapshot loaded once, cached by
-    SHA); sampled about ``sqrt(n) + log2(n)`` (≈ 32 for 500 commits).
+    SHA, in two git calls: the tree listing and its files); sampled about
+    ``sqrt(n) + log2(n)`` (≈ 32 for 500 commits).
 
 History edges
     * Root commit already violated: C = root, ``parent=None``, note "violated
@@ -92,7 +93,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from driftwarden import git
 from driftwarden.config import Config
 from driftwarden.grounding.ledger import Ledger
-from driftwarden.judge.evidence import Snapshot, load_snapshot
+from driftwarden.judge.evidence import Snapshot, load_snapshot_at
 from driftwarden.judge.judge import Judge
 from driftwarden.models import (
     WORKTREE,
@@ -263,15 +264,35 @@ class SnapshotCache:
 
     A snapshot is the expensive part of a judgement (tree read, import graph,
     manifests); ``build_timeline`` shares one cache across claims, so the commits
-    every claim judges are loaded once."""
+    every claim judges are loaded once.
+
+    The cache also keeps each commit's tree listing (``tree``): the ADR-presence check
+    and the snapshot of the same commit are answered from one ``git ls-tree`` call, and
+    the snapshot's files from one ``git cat-file`` call. Each git call is a process;
+    a window of a few hundred commits makes thousands of them, so two per commit
+    instead of twelve is most of a timeline's run time."""
 
     def __init__(self, repo: str | Path, config: Config | None = None, max_size: int = 0) -> None:
         self.root = git.repo_root(repo)
         self.config = config
         self.max_size = max_size or SNAPSHOT_CACHE_SIZE
         self._snaps: OrderedDict[str, Snapshot] = OrderedDict()
+        self._trees: OrderedDict[str, list[git.TreeRecord]] = OrderedDict()
         self.loads = 0
         self.hits = 0
+
+    def tree(self, sha: str) -> list[git.TreeRecord]:
+        """Everything tracked at ``sha`` (``git.tree_records``), listed once per commit.
+        Raises git.GitError when the tree cannot be read; a failure is not cached."""
+        records = self._trees.get(sha)
+        if records is not None:
+            self._trees.move_to_end(sha)
+            return records
+        records = git.tree_records(self.root, sha)
+        self._trees[sha] = records
+        while len(self._trees) > self.max_size:
+            self._trees.popitem(last=False)
+        return records
 
     def get(self, sha: str) -> Snapshot:
         snap = self._snaps.get(sha)
@@ -279,12 +300,26 @@ class SnapshotCache:
             self._snaps.move_to_end(sha)
             self.hits += 1
             return snap
-        snap = load_snapshot(self.root, sha, self.config)
+        snap = load_snapshot_at(self.root, sha, self.config, self.tree(sha))
         self.loads += 1
         self._snaps[sha] = snap
         while len(self._snaps) > self.max_size:
             self._snaps.popitem(last=False)
         return snap
+
+
+def _adr_present(root: Path, sha: str, path: str, cache: SnapshotCache) -> bool:
+    """Is ``path`` a file at ``sha``? Read from the commit's tree listing, which the
+    snapshot of the same commit then reuses. When the full listing cannot be read
+    (a damaged tree elsewhere in the repository), ask git for this one path, as
+    before; the snapshot load that follows reports the unreadable tree."""
+    try:
+        records = cache.tree(sha)
+    except git.NotAGitRepoError:
+        raise
+    except git.GitError:
+        return git.blob_at(root, sha, path) is not None
+    return git.blob_in(records, path) is not None
 
 
 # --------------------------------------------------------------------------- judging
@@ -312,7 +347,7 @@ def judge_at(
     short = sha[:12]
     if adr_check:
         try:
-            present = git.blob_at(root, sha, claim.source.path) is not None
+            present = _adr_present(root, sha, claim.source.path, cache)
         except git.NotAGitRepoError:
             raise
         except git.GitError as exc:

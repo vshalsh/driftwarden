@@ -36,6 +36,19 @@ and covered by tests (`tests/test_l044_rc4_fixes.py`).
   test code. `DRIFTWARDEN_GIT_TIMEOUT=inf` and an absolute `adr_paths` pattern end in a
   traceback. An accepted ADR with front matter only exits 3.
 
+## 2026-12-30: faster drift timeline (L-045)
+
+### Changed
+
+- **The drift timeline starts far fewer git processes.** Finding where a violation started
+  judges many commits, and each judged commit cost about twelve git calls. It now costs
+  two where the claim holds and four where it is violated: one tree listing and one
+  `git cat-file` read per commit, shared by the ADR check, the file index and the
+  manifest parsers. A window of 300 commits goes from about 7,000 git calls to about
+  2,000. Results are unchanged.
+- A normal scan reads the manifests of the scanned commit in the same call as its source
+  files, instead of one `git show` per manifest.
+
 ## 2026-12-22: review hardening (L-041, #47)
 
 An independent review on 2026-12-18 found three ways a wrong result could get through.

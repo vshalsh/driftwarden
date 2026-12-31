@@ -247,7 +247,25 @@ def escape_path(path: str) -> str:
     return "".join(out)
 
 
-def commit_problem(root: Path, commit: object) -> str | None:
+class GitReads:
+    """What one verification pass has read from git, so that the G2 and G3 checks of
+    the same evidence do not ask again: the repository root, which commit ids are
+    pinned commits, and file texts at pinned commits. A verdict that cites one
+    manifest line used to cost six git processes (root, commit, file; twice); it now
+    costs three, and a drift timeline gates thousands of verdicts.
+
+    Only immutable facts are kept (a full SHA names one object for ever) and only for
+    the pass that created this object: nothing is shared between verdicts, and the
+    working tree is read every time."""
+
+    def __init__(self, repo: str | Path, *, root: Path | None = None) -> None:
+        # ``root``: the root of ``repo`` when the caller already got it from git.
+        self.root = root if root is not None else git.repo_root(repo)
+        self._commits: dict[str, str | None] = {}
+        self._files: dict[tuple[str, str], tuple[str | None, str]] = {}
+
+
+def commit_problem(root: Path, commit: object, reads: GitReads | None = None) -> str | None:
     """Why ``commit`` is not a pinned commit of the repository at ``root``, or None
     when it is WORKTREE or a full lowercase SHA that git resolves, as a commit, to
     itself."""
@@ -258,18 +276,23 @@ def commit_problem(root: Path, commit: object) -> str | None:
             f"unknown commit {commit!r}: not a pinned commit id "
             f"(need a full 40/64-hex lowercase SHA or {WORKTREE})"
         )
+    if reads is not None and commit in reads._commits:
+        return reads._commits[commit]
     try:
         resolved = git.resolve_commit(root, commit)
     except git.NotAGitRepoError:
         raise
     except git.GitError:
         return f"unknown commit {commit!r}"
+    bad = None
     if resolved != commit:
-        return (
+        bad = (
             f"unknown commit {commit!r}: not the full id of a commit (git resolves it to "
             f"{resolved[:12]}...; an abbreviation or a tag object)"
         )
-    return None
+    if reads is not None:
+        reads._commits[commit] = bad
+    return bad
 
 
 def _show(text: object) -> str:
@@ -338,6 +361,7 @@ def verify_source_quote(
     *,
     check_id: str = "G1",
     subject: str | None = None,
+    reads: GitReads | None = None,
 ) -> GroundingResult:
     """Check that ``prov.quote`` lies within lines ``line_start..line_end`` of
     ``prov.path`` at ``prov.commit`` (or the working tree when commit is WORKTREE).
@@ -347,11 +371,12 @@ def verify_source_quote(
 
     Returns VERIFIED, or MISMATCH with a precise reason. Never raises for bad
     provenance (any unexpected error is a MISMATCH); it raises only if ``repo``
-    itself is not a git repository.
+    itself is not a git repository. ``reads`` (a :class:`GitReads` made for ``repo``)
+    lets several checks of one pass share what they read.
     """
-    root = git.repo_root(repo)
+    root = reads.root if reads is not None else git.repo_root(repo)
     try:
-        return _verify_source_quote(root, prov, check_id, subject)
+        return _verify_source_quote(root, prov, check_id, subject, reads)
     except git.NotAGitRepoError:
         raise
     except Exception as exc:  # the contract: bad provenance is a MISMATCH, never a crash
@@ -359,7 +384,11 @@ def verify_source_quote(
 
 
 def _verify_source_quote(
-    root: Path, prov: Provenance, check_id: str, subject: str | None
+    root: Path,
+    prov: Provenance,
+    check_id: str,
+    subject: str | None,
+    reads: GitReads | None = None,
 ) -> GroundingResult:
     loc = f"{_show(prov.path)}:{prov.line_start}-{prov.line_end}@{_show(prov.commit)[:12]}"
 
@@ -369,10 +398,10 @@ def _verify_source_quote(
     if bad is not None:
         reason = f"{loc}: path is not repo-relative and canonical: {bad}"
         return _result(prov, False, reason, check_id, subject)
-    bad = commit_problem(root, prov.commit)
+    bad = commit_problem(root, prov.commit, reads)
     if bad is not None:
         return _result(prov, False, f"{loc}: {bad}", check_id, subject)
-    text, why = _load_at(root, prov.path, prov.commit)
+    text, why = _load_at(root, prov.path, prov.commit, reads)
     if text is None:
         return _result(prov, False, f"{loc}: {why}", check_id, subject)
 
@@ -412,7 +441,9 @@ def _verify_source_quote(
     return _result(prov, False, reason, check_id, subject)
 
 
-def _load_at(root: Path, rel: str, commit: str) -> tuple[str | None, str]:
+def _load_at(
+    root: Path, rel: str, commit: str, reads: GitReads | None = None
+) -> tuple[str | None, str]:
     """(text, "") or (None, reason) for ``rel`` at ``commit`` / the working tree.
 
     ``rel`` and ``commit`` must already have passed ``path_problem`` and
@@ -422,10 +453,15 @@ def _load_at(root: Path, rel: str, commit: str) -> tuple[str | None, str]:
         if f is None:
             return None, "file missing in working tree"
         return read_text_file(f), ""
+    if reads is not None and (rel, commit) in reads._files:
+        return reads._files[rel, commit]
     try:
-        return git.show_file(root, commit, rel), ""
+        got: tuple[str | None, str] = (git.show_file(root, commit, rel), "")
     except git.GitError:
-        return None, f"file missing at commit {commit[:12]}"
+        got = (None, f"file missing at commit {commit[:12]}")
+    if reads is not None:
+        reads._files[rel, commit] = got
+    return got
 
 
 def _fmt_dep(r: DependencyRef) -> str:
@@ -440,6 +476,7 @@ def verify_dependency(
     *,
     check_id: str = "G3",
     subject: str | None = None,
+    reads: GitReads | None = None,
 ) -> GroundingResult:
     """Check a G3 dependency claim: ``dep.package`` with ``dep.version_spec`` is
     declared in ``dep.manifest_path`` at ``dep.commit`` (or the working tree when
@@ -457,11 +494,13 @@ def verify_dependency(
 
     Returns VERIFIED, or MISMATCH with a precise reason. Never raises for bad
     provenance or a malformed manifest (any unexpected error is a MISMATCH); it
-    raises only if ``repo`` itself is not a git repository.
+    raises only if ``repo`` itself is not a git repository. ``reads`` (a
+    :class:`GitReads` made for ``repo``) lets several checks of one pass share what
+    they read.
     """
-    root = git.repo_root(repo)
+    root = reads.root if reads is not None else git.repo_root(repo)
     try:
-        return _verify_dependency(root, dep, check_id, subject)
+        return _verify_dependency(root, dep, check_id, subject, reads)
     except git.NotAGitRepoError:
         raise
     except Exception as exc:  # the contract: bad provenance is a MISMATCH, never a crash
@@ -469,7 +508,11 @@ def verify_dependency(
 
 
 def _verify_dependency(
-    root: Path, dep: DependencyRef, check_id: str, subject: str | None
+    root: Path,
+    dep: DependencyRef,
+    check_id: str,
+    subject: str | None,
+    reads: GitReads | None = None,
 ) -> GroundingResult:
     commit = dep.commit or ""
     loc = f"{_show(dep.manifest_path)}@{_show(commit)[:12] or '?'}"
@@ -481,7 +524,7 @@ def _verify_dependency(
         return fail("no commit given")
     # A moving ref (HEAD, branch, tag, short SHA) would make the claim
     # non-reproducible: only a pinned, full object name is accepted.
-    bad = commit_problem(root, commit)
+    bad = commit_problem(root, commit, reads)
     if bad is not None:
         return fail(bad)
     rel = dep.manifest_path
@@ -491,7 +534,7 @@ def _verify_dependency(
     if not dep.package.strip():
         return fail("package is empty")
 
-    text, why = _load_at(root, rel, commit)
+    text, why = _load_at(root, rel, commit, reads)
     if text is None:
         return fail(why)
 
