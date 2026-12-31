@@ -1,0 +1,41 @@
+name: LLM-mode diagnose (temporary)
+
+# Temporary: saves the full llm-mode scan reports of two benchmark repos so the two
+# false HOLDING results can be reproduced. Removed before the pull request.
+on:
+  push:
+    branches: [claude/project-thread-7vtltb]
+    paths: [".github/workflows/llm-diagnose.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+          python -m pip install -e .
+      - name: Scan two corpus repos in llm mode
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ADL_LLM_API_KEY }}
+        run: |
+          python -m bench.build_corpus "$RUNNER_TEMP/corpus" --truth-dir "$RUNNER_TEMP/truth" --repo ledgerboot --repo megamono
+          mkdir -p diag
+          for r in ledgerboot megamono; do
+            driftwarden scan "$RUNNER_TEMP/corpus/$r" --mode llm --json-out "diag/$r.json" --out "$RUNNER_TEMP/out-$r" > "diag/$r.stdout.txt" 2> "diag/$r.stderr.txt" || echo "$r exit $?"
+          done
+          ls -la diag
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: llm-diagnose
+          path: diag/
