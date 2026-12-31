@@ -39,7 +39,9 @@ at an ignored path, so the scan leaves `git status` clean.
 `scan` runs the whole pipeline: ADR discovery, claim structuring, evidence and judgement at
 HEAD, undocumented-decision detection and (with `--draft-adrs`) ADR drafting. It prints the
 decisions table, the verdicts grouped by status, everything it *could not verify* with the
-reason, the undocumented decisions, each verified ADR draft in full (numbered consecutively,
+reason, the undocumented decisions (each with the existing decision it goes against, when
+the judge found it VIOLATED or DRIFTING because of that technology; the draft then quotes
+that ADR line and asks whether to supersede it), each verified ADR draft in full (numbered consecutively,
 never written into the repository) and a grounding summary; every verifier result goes to the
 grounding ledger (`<repo>/.driftwarden/logs/grounding/`, or `--out DIR`). In auto mode, a
 provider that fails to start falls back to offline mode with a warning; `--mode llm` exits 2
@@ -326,9 +328,10 @@ VIOLATED (3), grounding VERIFIED
     evidence  src/shop/legacy/catalog.py:3@f9f785c  imports pymongo
 ...
 Undocumented UD-queue-kafka: Use Kafka as queue / message broker (introduced f9f785c)
+    goes against  ADR-0005.c1 (VIOLATED)  docs/adr/0005-message-broker.md:13@f9f785c
     evidence  requirements.txt:6@f9f785c  declares kafka-python ==2.0.2
     evidence  src/shop/events.py:1@f9f785c  imports kafka
-Grounding (all checks): 54/54 VERIFIED, pass rate 100.0% [G1 14/14, G2 23/23, G3 7/7, G4 n/a, G5 10/10, G6 n/a]
+Grounding (all checks): 92/92 VERIFIED, pass rate 100.0% [G1 17/17, G2 23/23, G3 7/7, G4 35/35, G5 10/10, G6 n/a]
 Summary: drift score 66.7% (decided claims not HOLDING), 1 UNKNOWN, 0 unverified item(s), 3 undocumented decision(s), 0 draft(s); exit code 1
 ```
 
@@ -420,7 +423,7 @@ DriftWarden is itself an AI system, so it is held to the standard it enforces. E
 | G2 | Code evidence cited for a verdict | `path, line_start, line_end, commit, snippet` | `verify_source_quote` (via `judge/judge.py::gate`) | Every cited item | same | The verdict becomes `UNKNOWN` (grounding `MISMATCH`) and is shown under *Could not verify* with the verifier's reasons; the unverified evidence stays listed |
 | G3 | "Dependency X is present / was added" | `manifest_path, package, version_spec, commit` | `verify_dependency` (non-LLM manifest parsers) | Every dependency claim | same | As G2 |
 | G4 | "First violated at commit C" | `commit, parent, evidence_ref` | `verify_first_violation` | Every timeline entry | same | Timeline entry shown as "first seen: unknown" |
-| G5 | Drafted ADR for an undocumented decision | `introducing_commits[], evidence_refs[]` | `verify_commits_exist` + G2 | Every draft | same | Draft not emitted; listed as a *candidate* with the reason |
+| G5 | Drafted ADR for an undocumented decision | `introducing_commits[], evidence_refs[]`, plus the quoted ADR line of each decision it goes against (G1) | `verify_commits_exist` + G2 | Every draft | same | Draft not emitted; listed as a *candidate* with the reason |
 | G6 | Verdict stability | 3 independent judgements | `judge/consistency.py` | Every LLM verdict | same | Disagreement → `UNKNOWN` |
 | G7 | Whole-system accuracy | — | `bench/run.py` on seeded fixtures | ≥ 6 repos, ≥ 200 records; precision ≥ 0.90, recall ≥ 0.85; raw citation accuracy ≥ 90 % | `bench/results/` | Release blocked (Gate 3) |
 

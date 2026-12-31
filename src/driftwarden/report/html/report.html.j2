@@ -197,6 +197,7 @@
 <dl class="dw-kv">
 <dt>Technology</dt><dd><code class="dw-mono">{{ u["technology"] }}</code> ({{ u["category"] }})</dd>
 <dt>Introduced by</dt><dd><ul class="dw-commits">{% for c in u["commits"] %}<li><code class="dw-mono" title="{{ c["full"] }}">{{ c["short"] }}</code>{% if c["refs"] %} <span class="dw-tags">{% for ref in c["refs"] %}<code class="dw-loc" dir="ltr">{{ ref }}</code>{{ ", " if not loop.last }}{% endfor %}</span>{% endif %}</li>{% endfor %}</ul></dd>
+{% if u["violates"] %}<dt>Goes against</dt><dd><ul class="dw-commits">{% for x in u["violates"] %}<li><span class="dw-mono dw-id">{{ x["claim_id"] }}</span> {{ x["decision_id"] }}{% if x["decision_title"] %}: {{ x["decision_title"] }}{% endif %}, reported as {{ x["status"] }} <code class="dw-loc" dir="ltr">{{ x["loc"] }}</code> <q>{{ x["quote"] }}</q></li>{% endfor %}</ul></dd>{% endif %}
 {% if u["searched_terms"] %}<dt>Searched ADRs for</dt><dd>{% for t in u["searched_terms"] %}<code class="dw-mono">{{ t }}</code>{{ " " if not loop.last }}{% endfor %}</dd>{% endif %}
 </dl>
 <h4 class="dw-sub">Evidence at {{ u["commit"] }} ({{ u["evidence"]|length }})</h4>

@@ -56,6 +56,13 @@ limit and never receive a revision that could be read as an option.
        ADR drafts (G5)
 ```
 
+An undocumented technology can also be the reason an existing decision is VIOLATED
+("PostgreSQL is the only datastore" never names MongoDB). Step 8 therefore reads the
+verdicts of step 7: the record lists the claims it goes against
+(`UndocumentedDecision.violates`, `undocumented/detect.py::violated_claims`), each with
+the claim's G1 provenance, and the draft quotes those ADR lines in fixed text (L-042).
+The record is kept, never dropped: the choice is in the code and no ADR names it.
+
 ## Package layout
 
 ```

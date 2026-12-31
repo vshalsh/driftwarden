@@ -317,6 +317,17 @@ class _View:
             "evidence": [_evidence_view(e) for e in u.evidence],
             "commits": commits,
             "searched_terms": list(rec.searched_terms),
+            "violates": [
+                {
+                    "claim_id": v.claim_id,
+                    "decision_id": v.decision_id,
+                    "decision_title": v.decision_title,
+                    "status": v.status,
+                    "loc": loc_label(v.source),
+                    "quote": v.source.quote,
+                }
+                for v in rec.violates
+            ],
             "grounding": _grounding_view(rec.checks),
             "draft": d,
         }

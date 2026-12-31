@@ -564,7 +564,7 @@
           "ruleIndex": 5,
           "level": "note",
           "message": {
-            "text": "Undocumented decision UD-cloud-sdk-aws-sdk: Use Aws Sdk as cloud SDK (category cloud-sdk). No ADR covers it; introduced by commit c80cc5a0effc."
+            "text": "Undocumented decision UD-cloud-sdk-aws-sdk: Use Aws Sdk as cloud SDK (category cloud-sdk). No ADR covers it; introduced by commit c80cc5a0effc. It goes against: ADR-0002.c1 (VIOLATED)."
           },
           "locations": [
             {
@@ -612,6 +612,22 @@
               "message": {
                 "text": "evidence e3: src/shop/reports.py:5 imports boto3"
               }
+            },
+            {
+              "id": 3,
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "docs/adr/0002-cloud-sdk-in-adapters.md",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 13,
+                  "endLine": 13
+                }
+              },
+              "message": {
+                "text": "Goes against ADR-0002.c1 (VIOLATED)"
+              }
             }
           ],
           "partialFingerprints": {
@@ -624,6 +640,13 @@
             "recordId": "UD-cloud-sdk-aws-sdk",
             "introducingCommits": [
               "c80cc5a0effcd4597b75533195e1bbde44020a32"
+            ],
+            "violates": [
+              {
+                "claimId": "ADR-0002.c1",
+                "decisionId": "ADR-0002",
+                "status": "VIOLATED"
+              }
             ]
           }
         },
@@ -632,7 +655,7 @@
           "ruleIndex": 5,
           "level": "note",
           "message": {
-            "text": "Undocumented decision UD-datastore-mongodb: Use Mongodb as datastore (category datastore). No ADR covers it; introduced by commit c80cc5a0effc."
+            "text": "Undocumented decision UD-datastore-mongodb: Use Mongodb as datastore (category datastore). No ADR covers it; introduced by commit c80cc5a0effc. It goes against: ADR-0001.c1 (VIOLATED)."
           },
           "locations": [
             {
@@ -664,6 +687,22 @@
               "message": {
                 "text": "evidence e2: src/shop/legacy/catalog.py:3 imports pymongo"
               }
+            },
+            {
+              "id": 2,
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "docs/adr/0001-postgresql-only.md",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 13,
+                  "endLine": 13
+                }
+              },
+              "message": {
+                "text": "Goes against ADR-0001.c1 (VIOLATED)"
+              }
             }
           ],
           "partialFingerprints": {
@@ -676,6 +715,13 @@
             "recordId": "UD-datastore-mongodb",
             "introducingCommits": [
               "c80cc5a0effcd4597b75533195e1bbde44020a32"
+            ],
+            "violates": [
+              {
+                "claimId": "ADR-0001.c1",
+                "decisionId": "ADR-0001",
+                "status": "VIOLATED"
+              }
             ]
           }
         },
@@ -684,7 +730,7 @@
           "ruleIndex": 5,
           "level": "note",
           "message": {
-            "text": "Undocumented decision UD-queue-kafka: Use Kafka as queue / message broker (category queue). No ADR covers it; introduced by commit c80cc5a0effc."
+            "text": "Undocumented decision UD-queue-kafka: Use Kafka as queue / message broker (category queue). No ADR covers it; introduced by commit c80cc5a0effc. It goes against: ADR-0005.c1 (VIOLATED)."
           },
           "locations": [
             {
@@ -716,6 +762,22 @@
               "message": {
                 "text": "evidence e2: src/shop/events.py:1 imports kafka"
               }
+            },
+            {
+              "id": 2,
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "docs/adr/0005-message-broker.md",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 13,
+                  "endLine": 13
+                }
+              },
+              "message": {
+                "text": "Goes against ADR-0005.c1 (VIOLATED)"
+              }
             }
           ],
           "partialFingerprints": {
@@ -728,6 +790,13 @@
             "recordId": "UD-queue-kafka",
             "introducingCommits": [
               "c80cc5a0effcd4597b75533195e1bbde44020a32"
+            ],
+            "violates": [
+              {
+                "claimId": "ADR-0005.c1",
+                "decisionId": "ADR-0005",
+                "status": "VIOLATED"
+              }
             ]
           }
         }

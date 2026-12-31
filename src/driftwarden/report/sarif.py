@@ -253,13 +253,20 @@ def _undocumented_result(u: Undocumented, commit: str) -> dict[str, Any]:
         f"Undocumented decision {rec.id}: {rec.title or rec.technology} "
         f"(category {rec.category}). No ADR covers it; introduced by commit {first}."
     )
+    if rec.violates:
+        # L-042: say which existing decisions the technology goes against.
+        ids = ", ".join(f"{v.claim_id} ({v.status})" for v in rec.violates)
+        msg += f" It goes against: {ids}."
     return {
         "ruleId": "undocumented-decision",
         "ruleIndex": _RULE_INDEX["undocumented-decision"],
         "level": "note",
         "message": {"text": _text(msg)},
         "locations": [_physical(primary.ref)],
-        "relatedLocations": _related([(ev.ref, _ev_msg(ev)) for ev in u.evidence[1:]]),
+        "relatedLocations": _related(
+            [(ev.ref, _ev_msg(ev)) for ev in u.evidence[1:]]
+            + [(v.source, f"Goes against {v.claim_id} ({v.status})") for v in rec.violates]
+        ),
         "partialFingerprints": {
             FINGERPRINT_KEY: fingerprint("undocumented-decision", rec.id, primary.ref.path)
         },
@@ -269,6 +276,10 @@ def _undocumented_result(u: Undocumented, commit: str) -> dict[str, Any]:
             "commit": commit,
             "recordId": rec.id,
             "introducingCommits": list(rec.introducing_commits),
+            "violates": [
+                {"claimId": v.claim_id, "decisionId": v.decision_id, "status": v.status}
+                for v in rec.violates
+            ],
         },
     }
 
