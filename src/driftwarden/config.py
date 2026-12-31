@@ -53,6 +53,31 @@ def is_env_var_name(value: object) -> bool:
     return True
 
 
+_DRIVE = re.compile(r"^[A-Za-z]:")
+
+
+def outside_repository_reason(entry: str) -> str | None:
+    """Why a configured location cannot name something inside the repository, or None.
+
+    Read as text only (the file system is never touched): an absolute path (POSIX,
+    a Windows drive or UNC path), a home-directory path (``~``), or a path that
+    climbs out of the root with ``..`` once it is normalised."""
+    e = entry.strip().replace("\\", "/")
+    if e.startswith("/") or _DRIVE.match(e):
+        return "is an absolute path"
+    if e.startswith("~"):
+        return "starts with ~ (a home directory)"
+    depth = 0
+    for part in e.split("/"):
+        if part == "..":
+            depth -= 1
+            if depth < 0:
+                return "leaves the repository with '..'"
+        elif part not in ("", "."):
+            depth += 1
+    return None
+
+
 DEFAULT_EXCLUDES = [
     ".git/**",
     ".driftwarden/**",
@@ -76,6 +101,20 @@ class Config(BaseModel):
 
     adr_paths: list[str] = Field(default_factory=list)
     exclude: list[str] = Field(default_factory=lambda: list(DEFAULT_EXCLUDES))
+
+    @field_validator("adr_paths")
+    @classmethod
+    def _inside_the_repository(cls, value: list[str]) -> list[str]:
+        # L-047 (black-box round 4, F-8): an absolute glob crashed ``Path.glob`` with a
+        # traceback and exit 1; an absolute or ``../`` path was dropped without a word.
+        for entry in value:
+            reason = outside_repository_reason(entry)
+            if reason:
+                raise ValueError(
+                    f"adr_paths entry {entry!r} {reason}; every entry must be a path or "
+                    "glob relative to the repository root, inside the repository"
+                )
+        return value
 
     @field_validator("exclude")
     @classmethod

@@ -30,6 +30,7 @@ is unaffected) read as modified, so its ADR is taken from the working tree
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import shutil
@@ -74,14 +75,26 @@ _SAFE_CONFIG = (
 _FILTER_KEY = re.compile(r"^(filter\..+)\.(clean|smudge|process)$", re.I)
 
 
+MAX_TIMEOUT = 1_000_000.0
+"""Largest limit passed to the operating system, in seconds (about 11.5 days). A wait
+is handed to ``poll()`` in milliseconds as a C int, so a few million seconds and more
+raise OverflowError inside ``subprocess`` (L-047, black-box round 4 F-7)."""
+
+
 def git_timeout() -> float | None:
-    """The per-call limit in seconds, or None for no limit."""
+    """The per-call limit in seconds, or None for no limit.
+
+    ``DRIFTWARDEN_GIT_TIMEOUT`` read as a number: zero, a negative number, infinity
+    and anything above :data:`MAX_TIMEOUT` mean no limit; text that is not a number
+    (``abc``, ``nan``) or an empty value means :data:`DEFAULT_TIMEOUT`."""
     raw = os.environ.get("DRIFTWARDEN_GIT_TIMEOUT", "").strip()
     try:
         value = float(raw) if raw else DEFAULT_TIMEOUT
-    except ValueError:
+    except (ValueError, OverflowError):
         value = DEFAULT_TIMEOUT
-    return value if value > 0 else None
+    if math.isnan(value):
+        value = DEFAULT_TIMEOUT
+    return value if 0 < value <= MAX_TIMEOUT else None
 
 
 def git_env() -> dict[str, str]:

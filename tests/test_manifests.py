@@ -233,6 +233,9 @@ def test_kubernetes():
         ("docker-compose.override.yml", "compose"),
         ("infra/main.tf", "terraform"),
         ("k8s/deploy.yaml", "kubernetes"),
+        ("setup.py", "setup.py"),  # L-047
+        ("svc/setup.cfg", "setup.cfg"),
+        ("Pipfile", "pipfile"),
     ],
 )
 def test_detect(path, kind):
@@ -240,7 +243,9 @@ def test_detect(path, kind):
     assert p is not None and p.kind == kind
 
 
-@pytest.mark.parametrize("path", ["README.md", "setup.py", "go.sum", "package-lock.json", "x.txt"])
+@pytest.mark.parametrize(
+    "path", ["README.md", "my_setup.py", "go.sum", "package-lock.json", "Pipfile.lock", "x.txt"]
+)
 def test_detect_non_manifest(path):
     assert detect(path) is None
 

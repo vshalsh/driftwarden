@@ -154,6 +154,7 @@ from driftwarden.index.manifests import (
     is_manifest_candidate,
     parse_manifest,
     scan_manifest_files,
+    unread_dependency_file,
 )
 from driftwarden.index.manifests import terraform as terraform_manifest
 from driftwarden.index.vendored import is_vendored
@@ -280,20 +281,50 @@ def scope_note(snap: Snapshot) -> str | None:
     return snap._scope[0]
 
 
+_PEP723 = re.compile(r"^# /// script[ \t]*$", re.M)
+
+
+def unread_dependency_sources(snap: Snapshot) -> list[tuple[str, str]]:
+    """``(path, what)`` for places that declare dependencies and are not read (L-047,
+    black-box round 4 F-6): lock files and manifests without a parser, a ``setup.py`` /
+    ``setup.cfg`` whose requirement list is computed, and Python scripts with inline
+    script metadata (PEP 723). Vendored files and symlinks are not counted."""
+    out: list[tuple[str, str]] = []
+    for f in snap.files:
+        if f.is_symlink or is_vendored(f.path):
+            continue
+        what = unread_dependency_file(f.path)
+        if what is not None:
+            out.append((f.path, what))
+        elif f.path.endswith(".py") and _PEP723.search(snap.texts.get(f.path, "")):
+            out.append((f.path, "inline script metadata"))
+    for m in snap.manifests:
+        if m.unread and not is_vendored(m.path):
+            out.append((m.path, "; ".join(m.unread)))
+    return sorted(set(out))
+
+
 def _scope_note(snap: Snapshot) -> str | None:
+    parts: list[str] = []
     counts = unscanned_sources(snap)
-    if not counts:
-        return None
-    order = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    shown = ", ".join(
-        f"{ext} ({n} file{'' if n == 1 else 's'})" for ext, n in order[:SCOPE_NOTE_SHOWN]
-    )
-    if len(order) > SCOPE_NOTE_SHOWN:
-        shown += f" (+{len(order) - SCOPE_NOTE_SHOWN} more file type(s))"
-    return (
-        f"scope: import graph covers {IMPORT_SCANNED_LABEL}; not import-scanned: {shown}; "
-        "dependency manifests were checked"
-    )
+    if counts:
+        order = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        shown = ", ".join(
+            f"{ext} ({n} file{'' if n == 1 else 's'})" for ext, n in order[:SCOPE_NOTE_SHOWN]
+        )
+        if len(order) > SCOPE_NOTE_SHOWN:
+            shown += f" (+{len(order) - SCOPE_NOTE_SHOWN} more file type(s))"
+        parts.append(
+            f"import graph covers {IMPORT_SCANNED_LABEL}; not import-scanned: {shown}; "
+            "dependency manifests were checked"
+        )
+    unread = unread_dependency_sources(snap)
+    if unread:
+        shown = ", ".join(f"{path} ({what})" for path, what in unread[:SCOPE_NOTE_SHOWN])
+        if len(unread) > SCOPE_NOTE_SHOWN:
+            shown += f" (+{len(unread) - SCOPE_NOTE_SHOWN} more)"
+        parts.append(f"dependency declarations not read: {shown}")
+    return ("scope: " + "; ".join(parts)) if parts else None
 
 
 def _safe(path: str) -> bool:
@@ -565,9 +596,12 @@ def _worktree_snapshot(root: Path, cfg: Config) -> Snapshot:
 
 # --------------------------------------------------------------------------- helpers
 
-_TEST_DIRS = frozenset(
-    {"test", "tests", "testing", "__tests__", "spec", "specs", "e2e", "testdata", "fixtures"}
-)
+# Directory names that mean "test code" in every ecosystem we read. ``testing``,
+# ``spec``, ``specs``, ``e2e`` and ``fixtures`` were on this list until L-047 (black-box
+# round 4, F-5): ``src/specs/model.py`` and ``src/testing/client.py`` are shipped code
+# in real projects, and counting them as tests turned a VIOLATED into a DRIFTING with
+# exit 0. A wrong "production" costs a visible finding; a wrong "test" hides one.
+_TEST_DIRS = frozenset({"test", "tests", "__tests__", "testdata"})
 _TEST_FILE = re.compile(
     r"(?:^test_.*\.py|.*_test\.py|^conftest\.py|.*_test\.go|.*\.(?:test|spec)\.[cm]?[jt]sx?|"
     r".*Tests?\.(?:java|kt|cs))$"
@@ -576,7 +610,12 @@ _WEAK_SCOPES = frozenset({"dev", "test", "build", "plugin", "parent", "indirect"
 
 
 def is_test_path(path: str) -> bool:
-    """True for files that are tests (by directory or file-name convention)."""
+    """True for files that are tests (by directory or file-name convention).
+
+    The rule, as docs/configuration.md states it: a directory named ``test``, ``tests``,
+    ``__tests__`` or ``testdata`` anywhere in the path, or a file named ``test_*.py``,
+    ``*_test.py``, ``conftest.py``, ``*_test.go``, ``*.test.*`` / ``*.spec.*`` (JS/TS),
+    ``*Test.java`` / ``*Tests.java`` (also ``.kt``, ``.cs``)."""
     parts = path.split("/")
     if any(p.lower() in _TEST_DIRS for p in parts[:-1]):
         return True

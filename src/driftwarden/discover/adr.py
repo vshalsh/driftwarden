@@ -27,7 +27,7 @@ from pathlib import Path
 import yaml
 
 from driftwarden import git
-from driftwarden.config import Config
+from driftwarden.config import Config, outside_repository_reason
 from driftwarden.models import WORKTREE, AdrFormat, Decision, Provenance, Status
 from driftwarden.text import split_lines
 
@@ -93,7 +93,16 @@ def discover_adr_files(root: str | Path, config: Config | None = None) -> list[s
 
     found: set[str] = set()
     for entry in candidates:
-        targets = sorted(root.glob(entry)) if any(c in entry for c in "*?[") else [root / entry]
+        if outside_repository_reason(entry):
+            # Config entries are refused when the config is loaded; ``.adr-dir`` comes
+            # from the repository and is skipped here. ``Path.glob`` raises
+            # NotImplementedError on an absolute pattern (L-047, F-8).
+            continue
+        try:
+            globbed = any(c in entry for c in "*?[")
+            targets = sorted(root.glob(entry)) if globbed else [root / entry]
+        except (ValueError, NotImplementedError, OSError):
+            continue  # a pattern pathlib refuses ("**x", an empty pattern) finds nothing
         for target in targets:
             if target.is_file():
                 files = [target] if target.suffix.lower() in ADR_SUFFIXES else []
@@ -491,6 +500,17 @@ class AdrScan:
 
 
 EMPTY_NOTE = "empty file, no decision to verify"
+NO_TEXT_NOTE = "no decision text (front matter only), no decision to verify"
+
+
+def _no_text_note(dec: Decision) -> str | None:
+    """The skip note for an ADR with nothing to quote: metadata only (front matter, with
+    no title and no body), else None. G1 can only fail on it ("quote is empty", exit
+    3), which says the ADR was misquoted when in fact it says nothing (L-047, black-box
+    round 4 F-9). The parser's own notes (broken front matter) are kept in the note."""
+    if dec.decision_text.strip():
+        return None
+    return "; ".join([NO_TEXT_NOTE, *dec.notes])
 
 
 def read_source(root: Path, head: str | None, rel: str) -> tuple[str, str]:
@@ -524,6 +544,9 @@ def scan_adrs(path: str | Path, config: Config | None = None) -> AdrScan:
             dec = parse_adr(text, rel, commit)
         except (OSError, git.GitError, ValueError) as exc:
             errors.append((rel, str(exc)))
+            continue
+        if (no_text := _no_text_note(dec)) is not None:
+            skipped.append((rel, no_text))
             continue
         n = seen.get(dec.id, 0) + 1
         seen[dec.id] = n
@@ -632,6 +655,9 @@ def scan_adrs_at(path: str | Path, commit: str, config: Config | None = None) ->
             dec = parse_adr(text, rel, sha)
         except (OSError, git.GitError, ValueError) as exc:
             errors.append((rel, str(exc)))
+            continue
+        if (no_text := _no_text_note(dec)) is not None:
+            skipped.append((rel, no_text))
             continue
         n = seen.get(dec.id, 0) + 1
         seen[dec.id] = n
