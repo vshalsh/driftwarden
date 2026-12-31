@@ -345,6 +345,29 @@ def test_setup_cfg_inline_comment_after_a_requirement_is_dropped():
     ]
 
 
+def test_setup_cfg_dangling_list_with_one_line_is_not_split_on_semicolons():
+    text = "[options]\ninstall_requires =\n    requests # client; pymongo\n"
+    assert _deps("setup.cfg", text) == [("requests", None, 3, None)]
+    marker = "[options]\ninstall_requires =\n    requests; python_version < '3.9'\n"
+    assert _deps("setup.cfg", marker) == [("requests", None, 3, None)]
+
+
+def test_pipfile_vcs_ref_is_part_of_the_version():
+    def spec(ref: str) -> str | None:
+        line = f'pymongo = {{git = "https://example.invalid/pymongo.git", ref = "{ref}"}}'
+        return _deps("Pipfile", f"[packages]\n{line}\n")[0][1]
+
+    assert spec("v4.6") == "@ https://example.invalid/pymongo.git#rev=v4.6"
+    assert spec("v4.6") != spec("v4.7")
+
+
+def test_inline_script_metadata_in_a_crlf_file_is_named(tmp_path):
+    script = b'# /// script\r\n# dependencies = ["pymongo"]\r\n# ///\r\nprint(1)\r\n'
+    repo = make(tmp_path, {"docs/adr/0001-x.md": NO_MONGO, "tools/run.py": script})
+    note = scope_note(load_snapshot(repo))
+    assert note == "scope: dependency declarations not read: tools/run.py (inline script metadata)"
+
+
 def test_setup_py_that_is_not_python_3_is_an_evidence_gap(tmp_path):
     res = parse_manifest("setup.py", "print 'python 2'\nsetup(install_requires=['pymongo'])\n")
     assert not res.ok and res.refs == []

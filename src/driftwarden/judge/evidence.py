@@ -281,7 +281,7 @@ def scope_note(snap: Snapshot) -> str | None:
     return snap._scope[0]
 
 
-_PEP723 = re.compile(r"^# /// script[ \t]*$", re.M)
+_PEP723 = re.compile(r"^# /// script[ \t]*\r?$", re.M)
 
 
 def unread_dependency_sources(snap: Snapshot) -> list[tuple[str, str]]:

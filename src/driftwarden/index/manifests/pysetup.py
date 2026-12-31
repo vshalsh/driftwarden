@@ -76,7 +76,9 @@ def _cfg(text: str) -> configparser.RawConfigParser:
 
 def _cfg_items(value: str) -> list[str]:
     """setuptools' own split for these options: one per line, or ``;`` on one line."""
-    raw = value.split("\n") if "\n" in value.strip() else value.split(";")
+    # Decided on the value as written, as setuptools does: a dangling list starts with
+    # a newline, and its one line may hold ";" in a marker or a comment (Codex).
+    raw = value.split("\n") if "\n" in value else value.split(";")
     return [v.strip() for v in raw if v.strip() and not v.strip().startswith("#")]
 
 
@@ -376,6 +378,8 @@ def parse_pipfile(text: str, path: str) -> list[DependencyRef]:
             key = rf"""^\s*(?:{re.escape(name)}|"{re.escape(name)}"|'{re.escape(name)}')\s*="""
             own = lf.peek(_header_rx(f"{section}.{name}"))
             line = own if own is not None else lf.find(key, lo, hi)
+            if isinstance(spec, dict) and isinstance(spec.get("ref"), str) and "rev" not in spec:
+                spec = {**spec, "rev": spec["ref"]}  # Pipfile's name for the VCS pin
             version = _poetry_spec(spec)
             refs.append(_ref(name, None if version == "*" else version, path, line, scope))
     return refs
