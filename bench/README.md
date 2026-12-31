@@ -57,13 +57,29 @@ ADR-0005). S4: **1.000** over 272 ledger rows, of which 32 are behind model verd
 71. All decisions: 107 of 118; the rest are 10 HOLDING decisions reported UNKNOWN and the one
 missed violation. No UNKNOWN decision reported as HOLDING (2 before L-046). About 11 minutes.
 
-Held-out set v3 (`python tests/test_l031_system3.py out.json --mode llm`), same run: **not a
-valid measurement**, 11 of 2,922 model calls failed. Indicative only: the scorer's strict
-figures are recall 54.1 %, precision 86.8 % (offline: 16.9 % recall). Every one of the 21
-results it counts as wrong is a VIOLATED on the violating repository from a claim the model
-worded differently from the rule the scorer expects; there was no VIOLATED on any of the 255
-clean repositories or from the 150 non-decision texts. The scorer was written for rule claims
-and under-counts model claims. 105 minutes, US$22.26.
+Held-out set v3 (`python tests/test_l031_system3.py out.json --mode llm`): run twice, and
+**neither run is a valid measurement**, because model calls failed in both. The two runs agree
+closely, so the figures are given as an indication, not as a result.
+
+| | Run 1 (52930950873) | Run 2 (52951504078) |
+|---|---|---|
+| Model calls / failed | 2,922 / 11 | 3,069 / 8 (after repeating each failed decision up to 3 times) |
+| Seeded violation reported, any claim | 147 of 255 | 149 of 255 |
+| Strict scorer recall | 54.1 % | 55.7 % |
+| Strict scorer precision | 86.8 % | 89.9 % |
+| VIOLATED on a clean repository | 0 of 255 | 0 of 255 |
+| VIOLATED from non-decision text | 0 of 150 | 0 of 150 |
+| Time, cost | 105 min, US$22.26 | 111 min, US$23.58 |
+
+Offline, the same set gives 16.9 % recall. Every result the strict scorer counts as wrong (21
+and 16) is a VIOLATED on the violating repository from a claim worded differently from the rule
+the scorer expects; the scorer was written for rule claims and under-counts model claims.
+
+Why run 2 is still not valid: for three decisions (cases 18, 255 and 256, clean repository) the
+model's judge reply was not valid JSON in every one of 9 tries (a key written as `" rationale"`,
+or two JSON values in one reply). Those claims kept the rule result, UNKNOWN, which is what a
+user would get. This is a product limit, not noise: the Anthropic provider asks for JSON in the
+prompt and does not use the API's structured output by default.
 
 The workflow `.github/workflows/llm-benchmark.yml` runs both by hand (Actions tab, "Run
 workflow"); it needs the repository secret `ADL_LLM_API_KEY`.

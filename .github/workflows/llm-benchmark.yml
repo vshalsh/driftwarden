@@ -3,7 +3,7 @@ name: LLM-mode benchmark
 # Measures DriftWarden in llm mode: the seeded benchmark (S2 with the model, S4 over the
 # model's citations) and the held-out set v3 (tests/test_l031_system3.py). It spends
 # provider credit, so it never runs on pull requests or on main by itself: only by hand
-# (workflow_dispatch), or on a push to the measurement branch that touches this file.
+# (workflow_dispatch, from the Actions tab).
 # The key is the repository secret ADL_LLM_API_KEY (an Anthropic key).
 on:
   workflow_dispatch:
@@ -13,9 +13,6 @@ on:
         type: choice
         options: [both, seeded, heldout]
         default: both
-  push:
-    branches: [claude/project-thread-7vtltb]
-    paths: [".github/workflows/llm-benchmark.yml"]
 
 permissions:
   contents: read
@@ -27,8 +24,7 @@ concurrency:
 jobs:
   seeded:
     name: seeded benchmark (bench.run --mode llm)
-    # A push to the measurement branch runs the held-out set only (the seeded run is done).
-    if: github.event_name != 'push' && inputs.suite != 'heldout'
+    if: inputs.suite != 'heldout'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -81,7 +77,7 @@ jobs:
 
   heldout:
     name: held-out set v3 (llm mode)
-    if: github.event_name == 'push' || inputs.suite != 'seeded'
+    if: inputs.suite != 'seeded'
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:

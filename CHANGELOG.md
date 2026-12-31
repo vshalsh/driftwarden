@@ -30,9 +30,17 @@ decisions reported as HOLDING that should be UNKNOWN.
 
 - Seeded benchmark, LLM mode, after the fix: precision 1.000, recall 0.968 (30 of 31),
   no UNKNOWN decision reported as HOLDING. Valid run.
-- Held-out set v3, LLM mode: **not a valid measurement** (11 of 2,922 model calls
-  failed). As an indication only: the seeded violation was reported in 147 of 255 cases
-  (offline: 16.9 %), with no VIOLATED on any clean repository or non-decision text.
+- Held-out set v3, LLM mode, run twice: **neither run is a valid measurement** (11 of
+  2,922 and 8 of 3,069 model calls failed). As an indication only: the seeded violation
+  was reported in 147 and 149 of 255 cases (offline: 16.9 %), with no VIOLATED on any
+  clean repository or non-decision text in either run.
+
+### Known limit found
+
+- In LLM mode the model's judge reply is sometimes not valid JSON, and for a few claims
+  it stays invalid on every retry. Such a claim keeps the rule result (usually UNKNOWN)
+  with a note. It is never shown as a finding.
+
 ## 2026-12-30: a draft ADR names the decision it goes against (L-042)
 
 The last open item from the 2026-12-18 review that changes what a report says.
