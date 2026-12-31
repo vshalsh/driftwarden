@@ -385,6 +385,31 @@ def test_marker_only_extra_is_a_shipped_dependency(tmp_path):
     assert only_verdict(scan(repo, tmp_path)).status == "VIOLATED"
 
 
+def test_setup_cfg_requirement_is_cited_in_its_own_option_not_a_comment_above():
+    text = (
+        "# pymongo\n"
+        "[metadata]\n"
+        "description = pymongo\n"
+        "[options]\n"
+        "tests_require =\n"
+        "    pymongo\n"
+        "install_requires =\n"
+        "    # pymongo\n"
+        "    pymongo\n"
+    )
+    assert _deps("setup.cfg", text) == [("pymongo", None, 9, None), ("pymongo", None, 6, "test")]
+
+
+def test_setup_py_imported_under_another_name_is_read():
+    text = "from setuptools import setup as pkg_setup\npkg_setup(install_requires=['pymongo'])\n"
+    assert _deps("setup.py", text) == [("pymongo", None, 2, None)]
+
+
+def test_pipfile_file_source_is_part_of_the_version():
+    text = "[packages]\npymongo = {file = 'https://example.invalid/pymongo-4.6.0.tar.gz'}\n"
+    assert _deps("Pipfile", text)[0][1] == "@ https://example.invalid/pymongo-4.6.0.tar.gz"
+
+
 def test_setup_py_that_is_not_python_3_is_an_evidence_gap(tmp_path):
     res = parse_manifest("setup.py", "print 'python 2'\nsetup(install_requires=['pymongo'])\n")
     assert not res.ok and res.refs == []

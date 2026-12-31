@@ -121,7 +121,14 @@ def parse_setup_cfg(text: str, path: str) -> list[DependencyRef]:
     lf = LineFinder(text)
     refs: list[DependencyRef] = []
 
-    def add(value: str | None, scope: str | None) -> None:
+    def option_line(section: str, option: str) -> int:
+        # Where the option starts, so a requirement is looked for in its own value and
+        # not in a comment or another option above it (Codex).
+        header = lf.peek(re.compile(r"^\s*\[\s*" + re.escape(section) + r"\s*\]", re.I)) or 1
+        key = re.escape(option).replace("_", "[_-]")
+        return lf.peek(re.compile(r"^\s*" + key + r"\s*[=:]", re.I), header) or header
+
+    def add(value: str | None, scope: str | None, start: int) -> None:
         if value is None or value.strip().lower().startswith("file:"):
             return  # ``file:`` is reported by unread_setup_cfg
         for item, first in _cfg_items(value):
@@ -130,14 +137,15 @@ def parse_setup_cfg(text: str, path: str) -> list[DependencyRef]:
             parsed = parse_requirement(body) if body else None
             if parsed is None:
                 continue
-            line = lf.find(re.compile(r"(?:^|[=:;\s])" + re.escape(first) + r"\s*(?:[;#].*)?$"))
+            rx = r"^(?!\s*[#;])(?:.*[=:;\s])?" + re.escape(first) + r"\s*(?:[;#].*)?$"
+            line = lf.find(re.compile(rx), start)
             refs.append(_ref(parsed[0], parsed[1], path, line, scope))
 
     for option, scope in _FIELDS.items():
-        add(_cfg_get(cp, "options", option), scope)
+        add(_cfg_get(cp, "options", option), scope, option_line("options", option))
     if cp.has_section("options.extras_require"):
         for extra, value in cp.items("options.extras_require"):
-            add(value, _extra_scope(extra))
+            add(value, _extra_scope(extra), option_line("options.extras_require", extra))
     return refs
 
 
@@ -182,6 +190,14 @@ def _setup_calls(tree: ast.Module) -> list[tuple[ast.Call, bool]]:
     ``if`` / ``try`` / ``with`` there). Inside a function, class or lambda a name can
     mean something else than the module's, so names are not followed there."""
     calls: list[tuple[ast.Call, bool]] = []
+    # ``from setuptools import setup as package_setup`` (Codex).
+    setup_names = {"setup"} | {
+        a.asname
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for a in node.names
+        if a.name == "setup" and a.asname
+    }
 
     def visit(node: ast.AST, top: bool) -> None:
         if isinstance(node, ast.Call):
@@ -189,7 +205,7 @@ def _setup_calls(tree: ast.Module) -> list[tuple[ast.Call, bool]]:
             name = (
                 f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
             )
-            if name == "setup":
+            if name in setup_names:
                 calls.append((node, top))
         inner = top and not isinstance(node, _SCOPES)
         for child in ast.iter_child_nodes(node):
@@ -405,6 +421,8 @@ def parse_pipfile(text: str, path: str) -> list[DependencyRef]:
             line = own if own is not None else lf.find(key, lo, hi)
             if isinstance(spec, dict) and isinstance(spec.get("ref"), str) and "rev" not in spec:
                 spec = {**spec, "rev": spec["ref"]}  # Pipfile's name for the VCS pin
+            if isinstance(spec, dict) and isinstance(spec.get("file"), str) and "url" not in spec:
+                spec = {**spec, "url": spec["file"]}  # Pipfile's name for an archive URL
             version = _poetry_spec(spec)
             refs.append(_ref(name, None if version == "*" else version, path, line, scope))
     return refs
