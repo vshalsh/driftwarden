@@ -43,6 +43,7 @@ from pathlib import Path
 
 from driftwarden import git
 from driftwarden.config import DEFAULT_EXCLUDES
+from driftwarden.text import decode_text
 
 SNIFF_BYTES = 8192
 """How much of a file is read to decide whether it is binary."""
@@ -185,7 +186,13 @@ def is_binary(head: bytes, rel_path: str = "") -> bool:
     dot = rel_path.rfind(".")
     if dot >= 0 and rel_path[dot:].lower() in BINARY_EXTENSIONS:
         return True
-    return b"\x00" in head[:SNIFF_BYTES]
+    sniffed = head[:SNIFF_BYTES]
+    if b"\x00" not in sniffed:
+        return False
+    # UTF-16/32 text (BOM, or the BOM-less NUL pattern) has NUL bytes but is not binary:
+    # the verifiers read it with ``decode_text``, so the index must read it too, or a
+    # UTF-16 source file is silently left out of the import graph (black-box RC4 F-1).
+    return "\x00" in decode_text(sniffed)
 
 
 # --------------------------------------------------------------------------- model

@@ -161,7 +161,8 @@ the decision's VERIFIED G1 record, or the finding is *Could not verify* (re-scan
   VIOLATED), so read the "evidence incomplete" line before treating a pass as "all good",
   or exclude generated files with `exclude` in the config. A file named as source or as a
   manifest (`.py`, `package.json`, ...), or an extensionless script with a recognised
-  shebang, whose content holds NUL bytes is listed as not read too. Files with a binary
+  shebang, whose content holds NUL bytes is listed as not read too (a UTF-16 or UTF-32
+  text file is decoded and read like any other). Files with a binary
   extension (`.png`, `.so`, `.jar`, `.zip`, ...), extensionless binaries and extensionless
   files over the limit are not counted as skipped source.
 - **File names the verifier cannot cite** (a newline, tab or other control character, or a
@@ -195,7 +196,9 @@ the decision's VERIFIED G1 record, or the finding is *Could not verify* (re-scan
   `evidenceOmitted`. Items left out because their path cannot be cited are not counted
   as capped; the note above names them.
 - **Status:** only `accepted` decisions are judged; an ADR without a status is `unknown` and
-  is listed as not judged. **YAML front matter that is not valid YAML** (for example an
+  is listed as not judged. A status that negates or conditions the word ("Not accepted",
+  "Draft, not yet accepted", "Accepted pending review") is not `accepted`, and a
+  withdrawn decision is `rejected`. **YAML front matter that is not valid YAML** (for example an
   unclosed `[` or quote, or an unquoted `title: Use: Postgres`) is not guessed from: the
   status is `unknown`, the decision is not judged, and a "front matter could not be parsed"
   note is printed as a warning. An **ADR file containing NUL bytes** is treated the same

@@ -8,6 +8,7 @@ python -m bench.build_corpus /tmp/dw-corpus          # build 8 git repos, rewrit
 python -m bench.run --predictor pipeline             # build in a temp dir, run_scan offline, score
 python -m bench.run --predictor pipeline --repo datahub   # one repo (repeatable)
 python -m bench.run --predictor library              # the rule library alone (calibration aid)
+python -m bench.run --mode llm                       # same corpus with a model: S2 in llm mode, and S4
 python -m bench.score predictions.json --ledger-dir logs/   # score any prediction file
 python -m pytest tests/test_l015_bench.py -q         # corpus, truth and scorer tests
 python -m pytest tests/test_l036_bench_pipeline.py -q   # pipeline predictor on the 2 smallest repos
@@ -40,6 +41,13 @@ A pipeline run adds a `pipeline` section to the result:
 * **S4 inputs**: G2/G3 checks behind verdicts whose `origin` is `llm` only. An offline run has
   none, so S4 is "not measured" here; it needs an llm-mode run.
 * `vs_library`: every decision whose merged status differs from `--predictor library`.
+
+`--mode llm` (L-043) runs the same pipeline with a model: `--provider anthropic` (default, key
+in `ANTHROPIC_API_KEY`) or `--provider openai` with `--base-url` and `--model`. Without a usable
+provider it stops with an error; it never falls back to offline. The result is named
+`<date>-pipeline-llm`, and S4 is scored from the run's own ledgers (rows with `origin: "model"`).
+An llm-mode result is not byte-identical between runs, and it costs model calls: each claim is
+judged three times (G6).
 
 `--predictor library` calls the building blocks (`scan_adrs`, `structure_scan`, `judge_claims`,
 `detect_undocumented`) directly. It remains a calibration aid and the basis of the canary test.

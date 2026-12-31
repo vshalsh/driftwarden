@@ -757,6 +757,8 @@ class _Occurrence:
     path: str
     edge: ImportEdge | None = None
     dep: DependencyRef | None = None
+    shadow: bool = False
+    """A local import that may really be the external package of that name."""
 
 
 def _declared_provider_locals(snap: Snapshot) -> dict[str, set[str] | None]:
@@ -813,7 +815,10 @@ def _occurrences(snap: Snapshot) -> list[_Occurrence]:
             names = (ref.package, f"hashicorp/{ref.package.lower()}")
         out.append(_Occurrence(kind, ns, names, ref.manifest_path, dep=ref))
     for e in snap.imports:
-        if e.category not in ("external", "stdlib"):
+        # A local edge with a package name was resolved through a source root that does
+        # not contain the importing file (RC4 F-2): it still counts as an occurrence.
+        shadow = e.category in ("local", "unresolved") and bool(e.package)
+        if e.category not in ("external", "stdlib") and not shadow:
             continue
         ns = catalog.LANGUAGE_NAMESPACE.get(e.language)
         if ns is None:
@@ -823,7 +828,7 @@ def _occurrences(snap: Snapshot) -> list[_Occurrence]:
         # too, so dotted catalog patterns (py:mysql.connector*, py:google.cloud*) match.
         qualified = tuple(f"{module}.{n}" for n in e.names if module and n and n != "*")
         names = tuple(dict.fromkeys(n for n in (e.package, module, *qualified) if n))
-        out.append(_Occurrence("import", ns, names, e.source, edge=e))
+        out.append(_Occurrence("import", ns, names, e.source, edge=e, shadow=shadow))
     return out
 
 
@@ -914,6 +919,16 @@ class _Collector:
         """Only occurrences in files of the claim's actor count (None: whole repo)."""
 
     def add_occurrence(self, o: _Occurrence, relation: EvidenceRelation, tech: Technology) -> None:
+        if o.shadow and o.edge is not None:
+            e = o.edge
+            where = (
+                f"{e.source}:{e.line} imports {e.module}, which may be the external package "
+                f"and not the same-named in-repo {e.target or 'directory'}"
+            )
+            if (relation, where) not in self.uncitable:
+                self.notes.append(f"{where}; not decided")
+                self.uncitable.append((relation, where))
+            return
         if o.edge is not None:
             e = o.edge
             start, end, path = e.line, max(e.end_line, e.line), e.source
