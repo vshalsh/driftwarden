@@ -39,6 +39,7 @@ from driftwarden.index.manifests.python import (
     parse_requirement,
 )
 from driftwarden.models import DependencyRef
+from driftwarden.text import split_lines
 
 # keyword / option name -> dependency scope
 _FIELDS: dict[str, str | None] = {
@@ -47,6 +48,9 @@ _FIELDS: dict[str, str | None] = {
     "tests_require": "test",
 }
 _EXTRAS = "extras_require"
+# A comment inside a requirement string: "#" at the start or after white space. A URL
+# fragment ("pkg @ https://host/x.zip#sha256=...", "#egg=name") has no space before it.
+_COMMENT = re.compile(r"(?:^|\s)#.*$")
 
 
 def _name(path: str) -> str:
@@ -94,7 +98,9 @@ def parse_setup_cfg(text: str, path: str) -> list[DependencyRef]:
         if value is None or value.strip().lower().startswith("file:"):
             return  # ``file:`` is reported by unread_setup_cfg
         for item in _cfg_items(value):
-            parsed = parse_requirement(item)
+            # setuptools drops a comment after the requirement ("pymongo  # driver").
+            body = _COMMENT.sub("", item).strip()
+            parsed = parse_requirement(body) if body else None
             if parsed is None:
                 continue
             line = lf.find(re.compile(r"(?:^|[=:;\s])" + re.escape(item) + r"\s*(?:[;#].*)?$"))
@@ -141,78 +147,140 @@ def _tree(text: str) -> ast.Module:
         raise ManifestError(f"setup.py: not parseable as Python 3 ({type(exc).__name__})") from None
 
 
-def _setup_calls(tree: ast.Module) -> list[ast.Call]:
-    calls = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        f = node.func
-        name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
-        if name == "setup":
-            calls.append(node)
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+
+
+def _setup_calls(tree: ast.Module) -> list[tuple[ast.Call, bool]]:
+    """Every ``setup(...)`` call with whether it sits at module level (also inside an
+    ``if`` / ``try`` / ``with`` there). Inside a function, class or lambda a name can
+    mean something else than the module's, so names are not followed there."""
+    calls: list[tuple[ast.Call, bool]] = []
+
+    def visit(node: ast.AST, top: bool) -> None:
+        if isinstance(node, ast.Call):
+            f = node.func
+            name = (
+                f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+            )
+            if name == "setup":
+                calls.append((node, top))
+        inner = top and not isinstance(node, _SCOPES)
+        for child in ast.iter_child_nodes(node):
+            visit(child, inner)
+
+    visit(tree, True)
     return calls
 
 
-def _assignments(tree: ast.Module) -> dict[str, ast.expr | None]:
-    """Module-level ``NAME = value``; a name assigned more than once (or added to with
-    ``+=``) maps to None: its final value is not something to read off the page."""
-    seen: dict[str, ast.expr | None] = {}
+def _literal_names(tree: ast.Module, calls: list[tuple[ast.Call, bool]]) -> dict[str, ast.expr]:
+    """Module-level names whose value can be read off the page: bound exactly once in
+    the whole file, by a plain ``NAME = value`` statement at the top level, and used
+    only as an argument of ``setup()`` (directly, or as a value of the dict given as
+    ``extras_require``). Any other binding (a second assignment anywhere, ``+=``, a
+    parameter, a loop or ``with`` target, an import, ``global``) and any other use
+    (``REQS.append(...)``, ``REQS[0] = ...``, ``fix(REQS)``) makes the name computed:
+    its final value is then not known without running the file (L-047, Codex)."""
+    first: dict[str, ast.expr] = {}
     for stmt in tree.body:
-        targets: list[ast.expr] = []
-        value: ast.expr | None = None
-        if isinstance(stmt, ast.Assign):
-            targets, value = stmt.targets, stmt.value
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+            target, value = stmt.targets[0], stmt.value
         elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
-            targets, value = [stmt.target], stmt.value
-        elif isinstance(stmt, ast.AugAssign):
-            targets, value = [stmt.target], None
-        for t in targets:
-            if isinstance(t, ast.Name):
-                seen[t.id] = value if t.id not in seen else None
-    # A name changed anywhere else (inside ``if``, by ``.append``) is not literal either.
-    top = {id(stmt) for stmt in tree.body}
+            target, value = stmt.target, stmt.value
+        else:
+            continue
+        if isinstance(target, ast.Name) and target.id not in first:
+            first[target.id] = value
+
+    allowed: set[int] = set()
+    for call, top in calls:
+        if not top:
+            continue
+        for kw in call.keywords:
+            if kw.arg in _FIELDS or kw.arg == _EXTRAS:
+                allowed.add(id(kw.value))
+                if kw.arg == _EXTRAS and isinstance(kw.value, ast.Dict):
+                    allowed.update(id(v) for v in kw.value.values)
+
+    bound: dict[str, int] = {}
+    spoiled: set[str] = set()
+
+    def bind(name: str | None) -> None:
+        if name:
+            bound[name] = bound.get(name, 0) + 1
+
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)) and id(node) not in top:
-            tgts = node.targets if isinstance(node, ast.Assign) else [node.target]
-            for t in tgts:
-                if isinstance(t, ast.Name) and t.id in seen:
-                    seen[t.id] = None
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id in seen
-        ):
-            seen[node.func.value.id] = None  # reqs.append(...), reqs.extend(...)
-    return seen
+        if isinstance(node, ast.Name):
+            if isinstance(node.ctx, ast.Load):
+                if id(node) not in allowed:
+                    spoiled.add(node.id)
+            else:  # Store or Del
+                bind(node.id)
+        elif isinstance(node, ast.arg):
+            bind(node.arg)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bind(node.name)
+        elif isinstance(node, ast.alias):
+            bind((node.asname or node.name).split(".")[0])
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            spoiled.update(node.names)
+        elif isinstance(node, ast.ExceptHandler):
+            bind(node.name)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)):
+            bind(node.name)
+        elif isinstance(node, ast.MatchMapping):
+            bind(node.rest)
+    return {n: v for n, v in first.items() if bound.get(n) == 1 and n not in spoiled}
+
+
+def _constant(node: ast.Constant) -> list[tuple[str, int]] | None:
+    """``(requirement, line)`` for one string literal, one per line of its value. The
+    line is the physical source line: every part of a one-line literal (``'a\\nb'``) is
+    on that line; a triple-quoted literal has one source line per line of text. Where
+    the two do not agree (adjacent literals, a mix of real and escaped newlines) the
+    place cannot be named, and the value counts as computed."""
+    value = node.value
+    assert isinstance(value, str)
+    parts = value.split("\n")
+    last = node.end_lineno if node.end_lineno is not None else node.lineno
+    if last == node.lineno:
+        return [(p, node.lineno) for p in parts]
+    if last - node.lineno == len(parts) - 1:
+        return [(p, node.lineno + i) for i, p in enumerate(parts)]
+    return None
 
 
 def _strings(
-    node: ast.expr | None, names: dict[str, ast.expr | None], depth: int = 0
+    node: ast.expr | None, names: dict[str, ast.expr] | None
 ) -> list[tuple[str, int]] | None:
-    """``(requirement, line)`` for a list / tuple of string literals (or one string),
-    following one module-level name. None when any part is computed."""
-    if node is None or depth > 2:
-        return None
+    """``(requirement, line)`` for a list / tuple of string literals (or one string).
+    A name is followed once, and only when ``names`` is given. None when any part is
+    computed."""
     if isinstance(node, ast.Name):
-        return _strings(names.get(node.id), names, depth + 1) if node.id in names else None
+        if names is None or node.id not in names:
+            return None
+        return _strings(names[node.id], None)
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return [(node.value, node.lineno)]
+        return _constant(node)
     if isinstance(node, (ast.List, ast.Tuple)):
         out: list[tuple[str, int]] = []
         for el in node.elts:
             if not (isinstance(el, ast.Constant) and isinstance(el.value, str)):
                 return None
-            out.append((el.value, el.lineno))
+            items = _constant(el)
+            if items is None:
+                return None
+            out += items
         return out
     return None
 
 
 def _extras(
-    node: ast.expr | None, names: dict[str, ast.expr | None]
+    node: ast.expr | None, names: dict[str, ast.expr] | None
 ) -> list[tuple[str, list[tuple[str, int]]]] | None:
-    if isinstance(node, ast.Name) and node.id in names:
-        node = names[node.id]
+    if isinstance(node, ast.Name):
+        if names is None or node.id not in names:
+            return None
+        node, names = names[node.id], None
     if not isinstance(node, ast.Dict):
         return None
     out = []
@@ -229,22 +297,36 @@ def _extras(
 def _read_setup_py(text: str) -> tuple[list[tuple[str, int, str | None]], list[str]]:
     """``(requirement, line, scope)`` records and the keywords that are computed."""
     tree = _tree(text)
-    names = _assignments(tree)
+    lines = split_lines(text)
+
+    def located(items: list[tuple[str, int]] | None) -> list[tuple[str, int]] | None:
+        # Each requirement must be readable on the line it is cited at; adjacent
+        # literals spread over lines can break that, and then nothing is claimed.
+        if items is None:
+            return None
+        for req, line in items:
+            if req.strip() and not (0 < line <= len(lines) and req.strip() in lines[line - 1]):
+                return None
+        return items
+
+    calls = _setup_calls(tree)
+    literal = _literal_names(tree, calls)
     found: list[tuple[str, int, str | None]] = []
     computed: list[str] = []
-    for call in _setup_calls(tree):
+    for call, top in calls:
+        names = literal if top else None
         for kw in call.keywords:
             if kw.arg is None:  # setup(**config)
                 computed.append("**keywords")
             elif kw.arg in _FIELDS:
-                items = _strings(kw.value, names)
+                items = located(_strings(kw.value, names))
                 if items is None:
                     computed.append(kw.arg)
                 else:
                     found += [(req, line, _FIELDS[kw.arg]) for req, line in items]
             elif kw.arg == _EXTRAS:
                 extras = _extras(kw.value, names)
-                if extras is None:
+                if extras is None or any(located(i) is None for _e, i in extras):
                     computed.append(_EXTRAS)
                 else:
                     for extra, items in extras:
@@ -255,11 +337,10 @@ def _read_setup_py(text: str) -> tuple[list[tuple[str, int, str | None]], list[s
 def parse_setup_py(text: str, path: str) -> list[DependencyRef]:
     refs: list[DependencyRef] = []
     for req, line, scope in _read_setup_py(text)[0]:
-        # One string can hold several requirements, one per line (setuptools splits it).
-        for offset, part in enumerate(req.split("\n")):
-            parsed = None if part.strip().startswith("#") else parse_requirement(part)
-            if parsed is not None:
-                refs.append(_ref(parsed[0], parsed[1], path, line + offset, scope))
+        body = _COMMENT.sub("", req).strip()
+        parsed = parse_requirement(body) if body else None
+        if parsed is not None:
+            refs.append(_ref(parsed[0], parsed[1], path, line, scope))
     return refs
 
 

@@ -282,6 +282,69 @@ def test_setup_py_string_with_one_requirement_per_line():
     assert _deps("setup.py", text) == [("requests", None, 3, None), ("pymongo", ">=4", 4, None)]
 
 
+SETUP = "from setuptools import setup\n"
+
+
+IR = "install_requires"
+
+
+@pytest.mark.parametrize(
+    ("body", "unread"),
+    [
+        # A parameter shadows the module-level name.
+        ("R = ['pymongo']\ndef main(R=['requests']):\n    setup(install_requires=R)\nmain()", IR),
+        ("R = ['pymongo']\ndef main():\n    R = ['requests']\n    setup(install_requires=R)", IR),
+        ("R = ['pymongo']\nf = lambda R: setup(install_requires=R)", IR),
+        # Changed through an index, a slice, a helper, a loop, an import, del.
+        ("R = ['pymongo']\nR[0] = 'requests'\nsetup(install_requires=R)", IR),
+        ("R = ['pymongo']\nR[:] = []\nsetup(install_requires=R)", IR),
+        ("R = ['pymongo']\ndel R[0]\nsetup(install_requires=R)", IR),
+        ("R = ['pymongo']\nfix(R)\nsetup(install_requires=R)", IR),
+        ("R = ['pymongo']\nfor R in X:\n    pass\nsetup(install_requires=R)", IR),
+        ("R = ['pymongo']\nfrom x import R\nsetup(install_requires=R)", IR),
+        ("R = ['pymongo']\ndef f():\n    global R\n    R = []\nsetup(install_requires=R)", IR),
+        ("A = ['pymongo']\nR = A\nsetup(install_requires=R)", IR),
+        ("E = {'x': ['pymongo']}\nE['x'] = []\nsetup(extras_require=E)", "extras_require"),
+        # Adjacent literals over several lines: the line of each part is not knowable.
+        ("setup(install_requires=['a\\nb'\n    'c'])", IR),
+    ],
+)  # fmt: skip
+def test_setup_py_name_that_may_not_hold_its_literal_is_unread(body, unread):
+    res = parse_manifest("setup.py", SETUP + body + "\n")
+    assert res.ok and res.refs == [], [(r.package, r.line) for r in res.refs]
+    assert res.unread == [f"{unread} is computed"]
+
+
+def test_setup_py_literal_inside_a_function_is_still_read():
+    text = SETUP + "def main():\n    setup(install_requires=['pymongo'])\nmain()\n"
+    assert _deps("setup.py", text) == [("pymongo", None, 3, None)]
+
+
+def test_setup_py_escaped_newline_is_cited_on_its_physical_line(tmp_path):
+    # No final newline: the next line does not exist.
+    text = SETUP + "setup(install_requires=['requests\\npymongo>=4  # driver'])"
+    assert _deps("setup.py", text) == [("requests", None, 2, None), ("pymongo", ">=4", 2, None)]
+    repo = make(tmp_path, {"docs/adr/0001-x.md": NO_MONGO, "setup.py": text})
+    v = only_verdict(scan(repo, tmp_path))
+    assert v.status == "VIOLATED" and v.grounding == "VERIFIED", v.rationale
+    assert [(e.ref.path, e.ref.line_start) for e in v.evidence] == [("setup.py", 2)]
+
+
+def test_setup_cfg_inline_comment_after_a_requirement_is_dropped():
+    text = (
+        "[options]\n"
+        "install_requires =\n"
+        "    pymongo>=4  # production driver\n"
+        "    requests # http\n"
+        "    pkg @ https://example.invalid/pkg.zip#sha256=abc\n"
+    )
+    assert _deps("setup.cfg", text) == [
+        ("pymongo", ">=4", 3, None),
+        ("requests", None, 4, None),
+        ("pkg", "@ https://example.invalid/pkg.zip#sha256=abc", 5, None),
+    ]
+
+
 def test_setup_py_that_is_not_python_3_is_an_evidence_gap(tmp_path):
     res = parse_manifest("setup.py", "print 'python 2'\nsetup(install_requires=['pymongo'])\n")
     assert not res.ok and res.refs == []
