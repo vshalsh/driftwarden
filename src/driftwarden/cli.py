@@ -394,6 +394,13 @@ def _print_report(report: Report) -> None:
             f"(introduced {safe(first)})",
             highlight=False,
         )
+        for link in rec.violates:
+            s = link.source
+            console.print(
+                f"    goes against  {safe(link.claim_id)} ({safe(link.status)})  "
+                f"{safe(_loc(s.path, s.line_start, s.line_end, s.commit))}",
+                highlight=False,
+            )
         for ev in rec.evidence:
             r = ev.ref
             console.print(

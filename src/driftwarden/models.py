@@ -407,6 +407,28 @@ class Introduction(BaseModel):
     ref: Provenance = Field(description="The introducing line(s), at ``commit``.")
 
 
+class ViolatedClaim(BaseModel):
+    """An existing decision that an undocumented technology choice goes against (L-042).
+
+    The link is made from a verdict of the same scan: the claim ``claim_id`` was judged
+    ``status`` (VIOLATED or DRIFTING) with VERIFIED grounding, and the evidence items
+    ``evidence_ids`` of that verdict are occurrences of the record's technology.
+    ``source`` is the claim's G1 provenance (the ADR line and quote), which
+    ``verify_undocumented`` re-checks. ``decision_title`` is descriptive.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    claim_id: str = Field(description='E.g. "ADR-0002.c1".')
+    decision_id: str = Field(description='E.g. "ADR-0002".')
+    decision_title: str = ""
+    status: Literal["VIOLATED", "DRIFTING"]
+    source: Provenance = Field(description="The claim's ADR quote, at the scanned commit.")
+    evidence_ids: list[str] = Field(
+        default_factory=list, description="Evidence ids of that claim's verdict that match."
+    )
+
+
 class UndocumentedDecision(BaseModel):
     """A technology choice present in the code that no ADR covers (pipeline step 8).
 
@@ -430,6 +452,11 @@ class UndocumentedDecision(BaseModel):
     )
     searched_terms: list[str] = Field(
         default_factory=list, description="Terms looked for in the ADRs (none matched)."
+    )
+    violates: list[ViolatedClaim] = Field(
+        default_factory=list,
+        description="Existing decisions this choice goes against (no ADR names the "
+        "technology, but a verified VIOLATED / DRIFTING verdict cites it).",
     )
     grounding: VerdictGrounding = "VERIFIED"
     reasons: list[str] = Field(default_factory=list, description="Why not verified.")

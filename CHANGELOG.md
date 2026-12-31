@@ -4,6 +4,34 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2026-12-30: a draft ADR names the decision it goes against (L-042)
+
+The last open item from the 2026-12-18 review that changes what a report says.
+
+### Fixed
+
+- **A technology that violates an existing ADR was drafted as if no decision existed.**
+  With "PostgreSQL is the only datastore." and `pymongo` in the code, the scan reported
+  the claim VIOLATED and also drafted "Use Mongodb for datastore". The draft never
+  mentioned the PostgreSQL ADR, so accepting it would have left two ADRs that contradict
+  each other. The technology is still listed under *Undocumented decisions* (it is in the
+  code and no ADR names it), but the record now says which decision it goes against:
+  - the terminal, Markdown, HTML and SARIF reports show "goes against ADR-0001.c1
+    (VIOLATED)" with the ADR line, and the JSON report has it under
+    `undocumented[].violates`;
+  - the draft ADR says so after its context paragraph, quotes the ADR line under
+    "Decisions this choice goes against", and adds a `TODO: confirm` item: supersede or
+    amend that decision, or remove the technology instead of accepting the draft.
+- The link is checked like every other fact. The quoted ADR line must be found at its
+  cited lines (G1) and must be the source of that claim; otherwise the record is listed
+  under *Could not verify* and no draft is made. In LLM mode the model cannot reword or
+  drop the conflict text.
+
+### Unchanged
+
+- Exit codes, and which technologies are listed as undocumented. A technology the ADR
+  names ("We will not use MongoDB.") was never drafted and still is not.
+
 ## 2026-12-30: fourth black-box round (L-044) and benchmark in LLM mode (L-043)
 
 A black-box round on `main` at `dd944b1` found two ways a real violation could read as
