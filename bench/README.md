@@ -49,6 +49,25 @@ provider it stops with an error; it never falls back to offline. The result is n
 An llm-mode result is not byte-identical between runs, and it costs model calls: each claim is
 judged three times (G6).
 
+### LLM-mode results (2026-12-31, `claude-opus-5-5`, GitHub Actions)
+
+Seeded benchmark, valid run (0 failed model calls), with the L-046 fix (run 52930950873):
+VIOLATED precision **1.000** (30 TP, 0 FP), recall **0.968** (30 of 31; the miss is megamono
+ADR-0005). S4: **1.000** over 272 ledger rows, of which 32 are behind model verdicts. S3: 71 of
+71. All decisions: 107 of 118; the rest are 10 HOLDING decisions reported UNKNOWN and the one
+missed violation. No UNKNOWN decision reported as HOLDING (2 before L-046). About 11 minutes.
+
+Held-out set v3 (`python tests/test_l031_system3.py out.json --mode llm`), same run: **not a
+valid measurement**, 11 of 2,922 model calls failed. Indicative only: the scorer's strict
+figures are recall 54.1 %, precision 86.8 % (offline: 16.9 % recall). Every one of the 21
+results it counts as wrong is a VIOLATED on the violating repository from a claim the model
+worded differently from the rule the scorer expects; there was no VIOLATED on any of the 255
+clean repositories or from the 150 non-decision texts. The scorer was written for rule claims
+and under-counts model claims. 105 minutes, US$22.26.
+
+The workflow `.github/workflows/llm-benchmark.yml` runs both by hand (Actions tab, "Run
+workflow"); it needs the repository secret `ADL_LLM_API_KEY`.
+
 `--predictor library` calls the building blocks (`scan_adrs`, `structure_scan`, `judge_claims`,
 `detect_undocumented`) directly. It remains a calibration aid and the basis of the canary test.
 

@@ -313,8 +313,8 @@ LLM_FAILURE_MARKERS = ("LLM structuring failed", "LLM judge failed")
 (the same markers ``bench.run`` counts)."""
 
 
-def _failed_calls(notes) -> int:
-    return sum(1 for n in notes if any(m in str(n) for m in LLM_FAILURE_MARKERS))
+def _failed_notes(notes) -> list[str]:
+    return [str(n)[:300] for n in notes if any(m in str(n) for m in LLM_FAILURE_MARKERS)]
 
 
 def evaluate(
@@ -342,6 +342,11 @@ def evaluate(
     root = Path(tmp or tempfile.mkdtemp(prefix="l031s3_"))
     out = []
     llm = {"failed_model_calls": 0, "claims_from_model": 0, "model_claims_refused": 0}
+    failures: list[dict] = []  # which decision, and the provider's reason
+
+    def failed(repo: Path, path: str, reasons: list[str]) -> None:
+        llm["failed_model_calls"] += len(reasons)
+        failures.extend({"repo": repo.name, "adr": path, "reason": r} for r in reasons)
 
     def pipeline(repo: Path):
         scan = scan_adrs(str(repo))
@@ -353,7 +358,7 @@ def evaluate(
                 vs = judge_claims(str(repo), list(cs.claims), mode="offline") if cs.claims else []
             else:
                 cs = structure_decision(d, str(repo), mode="llm", provider=provider)
-                llm["failed_model_calls"] += _failed_calls(cs.notes)
+                failed(repo, d.source.path, _failed_notes(cs.notes))
                 llm["claims_from_model"] += sum(1 for c in cs.claims if c.origin == "llm")
                 llm["model_claims_refused"] += sum(1 for u in cs.unverified if u.origin == "llm")
                 vs = []
@@ -363,8 +368,13 @@ def evaluate(
                     vs = runner.run_all(list(cs.claims))
                 for v in vs:
                     votes = v.consistency.votes if v.consistency is not None else []
-                    llm["failed_model_calls"] += _failed_calls(v.notes) or sum(
-                        1 for vote in votes if vote.error
+                    failed(
+                        repo,
+                        d.source.path,
+                        _failed_notes(v.notes)
+                        or [
+                            f"LLM judge failed: {vote.error}"[:300] for vote in votes if vote.error
+                        ],
                     )
             for c, v in zip(cs.claims, vs, strict=True):
                 res.append((d.source.path, c, v))
@@ -448,6 +458,7 @@ def evaluate(
     if mode == "llm":
         res["llm"] = {
             **llm,
+            "failures": failures,
             "valid": llm["failed_model_calls"] == 0,
             "note": "a failed model call leaves the rule result in place, so a run with any "
             "is not a model measurement and its numbers must not be used.",
@@ -528,7 +539,10 @@ def ratios(t: dict) -> dict:
 def report(res: dict) -> str:
     lines = [f"mode={res.get('mode', 'offline')}"]
     if "llm" in res:
-        lines.append(f"llm: {res['llm']}")
+        lines.append(f"llm: { {k: v for k, v in res['llm'].items() if k != 'failures'} }")
+        lines += [
+            f"  failed: {f['repo']} {f['adr']}: {f['reason']}" for f in res["llm"]["failures"]
+        ]
         if not res["llm"]["valid"]:
             lines.append("NOT a valid llm-mode measurement: do not use the numbers below.")
     for title, kw in (

@@ -285,6 +285,8 @@ def test_heldout_v3_llm_run_with_failed_model_calls_is_not_valid():
     res = s3.evaluate(only=(0, 2), mode="llm", provider=_Scripted(responder=responder, retry=retry))
     assert res["llm"]["failed_model_calls"] > 0
     assert res["llm"]["valid"] is False
+    assert len(res["llm"]["failures"]) == res["llm"]["failed_model_calls"]
+    assert all(f["repo"] and f["adr"] and f["reason"] for f in res["llm"]["failures"])
     assert "NOT a valid llm-mode measurement" in s3.report(res)
 
 
