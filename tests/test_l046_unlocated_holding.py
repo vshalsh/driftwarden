@@ -296,3 +296,23 @@ def test_heldout_v3_llm_mode_refuses_to_run_without_a_model():
         s3.evaluate(only=(0, 1), mode="llm", provider=OfflineProvider())
     with pytest.raises(ValueError, match="needs a non-offline provider"):
         s3.evaluate(only=(0, 1), mode="llm")
+
+
+def test_heldout_v3_llm_mode_repeats_a_decision_whose_model_call_failed():
+    """One failed call does not spoil the run: that decision is judged again from the
+    start, the repeat is listed, and the run is valid when the repeat has no failure."""
+    s3 = _sys3()
+    seen: list[str] = []
+
+    def responder(request):
+        seen.append(request.purpose or "")
+        if len(seen) == 1:
+            return "not json"
+        return _no_claims_unknown(request)
+
+    retry = RetryPolicy(max_attempts=1, sleep=lambda _s: None)
+    res = s3.evaluate(only=(0, 2), mode="llm", provider=_Scripted(responder=responder, retry=retry))
+    assert res["llm"]["valid"] is True
+    assert res["llm"]["decisions_repeated"] == 1
+    assert len(res["llm"]["failures_before_repeat"]) == 1
+    assert "repeated:" in s3.report(res)

@@ -27,7 +27,8 @@ concurrency:
 jobs:
   seeded:
     name: seeded benchmark (bench.run --mode llm)
-    if: github.event_name == 'push' || inputs.suite != 'heldout'
+    # A push to the measurement branch runs the held-out set only (the seeded run is done).
+    if: github.event_name != 'push' && inputs.suite != 'heldout'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

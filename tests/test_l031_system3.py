@@ -7,7 +7,8 @@ L-046: the same set in llm mode (needs a provider key; the pytest tests stay off
 python tests/test_l031_system3.py out.json --mode llm [--provider anthropic] [--model ID]
 Each claim is then judged the way ``driftwarden scan`` judges it in llm mode (3 runs and
 a vote). A run in which any model call failed exits 1 and its numbers must not be used:
-the rule result stood in for the model there.
+the rule result stood in for the model there. A decision with a failed call is first judged
+again from the start (up to 3 times in all); the result lists every repeat.
 """
 
 from __future__ import annotations
@@ -308,6 +309,10 @@ def rescore(res: dict) -> dict:
     return res
 
 
+LLM_DECISION_ATTEMPTS = 3
+"""llm mode: how many times one decision is judged from the start when a model call in it
+failed (L-046). Repeats are counted and listed in the result."""
+
 LLM_FAILURE_MARKERS = ("LLM structuring failed", "LLM judge failed")
 """Notes the pipeline writes when a model call failed and the rule result was kept
 (the same markers ``bench.run`` counts)."""
@@ -341,41 +346,72 @@ def evaluate(
         raise ValueError("mode 'llm' needs a non-offline provider")
     root = Path(tmp or tempfile.mkdtemp(prefix="l031s3_"))
     out = []
-    llm = {"failed_model_calls": 0, "claims_from_model": 0, "model_claims_refused": 0}
+    llm = {
+        "failed_model_calls": 0,
+        "claims_from_model": 0,
+        "model_claims_refused": 0,
+        "decisions_repeated": 0,
+    }
     failures: list[dict] = []  # which decision, and the provider's reason
+    recovered: list[dict] = []  # failed calls of attempts that were repeated
 
     def failed(repo: Path, path: str, reasons: list[str]) -> None:
         llm["failed_model_calls"] += len(reasons)
         failures.extend({"repo": repo.name, "adr": path, "reason": r} for r in reasons)
 
+    def llm_decision(repo: Path, d, runner):
+        """One decision in llm mode: claims, voted verdicts, the reasons of any failed
+        model call, and the claim counts."""
+        cs = structure_decision(d, str(repo), mode="llm", provider=provider)
+        reasons = _failed_notes(cs.notes)
+        vs = runner().run_all(list(cs.claims)) if cs.claims else []
+        for v in vs:
+            votes = v.consistency.votes if v.consistency is not None else []
+            reasons += _failed_notes(v.notes) or [
+                f"LLM judge failed: {vote.error}"[:300] for vote in votes if vote.error
+            ]
+        counts = (
+            sum(1 for c in cs.claims if c.origin == "llm"),
+            sum(1 for u in cs.unverified if u.origin == "llm"),
+        )
+        return cs, vs, reasons, counts
+
     def pipeline(repo: Path):
         scan = scan_adrs(str(repo))
         res = []
-        runner = None
+        made: list = []
+
+        def runner():  # one snapshot per repository
+            if not made:
+                made.append(ConsistencyRunner(Judge(str(repo), mode="llm", provider=provider)))
+            return made[0]
+
         for d in scan.decisions:
             if mode == "offline":
                 cs = structure_decision(d, str(repo), mode="offline")
                 vs = judge_claims(str(repo), list(cs.claims), mode="offline") if cs.claims else []
             else:
-                cs = structure_decision(d, str(repo), mode="llm", provider=provider)
-                failed(repo, d.source.path, _failed_notes(cs.notes))
-                llm["claims_from_model"] += sum(1 for c in cs.claims if c.origin == "llm")
-                llm["model_claims_refused"] += sum(1 for u in cs.unverified if u.origin == "llm")
-                vs = []
-                if cs.claims:
-                    if runner is None:  # one snapshot per repository
-                        runner = ConsistencyRunner(Judge(str(repo), mode="llm", provider=provider))
-                    vs = runner.run_all(list(cs.claims))
-                for v in vs:
-                    votes = v.consistency.votes if v.consistency is not None else []
-                    failed(
-                        repo,
-                        d.source.path,
-                        _failed_notes(v.notes)
-                        or [
-                            f"LLM judge failed: {vote.error}"[:300] for vote in votes if vote.error
-                        ],
-                    )
+                # A decision with a failed model call is judged again from the start, as a
+                # user would run the scan again: up to LLM_DECISION_ATTEMPTS times. Only a
+                # decision that still has a failed call after that makes the run not valid.
+                for attempt in range(1, LLM_DECISION_ATTEMPTS + 1):
+                    cs, vs, reasons, counts = llm_decision(repo, d, runner)
+                    if not reasons:
+                        break
+                    if attempt < LLM_DECISION_ATTEMPTS:
+                        llm["decisions_repeated"] += 1
+                        recovered.extend(
+                            {
+                                "repo": repo.name,
+                                "adr": d.source.path,
+                                "attempt": attempt,
+                                "reason": r,
+                            }
+                            for r in reasons
+                        )
+                failed(repo, d.source.path, reasons)
+                llm["claims_from_model"] += counts[0]
+                llm["model_claims_refused"] += counts[1]
             for c, v in zip(cs.claims, vs, strict=True):
                 res.append((d.source.path, c, v))
         return res
@@ -459,6 +495,7 @@ def evaluate(
         res["llm"] = {
             **llm,
             "failures": failures,
+            "failures_before_repeat": recovered,
             "valid": llm["failed_model_calls"] == 0,
             "note": "a failed model call leaves the rule result in place, so a run with any "
             "is not a model measurement and its numbers must not be used.",
@@ -539,7 +576,12 @@ def ratios(t: dict) -> dict:
 def report(res: dict) -> str:
     lines = [f"mode={res.get('mode', 'offline')}"]
     if "llm" in res:
-        lines.append(f"llm: { {k: v for k, v in res['llm'].items() if k != 'failures'} }")
+        shown = {k: v for k, v in res["llm"].items() if not k.startswith("failures")}
+        lines.append(f"llm: {shown}")
+        lines += [
+            f"  repeated: {f['repo']} {f['adr']} attempt {f['attempt']}: {f['reason']}"
+            for f in res["llm"].get("failures_before_repeat", [])
+        ]
         lines += [
             f"  failed: {f['repo']} {f['adr']}: {f['reason']}" for f in res["llm"]["failures"]
         ]
