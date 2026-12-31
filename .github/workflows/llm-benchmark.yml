@@ -1,0 +1,68 @@
+name: LLM-mode benchmark
+
+# Measures the seeded benchmark in llm mode (S2 with the model, S4 over the model's
+# citations). It spends provider credit, so it never runs on pull requests or on main:
+# only by hand (workflow_dispatch) or on a push to the measurement branch.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-7vtltb]
+    paths: [".github/workflows/llm-benchmark.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: llm-benchmark
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    name: bench.run --mode llm
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Configure git identity
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - name: Install
+        run: python -m pip install -e .
+      - name: Run the benchmark in llm mode
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ADL_LLM_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::secret ADL_LLM_API_KEY is empty or not visible to this run"
+            exit 2
+          fi
+          mkdir -p llm-results
+          set +e
+          python -m bench.run --mode llm --out llm-results --name llm > llm-results/stdout.md 2> llm-results/stderr.txt
+          code=$?
+          set -e
+          echo "$code" > llm-results/exit_code.txt
+          git rev-parse HEAD > llm-results/commit.txt
+          {
+            echo "exit code: $code"
+            if [ "$code" -ne 0 ]; then echo "**NOT a valid llm-mode measurement. Do not use these numbers.**"; fi
+            echo
+            cat llm-results/stdout.md
+            echo
+            echo '```'
+            tail -c 20000 llm-results/stderr.txt
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llm-benchmark-results
+          path: llm-results/
+          if-no-files-found: warn
