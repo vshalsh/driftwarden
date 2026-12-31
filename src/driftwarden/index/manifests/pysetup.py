@@ -96,7 +96,12 @@ def _cfg_items(value: str) -> list[tuple[str, str]]:
         line = raw.strip()
         if not line or (pending is None and line.startswith("#")):
             continue
-        logical, first = (pending[0] + " " + line, pending[1]) if pending else (line, line)
+        # The comment goes first, as in setuptools: a backslash at the end of a comment
+        # continues nothing ("requests # see \\" does not swallow the next line).
+        body = _COMMENT.sub("", line).strip()
+        if not body:
+            continue
+        logical, first = (pending[0] + " " + body, pending[1]) if pending else (body, line)
         if logical.endswith("\\"):
             pending = (logical[:-1].rstrip(), first)
             continue

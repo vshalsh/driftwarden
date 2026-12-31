@@ -379,6 +379,15 @@ def test_setup_cfg_backslash_continuation_is_joined_and_cited_where_it_starts():
     ]
 
 
+def test_setup_cfg_backslash_at_the_end_of_a_comment_continues_nothing(tmp_path):
+    text = "[options]\ninstall_requires =\n    requests # explanation \\\n    pymongo\n"
+    assert _deps("setup.cfg", text) == [("requests", None, 3, None), ("pymongo", None, 4, None)]
+    repo = make(tmp_path, {"docs/adr/0001-x.md": NO_MONGO, "setup.cfg": text})
+    v = only_verdict(scan(repo, tmp_path))
+    assert v.status == "VIOLATED" and v.grounding == "VERIFIED", v.rationale
+    assert [(e.ref.path, e.ref.line_start) for e in v.evidence] == [("setup.cfg", 4)]
+
+
 def test_marker_only_extra_is_a_shipped_dependency(tmp_path):
     extras = "{':python_version >= \"3.8\"': ['pymongo'], 's3:x': ['b']}"
     py = SETUP + f"setup(extras_require={extras})\n"
