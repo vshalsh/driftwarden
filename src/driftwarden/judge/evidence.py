@@ -151,8 +151,9 @@ from driftwarden.index.manifests import (
     ManifestResult,
     _prepare,
     detect,
+    is_manifest_candidate,
     parse_manifest,
-    scan_manifests,
+    scan_manifest_files,
 )
 from driftwarden.index.manifests import terraform as terraform_manifest
 from driftwarden.index.vendored import is_vendored
@@ -390,15 +391,56 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
     if commit == WORKTREE:
         return _worktree_snapshot(root, cfg)
     sha = git.resolve_commit(root, commit)
+    return _commit_snapshot(root, sha, cfg, git.tree_records(root, sha))
+
+
+_FULL_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def load_snapshot_at(
+    root: Path, commit: str, config: Config | None, records: list[git.TreeRecord]
+) -> Snapshot:
+    """``load_snapshot`` for a caller that already holds the repository root and the
+    tree listing of ``commit`` (``git.tree_records``): the drift timeline, which judges
+    every commit of a window and would otherwise repeat four git calls per commit.
+
+    ``commit`` is taken as the commit's own full SHA when it is one; that is confirmed
+    for free by reading the commit object in the same ``cat-file`` call as the files.
+    Anything else (a ref, an abbreviation, a tag object) is resolved first."""
+    cfg = config or Config()
+    if not _FULL_SHA.fullmatch(commit):
+        return _commit_snapshot(root, git.resolve_commit(root, commit), cfg, records)
+    return _commit_snapshot(root, commit, cfg, records, confirm=True)
+
+
+def _commit_snapshot(
+    root: Path, sha: str, cfg: Config, records: list[git.TreeRecord], *, confirm: bool = False
+) -> Snapshot:
+    """The snapshot of commit ``sha`` from its tree listing: one ``git cat-file --batch``
+    call reads every file the index and the manifest parsers need. With ``confirm``,
+    ``sha`` is also read as an object and must be a commit; otherwise it is resolved."""
     excludes = _Excludes(list(cfg.exclude))
     skipped: list[tuple[str, str]] = []
 
-    entries = [e for e in git.tree_entries(root, sha) if _safe(e.path) and not excludes(e.path)]
+    entries = [e for e in git.blobs_of(records) if _safe(e.path) and not excludes(e.path)]
     want = [e for e in entries if e.mode != "120000" and e.size <= MAX_PARSE_BYTES]
     # Extensionless files may be scripts with a shebang (bin/worker): read them too and
     # keep the ones the indexer's shebang detection recognises.
     want = [e for e in want if _wanted(e.path) or _maybe_script(e.path)]
-    blobs = git.read_blobs(root, [e.sha for e in want])
+    # Manifests are read whatever their size, mode or exclusion (as ``git show`` did when
+    # they were fetched one by one); a name git could not decode is left to ``git show``.
+    by_path = {r.path: r for r in records}
+    manifest_blobs = [
+        r.sha
+        for r in records
+        if r.kind == "blob" and "\ufffd" not in r.path and is_manifest_candidate(r.path)
+    ]
+    objects = git.read_objects(
+        root, [*([sha] if confirm else []), *(e.sha for e in want), *manifest_blobs]
+    )
+    if confirm and objects[sha][0] != "commit":
+        sha = git.resolve_commit(root, sha)  # a tag object: name the commit it points at
+    blobs = {k: data for k, (_kind, data) in objects.items()}
     wanted = {e.path for e in want}
 
     texts: dict[str, str] = {}
@@ -435,7 +477,14 @@ def load_snapshot(repo: str | Path, commit: str = "HEAD", config: Config | None 
         file_entries.sort(key=lambda f: f.path)
         graph = build_import_graph(FileIndex(root=base, files=file_entries, source="git"))
 
-    manifests = [m for m in scan_manifests(root, sha) if not excludes(m.path)]
+    def manifest_text(path: str) -> str:
+        r = by_path[path]
+        if r.kind == "blob" and "\ufffd" not in path:
+            return decode_text(blobs[r.sha])  # the bytes ``git show <sha>:<path>`` prints
+        return git.show_file(root, sha, path)  # a submodule, an undecodable name: as before
+
+    found = scan_manifest_files([r.path for r in records], manifest_text, sha)
+    manifests = [m for m in found if not excludes(m.path)]
     skipped.extend(_unparsed(manifests))
     files = FileIndex(root=root, files=file_entries, source=f"git:{sha}")
     return Snapshot(
