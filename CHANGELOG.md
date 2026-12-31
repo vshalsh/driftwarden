@@ -36,7 +36,7 @@ and covered by tests (`tests/test_l044_rc4_fixes.py`).
   test code. `DRIFTWARDEN_GIT_TIMEOUT=inf` and an absolute `adr_paths` pattern end in a
   traceback. An accepted ADR with front matter only exits 3.
 
-## 2026-12-19: review hardening (L-041)
+## 2026-12-22: review hardening (L-041, #47)
 
 An independent review on 2026-12-18 found three ways a wrong result could get through.
 All three were reproduced, fixed and covered by tests (`tests/test_l041_fortify.py`).
