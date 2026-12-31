@@ -242,10 +242,12 @@ def test_a_category_alias_in_the_claim_still_links(mongo):
     )
     got = violated_claims("mongodb", "datastore", [], rec.commit, [alias], [v])
     assert [x.claim_id for x in got] == ["ADR-0001.c1"]
-    other = claim.model_copy(
-        update={"subject": "queue", "rule": {**claim.rule, "category": "queue"}}
-    )
-    assert violated_claims("mongodb", "datastore", [], rec.commit, [other], [v]) == []
+    # Codex on #49 (second round): a claim that names no category ("We use
+    # PostgreSQL." is a require rule with subject "technology") still links, because
+    # the record's category is MongoDB's own catalog category.
+    bare = claim.model_copy(update={"subject": "technology", "rule": {"only": ["PostgreSQL"]}})
+    got = violated_claims("mongodb", "datastore", [], rec.commit, [bare], [v])
+    assert [x.claim_id for x in got] == ["ADR-0001.c1"]
 
 
 def test_claims_may_be_a_generator(tmp_path):

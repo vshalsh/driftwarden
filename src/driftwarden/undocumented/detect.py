@@ -756,13 +756,15 @@ def violated_claims(
     """The claims of this scan that the technology ``(technology, category)`` goes
     against: judged VIOLATED or DRIFTING at ``commit`` with VERIFIED grounding, citing
     an occurrence of ``technology`` as offending evidence. An offending item counts
-    when the claim is about the record's category (``rule["category"]`` or the subject)
+    when the record's category is the technology's own catalog category, when the claim
+    names the record's category (``rule["category"]`` or the subject, aliases included)
     or when it is one of the record's own ``evidence`` lines, so ``aws-sdk`` as a cloud
     SDK and ``aws-sdk`` as a Terraform provider are not mixed up. Ordered by claim id;
     VIOLATED and DRIFTING claims alike."""
     by_id = {c.id: c for c in claims}
     titles = {d.id: d.title for d in decisions}
     spots = {_spot(e.ref) for e in evidence}
+    own = catalog.technology(technology)
     out: dict[str, ViolatedClaim] = {}
     for v in verdicts:
         claim = by_id.get(v.claim_id)
@@ -778,6 +780,12 @@ def violated_claims(
         # way the judge does before comparing with the record's catalog category.
         named = [x for x in (claim.rule.get("category"), claim.subject) if isinstance(x, str)]
         same_category = any(category in (x, catalog.category_for(x)) for x in named)
+        # A claim need not name a category at all ("We use PostgreSQL." is judged in
+        # PostgreSQL's category, inferred by the judge). The judge's offending evidence
+        # for a catalog technology is in that technology's own category, so a record in
+        # that same category is the one it is about; only the Terraform-provider record
+        # of the same technology id needs its own lines cited.
+        same_category = same_category or (own is not None and own.category == category)
         ids = [
             e.id
             for e in v.evidence
