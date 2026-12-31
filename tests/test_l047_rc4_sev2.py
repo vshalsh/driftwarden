@@ -368,6 +368,23 @@ def test_inline_script_metadata_in_a_crlf_file_is_named(tmp_path):
     assert note == "scope: dependency declarations not read: tools/run.py (inline script metadata)"
 
 
+def test_setup_cfg_backslash_continuation_is_joined_and_cited_where_it_starts():
+    text = "[options]\ninstall_requires =\n    requests\n    pymongo \\\n    >=4\n    flask\n"
+    assert _deps("setup.cfg", text) == [
+        ("requests", None, 3, None),
+        ("pymongo", ">=4", 4, None),
+        ("flask", None, 6, None),
+    ]
+
+
+def test_marker_only_extra_is_a_shipped_dependency(tmp_path):
+    extras = "{':python_version >= \"3.8\"': ['pymongo'], 's3:x': ['b']}"
+    py = SETUP + f"setup(extras_require={extras})\n"
+    assert _deps("setup.py", py) == [("pymongo", None, 2, None), ("b", None, 2, "optional:s3")]
+    repo = make(tmp_path, {"docs/adr/0001-x.md": NO_MONGO, "setup.py": py})
+    assert only_verdict(scan(repo, tmp_path)).status == "VIOLATED"
+
+
 def test_setup_py_that_is_not_python_3_is_an_evidence_gap(tmp_path):
     res = parse_manifest("setup.py", "print 'python 2'\nsetup(install_requires=['pymongo'])\n")
     assert not res.ok and res.refs == []

@@ -74,12 +74,37 @@ def _cfg(text: str) -> configparser.RawConfigParser:
     return cp
 
 
-def _cfg_items(value: str) -> list[str]:
-    """setuptools' own split for these options: one per line, or ``;`` on one line."""
+def _extra_scope(key: str) -> str | None:
+    """The scope of an ``extras_require`` key. ``name`` and ``name:marker`` are an
+    optional extra; ``:marker`` (an empty name) is setuptools' old way to write a base
+    dependency with an environment marker, so it ships (Codex)."""
+    name = key.split(":", 1)[0].strip()
+    return f"optional:{name}" if name else None
+
+
+def _cfg_items(value: str) -> list[tuple[str, str]]:
+    """``(requirement, first line as written)`` with setuptools' own split for these
+    options: one per line, or ``;`` on one line. A line ending in a backslash goes on
+    in the next one; the requirement is cited where it starts."""
     # Decided on the value as written, as setuptools does: a dangling list starts with
     # a newline, and its one line may hold ";" in a marker or a comment (Codex).
-    raw = value.split("\n") if "\n" in value else value.split(";")
-    return [v.strip() for v in raw if v.strip() and not v.strip().startswith("#")]
+    if "\n" not in value:
+        return [(v.strip(), v.strip()) for v in value.split(";") if v.strip()]
+    out: list[tuple[str, str]] = []
+    pending: tuple[str, str] | None = None
+    for raw in value.split("\n"):
+        line = raw.strip()
+        if not line or (pending is None and line.startswith("#")):
+            continue
+        logical, first = (pending[0] + " " + line, pending[1]) if pending else (line, line)
+        if logical.endswith("\\"):
+            pending = (logical[:-1].rstrip(), first)
+            continue
+        pending = None
+        out.append((logical, first))
+    if pending is not None:
+        out.append(pending)
+    return out
 
 
 def _cfg_get(cp: configparser.RawConfigParser, section: str, option: str) -> str | None:
@@ -99,20 +124,20 @@ def parse_setup_cfg(text: str, path: str) -> list[DependencyRef]:
     def add(value: str | None, scope: str | None) -> None:
         if value is None or value.strip().lower().startswith("file:"):
             return  # ``file:`` is reported by unread_setup_cfg
-        for item in _cfg_items(value):
+        for item, first in _cfg_items(value):
             # setuptools drops a comment after the requirement ("pymongo  # driver").
             body = _COMMENT.sub("", item).strip()
             parsed = parse_requirement(body) if body else None
             if parsed is None:
                 continue
-            line = lf.find(re.compile(r"(?:^|[=:;\s])" + re.escape(item) + r"\s*(?:[;#].*)?$"))
+            line = lf.find(re.compile(r"(?:^|[=:;\s])" + re.escape(first) + r"\s*(?:[;#].*)?$"))
             refs.append(_ref(parsed[0], parsed[1], path, line, scope))
 
     for option, scope in _FIELDS.items():
         add(_cfg_get(cp, "options", option), scope)
     if cp.has_section("options.extras_require"):
         for extra, value in cp.items("options.extras_require"):
-            add(value, f"optional:{extra}")
+            add(value, _extra_scope(extra))
     return refs
 
 
@@ -332,7 +357,7 @@ def _read_setup_py(text: str) -> tuple[list[tuple[str, int, str | None]], list[s
                     computed.append(_EXTRAS)
                 else:
                     for extra, items in extras:
-                        found += [(req, line, f"optional:{extra}") for req, line in items]
+                        found += [(req, line, _extra_scope(extra)) for req, line in items]
     return found, sorted(set(computed))
 
 
