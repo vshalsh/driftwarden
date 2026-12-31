@@ -59,17 +59,20 @@ Technology choices in the code that no ADR covers.
 
 **UD-cloud-sdk-aws-sdk**: Use Aws Sdk as cloud SDK (category cloud-sdk, introduced `c80cc5a`)
 
+- Goes against **ADR-0002.c1** (ADR-0002: Cloud SDKs live in adapters), reported as VIOLATED. ADR: docs/adr/0002-cloud-sdk-in-adapters.md\#L13 @ `c80cc5a`: No cloud SDK outside adapters/.
 - `requirements.txt:3` @ `c80cc5a` declares boto3 ==1.34.0: `boto3==1.34.0`
 - `src/shop/adapters/storage.py:1` @ `c80cc5a` imports boto3: `import boto3`
 - `src/shop/reports.py:5` @ `c80cc5a` imports boto3: `import boto3 # TODO: move behind the storage adapter`
 
 **UD-datastore-mongodb**: Use Mongodb as datastore (category datastore, introduced `c80cc5a`)
 
+- Goes against **ADR-0001.c1** (ADR-0001: PostgreSQL is the only datastore), reported as VIOLATED. ADR: docs/adr/0001-postgresql-only.md\#L13 @ `c80cc5a`: PostgreSQL is the only datastore.
 - `requirements.txt:2` @ `c80cc5a` declares pymongo ==4.6.1: `pymongo==4.6.1`
 - `src/shop/legacy/catalog.py:3` @ `c80cc5a` imports pymongo: `from pymongo import MongoClient`
 
 **UD-queue-kafka**: Use Kafka as queue / message broker (category queue, introduced `c80cc5a`)
 
+- Goes against **ADR-0005.c1** (ADR-0005: Message broker), reported as VIOLATED. ADR: docs/adr/0005-message-broker.md\#L13 @ `c80cc5a`: We will use RabbitMQ as the message broker.
 - `requirements.txt:6` @ `c80cc5a` declares kafka-python ==2.0.2: `kafka-python==2.0.2`
 - `src/shop/events.py:1` @ `c80cc5a` imports kafka: `from kafka import KafkaProducer`
 
@@ -101,13 +104,13 @@ Draft ADRs are left out of this compact view; see the full report.
 
 | Check | Total | Verified | Pass rate |
 |---|---:|---:|---:|
-| G1 | 13 | 12 | 92.3% |
+| G1 | 22 | 21 | 95.5% |
 | G2 | 51 | 49 | 96.1% |
 | G3 | 13 | 13 | 100.0% |
 | G4 | 35 | 35 | 100.0% |
 | G5 | 29 | 29 | 100.0% |
 | G6 | 0 | 0 | n/a |
-| **All** | 141 | 138 | 97.9% |
+| **All** | 150 | 147 | 98.0% |
 
 ### Drift timeline
 

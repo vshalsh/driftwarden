@@ -518,6 +518,8 @@ def run_scan(
             config=config,
             snapshot=snap,
             ledger=ledger,
+            # L-042: a record names the decisions its technology goes against.
+            verdicts=[cr.verdict for cr in results if cr.verdict is not None],
         )
         found = sorted(und.findings, key=lambda r: natural_key(r.id))
         undoc_cnv = sorted(und.could_not_verify, key=lambda r: natural_key(r.id))
