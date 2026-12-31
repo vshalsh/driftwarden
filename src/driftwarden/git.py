@@ -325,18 +325,75 @@ class TreeEntry:
     size: int
 
 
-def tree_entries(repo: str | Path, commit: str) -> list[TreeEntry]:
-    """Every blob tracked at ``commit`` (submodules are not blobs and are skipped)."""
+@dataclass(frozen=True)
+class TreeRecord:
+    """One line of ``git ls-tree -r -l``: a blob, or a submodule (``kind`` "commit")."""
+
+    path: str
+    mode: str
+    kind: str
+    sha: str
+    size: int | None  # None for a submodule
+
+
+def tree_records(repo: str | Path, commit: str) -> list[TreeRecord]:
+    """Everything tracked at ``commit``, submodules included, in one ``git ls-tree``
+    call. A timeline judges thousands of commits, so callers that need the file list,
+    one path's blob and the blob ids of the same commit share this listing
+    (``blobs_of``, ``blob_in``) instead of asking git once for each."""
     out = _run_bytes(["ls-tree", "-r", "-z", "-l", "--full-tree", _commit_arg(commit)], repo)
-    entries = []
+    records = []
     for rec in out.decode("utf-8", "replace").split("\0"):
         if not rec:
             continue
         meta, _, path = rec.partition("\t")
         mode, kind, sha, size = meta.split()
-        if kind == "blob":
-            entries.append(TreeEntry(path, mode, sha, int(size)))
-    return entries
+        records.append(TreeRecord(path, mode, kind, sha, int(size) if kind == "blob" else None))
+    return records
+
+
+def blobs_of(records: list[TreeRecord]) -> list[TreeEntry]:
+    """The blobs of a listing (submodules are not blobs and are skipped)."""
+    return [
+        TreeEntry(r.path, r.mode, r.sha, r.size)
+        for r in records
+        if r.kind == "blob" and r.size is not None
+    ]
+
+
+def blob_in(records: list[TreeRecord], path: str) -> str | None:
+    """``blob_at`` answered from a listing of the same commit: the blob SHA of ``path``,
+    or None when the path is not a file there (a directory, a symlink, a submodule)."""
+    rel = Path(path).as_posix()
+    for r in records:
+        if r.path == rel and r.kind == "blob" and r.mode != "120000":
+            return r.sha
+    return None
+
+
+def tree_entries(repo: str | Path, commit: str) -> list[TreeEntry]:
+    """Every blob tracked at ``commit`` (submodules are not blobs and are skipped)."""
+    return blobs_of(tree_records(repo, commit))
+
+
+def read_objects(repo: str | Path, shas: list[str]) -> dict[str, tuple[str, bytes]]:
+    """``sha -> (type, raw contents)`` of the given objects (one ``git cat-file --batch``
+    call). Raises GitError when an object is missing."""
+    unique = list(dict.fromkeys(shas))
+    if not unique:
+        return {}
+    stdout = _run_bytes(["cat-file", "--batch"], repo, stdin=("\n".join(unique) + "\n").encode())
+    data, pos, objects = stdout, 0, {}
+    for _ in unique:
+        nl = data.index(b"\n", pos)
+        parts = data[pos:nl].decode("utf-8", "replace").split()
+        if len(parts) != 3:
+            raise GitError(f"git cat-file: unexpected header {parts!r}")
+        sha, kind, size = parts
+        start = nl + 1
+        objects[sha] = (kind, data[start : start + int(size)])
+        pos = start + int(size) + 1  # each object is followed by a newline
+    return objects
 
 
 def read_blobs(repo: str | Path, shas: list[str]) -> dict[str, bytes]:
@@ -345,21 +402,7 @@ def read_blobs(repo: str | Path, shas: list[str]) -> dict[str, bytes]:
     The bytes are exactly what ``git show <commit>:<path>`` prints: no filters
     and no ``export-subst`` (unlike ``git archive``).
     """
-    unique = list(dict.fromkeys(shas))
-    if not unique:
-        return {}
-    stdout = _run_bytes(["cat-file", "--batch"], repo, stdin=("\n".join(unique) + "\n").encode())
-    data, pos, blobs = stdout, 0, {}
-    for _ in unique:
-        nl = data.index(b"\n", pos)
-        parts = data[pos:nl].decode("utf-8", "replace").split()
-        if len(parts) != 3:
-            raise GitError(f"git cat-file: unexpected header {parts!r}")
-        sha, _kind, size = parts
-        start = nl + 1
-        blobs[sha] = data[start : start + int(size)]
-        pos = start + int(size) + 1  # each object is followed by a newline
-    return blobs
+    return {sha: data for sha, (_kind, data) in read_objects(repo, shas).items()}
 
 
 def parents(repo: str | Path, commit: str) -> list[str]:
