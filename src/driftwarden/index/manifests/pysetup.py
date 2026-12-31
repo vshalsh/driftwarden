@@ -284,6 +284,8 @@ def _constant(node: ast.Constant) -> list[tuple[str, int]] | None:
     value = node.value
     assert isinstance(value, str)
     parts = value.split("\n")
+    if any(p.rstrip().endswith("\\") for p in parts[:-1]):
+        return None  # a requirement continued over lines: not read, and reported so
     last = node.end_lineno if node.end_lineno is not None else node.lineno
     if last == node.lineno:
         return [(p, node.lineno) for p in parts]

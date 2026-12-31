@@ -305,6 +305,8 @@ IR = "install_requires"
         ("R = ['pymongo']\ndef f():\n    global R\n    R = []\nsetup(install_requires=R)", IR),
         ("A = ['pymongo']\nR = A\nsetup(install_requires=R)", IR),
         ("E = {'x': ['pymongo']}\nE['x'] = []\nsetup(extras_require=E)", "extras_require"),
+        # A requirement continued with a backslash inside the string.
+        ('setup(install_requires="""\npymongo \\\\\n>=4\n""")', IR),
         # Adjacent literals over several lines: the line of each part is not knowable.
         ("setup(install_requires=['a\\nb'\n    'c'])", IR),
     ],
