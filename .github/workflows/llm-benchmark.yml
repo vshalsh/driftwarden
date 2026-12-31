@@ -37,6 +37,9 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ADL_LLM_API_KEY }}
         run: |
+          # true/false only; never the value.
+          echo "ADL_LLM_API_KEY as an Actions repository secret: ${{ secrets.ADL_LLM_API_KEY != '' }}"
+          echo "ADL_LLM_API_KEY as an Actions repository variable: ${{ vars.ADL_LLM_API_KEY != '' }}"
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::error::secret ADL_LLM_API_KEY is empty or not visible to this run"
             exit 2
