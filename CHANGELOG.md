@@ -4,6 +4,80 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2027-01-01: a false HOLDING and eight other findings of black-box round 5 (L-049)
+
+An independent tester with no view of the source re-tested `main` @ff7e571. The round
+found one serious defect (N-1) and eight medium ones (N-2 to N-9). Each was reproduced
+before it was changed, and each has tests in `tests/test_l049_rc5_fixes.py`.
+
+### Fixed
+
+- **A decision that names a technology by a word DriftWarden could not connect to its
+  package is no longer HOLDING (N-1).** "We will not use PyTorch." with `import torch`
+  was a verified HOLDING, exit 0; so were Oracle (`oracledb`), Jackson, OpenCV (`cv2`),
+  Spring Data MongoDB and "Only PostgreSQL may be used as a datastore." next to an
+  Oracle or DuckDB client. Two changes:
+  - The catalog knows 33 more technologies and more package names for the ones it
+    had (Oracle, SQL Server, ClickHouse, InfluxDB, Firestore, BigQuery, DuckDB, Neo4j,
+    Snowflake, Couchbase, PyTorch, TensorFlow, OpenCV, BeautifulSoup, PyJWT, Protobuf,
+    Pillow, PyYAML, scikit-learn, Jackson, Gson, Guava, JPA, Next.js, Moment.js, S3, and
+    the Spring Data / Spring Kafka / Spring AMQP packages). These are now VIOLATED.
+  - **A word the catalog does not know, with nothing of that name in the repository, is
+    UNKNOWN "cannot map", not HOLDING.** The package may go by another name, so finding
+    nothing proves nothing. This applies to forbid, require and boundary claims, in
+    offline and in LLM mode (a model HOLDING on such a claim is not accepted; a violation
+    the model can cite still is).
+- **"Only X as a datastore" says which packages it could not classify.** A HOLDING
+  verdict lists the packages the catalog does not know.
+- **DynamoDB, SQS and S3 behind a generic AWS client are UNKNOWN**, not HOLDING, when
+  `boto3` (or another generic AWS client) is in the repository.
+- **Committed source in a nested `build/`, `dist/`, `venv/` or `__pycache__/` directory is
+  named (N-2).** These directories are still left out at any depth, but a HOLDING absence
+  verdict now says which excluded directories held source files or manifests. The same
+  note appears for a repository's own `exclude` patterns.
+- **Git submodules are named (N-3).** A HOLDING absence verdict says which submodules
+  were not scanned.
+- **"We will use X." with X only in test code or a dev dependency is DRIFTING, not
+  HOLDING (N-4)**, as the forbid rule already treated the same evidence.
+- **More places that declare dependencies are named in the scope note (N-5):** an `-r`
+  include with a non-standard file name, `dynamic` or tool-specific dependency tables in
+  `pyproject.toml`, `tox.ini`, packages installed by a Dockerfile `RUN` line, `build.sbt`,
+  `ivy.xml`, a conda `meta.yaml` and a few more. An npm alias
+  (`"underscore": "npm:lodash@^4"`) is read as the package it installs.
+- **A sentence that reports a past or quoted rule is not judged as a current rule
+  (N-6).** "Previously the rule was: We will not use requests. This is now lifted." and a
+  quoted rule followed by "The above was the old policy, now withdrawn." gave a false
+  VIOLATED with exit 1. They give no claim now.
+- **A boundary path with a wildcard (`src/*/adapters/`) is UNKNOWN (N-7).** It was a
+  false VIOLATED that cited a file inside the allowed path.
+- **A `pyproject.toml` saved as UTF-16 no longer ends the scan with a traceback and exit
+  1 (N-8).** It is decoded and read. A UTF-8 byte-order mark in `driftwarden.toml` is
+  accepted too. A file that still is not TOML is a config error (exit 2).
+- **A `refs/replace` entry in the scanned repository can no longer hide a violation at
+  HEAD (N-9).** Every git call ignores replacement objects.
+
+### Changed
+
+- **Some decisions that were HOLDING are now UNKNOWN.** "We will not use Dask." in a
+  repository without Dask is UNKNOWN, because Dask is not in the catalog and the tool
+  cannot tell whether the word is the package name. HOLDING is kept for a catalog
+  technology, a package name the catalog lists (`boto3`), a package coordinate
+  (`@scope/name`, `github.com/x/y`, `group:artifact`) and a front-matter hint
+  (`driftwarden:` / `forbid: [dask]`). On the seeded benchmark this moves one decision
+  from HOLDING to UNKNOWN; VIOLATED precision and recall are unchanged (see the
+  delivery log).
+- **Some "We will use X." decisions that were HOLDING are now DRIFTING** (X only in
+  tests or dev dependencies).
+
+### Not done
+
+- The scope notes of N-2, N-3 and N-5 tell the reader what was not read; they do not
+  turn the HOLDING into UNKNOWN. Whether "chosen not to read" should count as incomplete
+  evidence is an open policy question.
+- The round's seven minor findings (N-10 to N-16), the minor findings left from round 4,
+  and the git filter question (a filter whose name contains `=`; not testable in the
+  tester's environment) are not part of this change.
+- The fixes have not been re-tested by the black-box tester.
 ## 2027-01-01: the reply-schema fix did not take effect in a real run (L-048, corrected)
 
 One paid run was made on `main` after L-048. It showed that the fix was switched off

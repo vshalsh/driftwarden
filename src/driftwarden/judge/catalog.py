@@ -49,9 +49,18 @@ Terraform: providers are matched by source (``hashicorp/aws`` -> AWS, ``hashicor
 ``engine = "postgres"``) are not parsed by the manifest layer, so a datastore created
 only as a managed cloud resource is not seen.
 
-Known limits: the catalog is name-based. It does not see a technology used
-through a generic client (DynamoDB through ``boto3``), through a URL in config
-(``mongodb://`` in an env file), or vendored source code.
+**Unknown names (L-049).** A literal match is a guess that the ADR's word is the
+package name. "PyTorch" is imported as ``torch`` and "Oracle" as ``oracledb``, so
+finding nothing called ``pytorch`` proves nothing. The judge therefore treats an
+unmatched literal as UNKNOWN "cannot map", unless the catalog itself spells that
+name out as a package (:func:`known_package`: ``boto3``, ``psycopg2``). A literal
+that does match a dependency or an import is a finding as before.
+
+Known limits: the catalog is name-based. A technology used through a generic client
+is not seen; for the AWS services in the catalog (DynamoDB, SQS, S3) a generic AWS
+client in the repository (``boto3``; ``Technology.via``) makes a forbid claim UNKNOWN
+instead of HOLDING. A URL in config (``mongodb://`` in an env file) and vendored
+source code are not seen.
 """
 
 from __future__ import annotations
@@ -76,9 +85,13 @@ class Technology:
     patterns: tuple[str, ...] = ()
     literal: bool = field(default=False, compare=False)
     """True for a pseudo-technology built from a literal package-like term."""
+    via: tuple[str, ...] = field(default=(), compare=False)
+    """Patterns of generic clients that can reach this technology without any package of
+    its own (DynamoDB through ``boto3``). When one of them is present and no own pattern
+    matched, absence of the technology cannot be claimed (L-049)."""
 
     def __post_init__(self) -> None:
-        for p in self.patterns:
+        for p in (*self.patterns, *self.via):
             ns, sep, glob = p.partition(":")
             if not sep or ns not in NAMESPACES or not glob:
                 raise ValueError(f"{self.id}: bad pattern {p!r} (want '<namespace>:<glob>')")
@@ -86,6 +99,12 @@ class Technology:
     def globs(self, namespace: str) -> list[str]:
         pre = namespace + ":"
         return [p[len(pre) :] for p in self.patterns if p.startswith(pre)]
+
+    def generic_clients(self) -> Technology | None:
+        """A pseudo-technology matching the generic clients in ``via``, or None."""
+        if not self.via:
+            return None
+        return Technology(id=f"{self.id} (generic client)", category=None, patterns=self.via)
 
 
 @dataclass(frozen=True)
@@ -152,6 +171,14 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
 
 _T = Technology
 
+# The AWS clients that reach any AWS service without a package per service.
+_AWS_GENERIC = (
+    "pypi:boto3", "pypi:botocore", "pypi:aioboto3", "pypi:aiobotocore", "pypi:boto",
+    "py:boto3", "py:botocore", "py:aioboto3", "py:aiobotocore", "py:boto", "npm:aws-sdk",
+    "maven:com.amazonaws:aws-java-sdk", "maven:com.amazonaws:aws-java-sdk-bundle",
+    "maven:software.amazon.awssdk:aws-sdk-java", "nuget:awssdk.core",
+)  # fmt: skip
+
 TECHNOLOGIES: list[Technology] = [
     # ---- datastores
     _T("postgresql", "datastore", ("postgresql", "postgres", "postgre sql", "pgsql"), (
@@ -166,7 +193,8 @@ TECHNOLOGIES: list[Technology] = [
         "pypi:mysqlclient", "pypi:pymysql", "pypi:mysql-connector-python", "pypi:aiomysql",
         "py:mysqldb", "py:pymysql", "py:mysql.connector*", "py:aiomysql", "npm:mysql",
         "npm:mysql2", "npm:mariadb", "maven:mysql:mysql-connector-java", "maven:com.mysql:*",
-        "maven:org.mariadb.jdbc:*", "java:com.mysql*", "go:github.com/go-sql-driver/mysql*",
+        "maven:org.mariadb.jdbc:*", "java:com.mysql*", "java:org.mariadb*", "pypi:mariadb",
+        "py:mariadb", "go:github.com/go-sql-driver/mysql*",
         "nuget:mysql.data*", "nuget:mysqlconnector*", "docker:mysql", "docker:mariadb",
         "terraform:*petoju/mysql",
     )),
@@ -178,24 +206,101 @@ TECHNOLOGIES: list[Technology] = [
     _T("mongodb", "datastore", ("mongodb", "mongo", "mongo db"), (
         "pypi:pymongo", "pypi:motor", "pypi:mongoengine", "pypi:beanie", "py:pymongo",
         "py:motor", "py:mongoengine", "py:beanie", "npm:mongodb", "npm:mongoose",
-        "maven:org.mongodb:*", "java:com.mongodb*", "go:go.mongodb.org/mongo-driver*",
+        "maven:org.mongodb:*", "java:com.mongodb*",
+        "maven:org.springframework.data:spring-data-mongodb*",
+        "maven:org.springframework.boot:spring-boot-starter-data-mongodb*",
+        "java:org.springframework.data.mongodb*", "go:go.mongodb.org/mongo-driver*",
         "nuget:mongodb.driver*", "docker:mongo", "docker:mongodb",
         "docker:mongodb-community-server", "terraform:*mongodb/mongodbatlas",
     )),
     _T("cassandra", "datastore", ("cassandra", "apache cassandra", "scylladb", "scylla"), (
         "pypi:cassandra-driver", "py:cassandra", "npm:cassandra-driver",
-        "maven:com.datastax.oss:*", "java:com.datastax*", "go:github.com/gocql/gocql*",
+        "maven:com.datastax.oss:*", "java:com.datastax*",
+        "java:org.springframework.data.cassandra*",
+        "maven:org.springframework.boot:spring-boot-starter-data-cassandra*",
+        "go:github.com/gocql/gocql*",
         "docker:cassandra", "docker:scylla",
     )),
     _T("dynamodb", "datastore", ("dynamodb", "dynamo db", "amazon dynamodb"), (
         "npm:@aws-sdk/client-dynamodb", "npm:@aws-sdk/lib-dynamodb", "pypi:pynamodb",
         "py:pynamodb", "maven:software.amazon.awssdk:dynamodb*",
+        "java:software.amazon.awssdk.services.dynamodb*",
+        "maven:com.amazonaws:aws-java-sdk-dynamodb", "java:com.amazonaws.services.dynamodbv2*",
+        "go:github.com/aws/aws-sdk-go/service/dynamodb*",
+        "go:github.com/aws/aws-sdk-go-v2/service/dynamodb*", "nuget:awssdk.dynamodbv2",
+        "docker:dynamodb-local",
+    ), via=_AWS_GENERIC),
+    _T("oracle", "datastore", ("oracle", "oracle database", "oracle db", "oracledb"), (
+        "pypi:oracledb", "pypi:cx-oracle", "py:oracledb", "py:cx_oracle", "npm:oracledb",
+        "maven:com.oracle.database.jdbc:*", "java:oracle.jdbc*",
+        "go:github.com/sijms/go-ora*", "go:github.com/godror/godror*",
+        "nuget:oracle.manageddataaccess*", "docker:oracle-xe", "docker:oracle-free",
+    )),
+    _T("mssql", "datastore",
+       ("sql server", "mssql", "ms sql", "ms sql server", "microsoft sql server"), (
+        "pypi:pymssql", "py:pymssql", "npm:mssql", "npm:tedious",
+        "maven:com.microsoft.sqlserver:*", "java:com.microsoft.sqlserver*",
+        "go:github.com/microsoft/go-mssqldb*", "go:github.com/denisenkom/go-mssqldb*",
+        "nuget:microsoft.data.sqlclient*", "nuget:system.data.sqlclient*",
+        "docker:*mssql/server", "docker:azure-sql-edge",
+    )),
+    _T("clickhouse", "datastore", ("clickhouse",), (
+        "pypi:clickhouse-driver", "pypi:clickhouse-connect", "py:clickhouse_driver",
+        "py:clickhouse_connect", "npm:@clickhouse/client", "maven:com.clickhouse:*",
+        "java:com.clickhouse*", "go:github.com/clickhouse/clickhouse-go*",
+        "docker:clickhouse", "docker:clickhouse-server",
+    )),
+    _T("influxdb", "datastore", ("influxdb", "influx"), (
+        "pypi:influxdb", "pypi:influxdb-client", "py:influxdb", "py:influxdb_client",
+        "npm:influx", "npm:@influxdata/influxdb-client", "maven:com.influxdb:*",
+        "java:com.influxdb*", "go:github.com/influxdata/influxdb-client-go*",
+        "docker:influxdb",
+    )),
+    _T("firestore", "datastore", ("firestore", "cloud firestore"), (
+        "pypi:google-cloud-firestore", "py:google.cloud.firestore*",
+        "npm:@google-cloud/firestore", "maven:com.google.cloud:google-cloud-firestore",
+        "java:com.google.cloud.firestore*", "go:cloud.google.com/go/firestore*",
+        "nuget:google.cloud.firestore*",
+    )),
+    _T("bigquery", "datastore", ("bigquery", "big query", "google bigquery"), (
+        "pypi:google-cloud-bigquery", "py:google.cloud.bigquery*",
+        "npm:@google-cloud/bigquery", "maven:com.google.cloud:google-cloud-bigquery",
+        "java:com.google.cloud.bigquery*", "go:cloud.google.com/go/bigquery*",
+        "nuget:google.cloud.bigquery*",
+    )),
+    _T("duckdb", "datastore", ("duckdb",), (
+        "pypi:duckdb", "py:duckdb", "npm:duckdb", "maven:org.duckdb:*", "java:org.duckdb*",
+        "go:github.com/marcboeker/go-duckdb*",
+    )),
+    _T("neo4j", "datastore", ("neo4j",), (
+        "pypi:neo4j", "pypi:py2neo", "py:neo4j", "py:py2neo", "npm:neo4j-driver",
+        "maven:org.neo4j*", "java:org.neo4j*", "go:github.com/neo4j/neo4j-go-driver*",
+        "docker:neo4j",
+    )),
+    _T("snowflake", "datastore", ("snowflake",), (
+        "pypi:snowflake-connector-python", "pypi:snowflake-sqlalchemy",
+        "py:snowflake.connector*", "py:snowflake.sqlalchemy*", "npm:snowflake-sdk",
+        "maven:net.snowflake:*", "java:net.snowflake*",
+        "go:github.com/snowflakedb/gosnowflake*", "nuget:snowflake.data*",
+    )),
+    _T("couchbase", "datastore", ("couchbase",), (
+        "pypi:couchbase", "py:couchbase", "npm:couchbase", "maven:com.couchbase.client:*",
+        "java:com.couchbase*", "go:github.com/couchbase/gocb*", "docker:couchbase",
+    )),
+    _T("couchdb", "datastore", ("couchdb",), ("pypi:couchdb", "py:couchdb", "docker:couchdb")),
+    _T("tinydb", "datastore", ("tinydb",), ("pypi:tinydb", "py:tinydb")),
+    _T("cockroachdb", "datastore", ("cockroachdb", "cockroach db"), (
+        "pypi:sqlalchemy-cockroachdb", "py:sqlalchemy_cockroachdb",
+        "go:github.com/cockroachdb/cockroach-go*", "docker:cockroach",
     )),
     # ---- caches
     _T("redis", "cache", ("redis", "valkey"), (
         "pypi:redis", "pypi:aioredis", "pypi:redis-py-cluster", "py:redis", "py:aioredis",
         "npm:redis", "npm:ioredis", "maven:redis.clients:jedis", "maven:io.lettuce:*",
-        "java:redis.clients*", "java:io.lettuce*", "go:github.com/redis/go-redis*",
+        "java:redis.clients*", "java:io.lettuce*",
+        "maven:org.springframework.data:spring-data-redis*",
+        "maven:org.springframework.boot:spring-boot-starter-data-redis*",
+        "java:org.springframework.data.redis*", "go:github.com/redis/go-redis*",
         "go:github.com/go-redis/redis*", "go:github.com/gomodule/redigo*",
         "nuget:stackexchange.redis*", "docker:redis", "docker:valkey", "docker:redis-stack*",
         "terraform:*redislabs/rediscloud",
@@ -210,6 +315,7 @@ TECHNOLOGIES: list[Technology] = [
         "pypi:kafka-python", "pypi:confluent-kafka", "pypi:aiokafka", "py:kafka",
         "py:confluent_kafka", "py:aiokafka", "npm:kafkajs", "npm:node-rdkafka",
         "maven:org.apache.kafka:*", "maven:org.springframework.kafka:*", "java:org.apache.kafka*",
+        "java:org.springframework.kafka*",
         "go:github.com/segmentio/kafka-go*", "go:github.com/confluentinc/confluent-kafka-go*",
         "go:github.com/ibm/sarama*", "go:github.com/shopify/sarama*", "nuget:confluent.kafka*",
         "docker:kafka", "docker:cp-kafka", "docker:redpanda",
@@ -218,7 +324,8 @@ TECHNOLOGIES: list[Technology] = [
     _T("rabbitmq", "queue", ("rabbitmq", "rabbit mq", "amqp"), (
         "pypi:pika", "pypi:aio-pika", "pypi:kombu", "py:pika", "py:aio_pika", "py:kombu",
         "npm:amqplib", "npm:amqp-connection-manager", "maven:com.rabbitmq:*",
-        "maven:org.springframework.amqp:*", "java:com.rabbitmq*",
+        "maven:org.springframework.amqp:*", "java:com.rabbitmq*", "java:org.springframework.amqp*",
+        "maven:org.springframework.boot:spring-boot-starter-amqp",
         "go:github.com/rabbitmq/amqp091-go*", "go:github.com/streadway/amqp*",
         "nuget:rabbitmq.client*", "docker:rabbitmq",
     )),
@@ -228,7 +335,10 @@ TECHNOLOGIES: list[Technology] = [
     )),
     _T("sqs", "queue", ("sqs", "amazon sqs", "aws sqs"), (
         "npm:@aws-sdk/client-sqs", "maven:software.amazon.awssdk:sqs",
-    )),
+        "java:software.amazon.awssdk.services.sqs*", "maven:com.amazonaws:aws-java-sdk-sqs",
+        "java:com.amazonaws.services.sqs*", "go:github.com/aws/aws-sdk-go/service/sqs*",
+        "go:github.com/aws/aws-sdk-go-v2/service/sqs*", "nuget:awssdk.sqs",
+    ), via=_AWS_GENERIC),
     _T("celery", "queue", ("celery",), ("pypi:celery", "py:celery")),
     # ---- HTTP clients
     _T("requests", "http-client", ("requests", "python requests"),
@@ -309,7 +419,8 @@ TECHNOLOGIES: list[Technology] = [
         "pypi:elasticsearch", "pypi:opensearch-py", "py:elasticsearch", "py:opensearchpy",
         "npm:@elastic/elasticsearch", "npm:@opensearch-project/opensearch",
         "maven:co.elastic.clients:*", "maven:org.elasticsearch*", "java:co.elastic*",
-        "java:org.elasticsearch*", "go:github.com/elastic/go-elasticsearch*",
+        "java:org.elasticsearch*", "java:org.springframework.data.elasticsearch*",
+        "go:github.com/elastic/go-elasticsearch*",
         "docker:elasticsearch", "docker:opensearch", "terraform:*elastic/ec",
         "terraform:*elastic/elasticstack",
     )),
@@ -341,6 +452,55 @@ TECHNOLOGIES: list[Technology] = [
     _T("anthropic", "vendor-sdk", ("anthropic",), (
         "pypi:anthropic", "py:anthropic", "npm:@anthropic-ai/sdk",
     )),
+    # ---- names whose package or import is spelled differently from the product (L-049,
+    # black-box round 5 N-1). No category: they are matched when an ADR names them.
+    _T("s3", None, ("s3", "amazon s3", "aws s3"), (
+        "npm:@aws-sdk/client-s3", "maven:software.amazon.awssdk:s3",
+        "java:software.amazon.awssdk.services.s3*", "maven:com.amazonaws:aws-java-sdk-s3",
+        "java:com.amazonaws.services.s3*", "go:github.com/aws/aws-sdk-go/service/s3*",
+        "go:github.com/aws/aws-sdk-go-v2/service/s3*", "nuget:awssdk.s3", "pypi:s3fs",
+        "py:s3fs",
+    ), via=_AWS_GENERIC),
+    _T("jpa", "orm", ("jpa", "jakarta persistence", "java persistence api"), (
+        "maven:jakarta.persistence:*", "maven:javax.persistence:*",
+        "maven:org.springframework.boot:spring-boot-starter-data-jpa",
+        "maven:org.springframework.data:spring-data-jpa", "java:jakarta.persistence*",
+        "java:javax.persistence*", "java:org.springframework.data.jpa*",
+    )),
+    _T("pytorch", None, ("pytorch", "torch"), ("pypi:torch", "py:torch")),
+    _T("tensorflow", None, ("tensorflow",), (
+        "pypi:tensorflow", "pypi:tensorflow-cpu", "pypi:tensorflow-gpu", "py:tensorflow",
+        "npm:@tensorflow/*",
+    )),
+    _T("opencv", None, ("opencv", "open cv"), (
+        "pypi:opencv-python*", "pypi:opencv-contrib-python*", "py:cv2",
+        "maven:org.openpnp:opencv", "java:org.opencv*", "go:gocv.io/x/gocv*",
+        "npm:opencv4nodejs", "npm:@techstark/opencv-js",
+    )),
+    _T("beautifulsoup", None, ("beautifulsoup", "beautiful soup", "beautifulsoup4", "bs4"),
+       ("pypi:beautifulsoup4", "pypi:bs4", "py:bs4")),
+    _T("pyjwt", None, ("pyjwt",), ("pypi:pyjwt", "py:jwt")),
+    _T("protobuf", None, ("protobuf", "protobufs", "protocol buffers"), (
+        "pypi:protobuf", "py:google.protobuf*", "npm:protobufjs", "npm:google-protobuf",
+        "maven:com.google.protobuf:*", "java:com.google.protobuf*",
+        "go:google.golang.org/protobuf*", "go:github.com/golang/protobuf*",
+        "nuget:google.protobuf",
+    )),
+    _T("pillow", None, ("pillow", "pil"), ("pypi:pillow", "py:pil")),
+    _T("pyyaml", None, ("pyyaml",), ("pypi:pyyaml", "py:yaml")),
+    _T("scikit-learn", None, ("scikit-learn", "scikit learn", "sklearn"),
+       ("pypi:scikit-learn", "py:sklearn")),
+    _T("numpy", None, ("numpy",), ("pypi:numpy", "py:numpy")),
+    _T("pandas", None, ("pandas",), ("pypi:pandas", "py:pandas")),
+    _T("jackson", None, ("jackson",),
+       ("maven:com.fasterxml.jackson*", "java:com.fasterxml.jackson*")),
+    _T("gson", None, ("gson",), ("maven:com.google.code.gson:*", "java:com.google.gson*")),
+    _T("guava", None, ("guava",), ("maven:com.google.guava:*", "java:com.google.common*")),
+    _T("nextjs", "frontend-framework", ("next.js", "nextjs"), ("npm:next",)),
+    _T("momentjs", None, ("moment.js", "momentjs", "moment"),
+       ("npm:moment", "npm:moment-timezone")),
+    _T("lodash", None, ("lodash",), ("npm:lodash", "npm:lodash-es", "npm:lodash.*")),
+    _T("jquery", None, ("jquery",), ("npm:jquery",)),
 ]  # fmt: skip
 
 # Words that are never matched literally (languages, protocols, plain words): a claim
@@ -503,14 +663,55 @@ def resolve(term: str) -> Resolution | None:
         tech = _BY_ALIAS.get(v)
         if tech is not None:
             return Resolution(term, "technology", (tech,), tech.category)
+    if t.endswith(".js") and len(t) > 3 and literal_technology(t[:-3]) is not None:
+        # "Chart.js" is the npm package chart.js or chart: both spellings are matched.
+        # Neither is trusted as a package name unless the catalog spells it out.
+        both = Technology(
+            id=t, category=None, aliases=(t,), literal=True,
+            patterns=(f"npm:{t}", f"npm:{t[:-3]}"),
+        )  # fmt: skip
+        return Resolution(term, "literal", (both,), None)
     cat = category_for(t)
     if cat is not None:
         return Resolution(term, "category", tuple(members(cat)), cat)
-    for v in dict.fromkeys((t, _SOFTWARE_TAIL.sub("", t))):
+    bare = _SOFTWARE_TAIL.sub("", t)
+    for v in dict.fromkeys((t, bare)):
         lit = literal_technology(v)
         if lit is not None:
             return Resolution(term, "literal", (lit,), None)
     return None
+
+
+def _exact_names() -> frozenset[str]:
+    """Every package / import name a catalog pattern spells out in full (no wildcard)."""
+    out: set[str] = set()
+    for tech in TECHNOLOGIES:
+        for p in tech.patterns:
+            ns, _, glob = p.partition(":")
+            if not any(ch in glob for ch in "*?["):
+                out.add(glob.lower())
+                if ns == "pypi":
+                    out.add(_pep503(glob))
+                elif ns == "maven" and ":" in glob:
+                    out.add(glob.rsplit(":", 1)[1].lower())  # the artifact: jedis
+    return frozenset(out)
+
+
+def known_package(term: str) -> bool:
+    """True when the literal ``term`` is a package or import name the catalog itself
+    spells out (``boto3``, ``psycopg2``, ``pymongo``), or is written as a package
+    coordinate (``@scope/name``, a Go module path, ``group:artifact``). Such a name is
+    known to be the real name of a package, so finding nothing by that name is
+    evidence of absence.
+    Any other literal is only a guess that the ADR's word is the package name
+    ("PyTorch" is imported as ``torch``): see ``judge.evidence`` (L-049)."""
+    t = _norm(term)
+    if t.startswith("@") or "/" in t or ":" in t:
+        # a coordinate (@aws-sdk/client-s3, github.com/x/y, group:artifact, hashicorp/aws)
+        # is written as the package itself; no product is called that
+        return True
+    names = _exact_names()
+    return t in names or _pep503(t) in names
 
 
 # --------------------------------------------------------------------------- matching

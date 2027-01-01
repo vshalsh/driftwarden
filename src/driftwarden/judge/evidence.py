@@ -198,6 +198,7 @@ UNSCANNED_SOURCE_EXTENSIONS = frozenset(
     }
 )  # fmt: skip
 SCOPE_NOTE_SHOWN = 6
+UNCLASSIFIED_SHOWN = 8
 
 DEFAULT_MAX_PER_RELATION = 50
 DEFAULT_MAX_KEYWORDS = 10
@@ -220,6 +221,13 @@ class Snapshot:
     """``(path, reason)`` for files that could hold evidence but were not read (source
     over ``MAX_PARSE_BYTES``, unparsed manifests, unreadable files). Any of them makes a
     would-be HOLDING UNKNOWN (L-037)."""
+    submodules: list[str] = field(default_factory=list)
+    """Paths of git submodules. Their code lives in another repository and is not read;
+    an absence verdict says so in its scope note (L-049, black-box round 5 N-3)."""
+    excluded: list[str] = field(default_factory=list)
+    """What ``Config.exclude`` left out although it is source the import graph reads or
+    a dependency manifest: the excluded directory (``src/app/build/``) or file. An
+    absence verdict names it in its scope note (L-049, round 5 N-2)."""
     _lines: dict[str, list[str]] = field(default_factory=dict, repr=False)
     _scope: list[str | None] = field(default_factory=list, repr=False)  # scope_note cache
 
@@ -293,7 +301,7 @@ def unread_dependency_sources(snap: Snapshot) -> list[tuple[str, str]]:
     for f in snap.files:
         if f.is_symlink or is_vendored(f.path):
             continue
-        what = unread_dependency_file(f.path)
+        what = unread_dependency_file(f.path, snap.texts.get(f.path))
         if what is not None:
             out.append((f.path, what))
         elif f.path.endswith(".py") and _PEP723.search(snap.texts.get(f.path, "")):
@@ -324,7 +332,35 @@ def _scope_note(snap: Snapshot) -> str | None:
         if len(unread) > SCOPE_NOTE_SHOWN:
             shown += f" (+{len(unread) - SCOPE_NOTE_SHOWN} more)"
         parts.append(f"dependency declarations not read: {shown}")
+    if snap.excluded:
+        parts.append(
+            "excluded by the `exclude` setting and not read: "
+            + _shown(snap.excluded)
+            + " (source or manifest files)"
+        )
+    if snap.submodules:
+        parts.append("git submodule(s) not scanned: " + _shown(snap.submodules))
     return ("scope: " + "; ".join(parts)) if parts else None
+
+
+def _shown(items: list[str]) -> str:
+    out = ", ".join(items[:SCOPE_NOTE_SHOWN])
+    if len(items) > SCOPE_NOTE_SHOWN:
+        out += f" (+{len(items) - SCOPE_NOTE_SHOWN} more)"
+    return out
+
+
+def _excluded_evidence(paths: Iterable[str], excludes: _Excludes) -> list[str]:
+    """Of the excluded ``paths``, what could have held evidence: files of a language the
+    import graph reads, and dependency manifests. One entry per excluded directory, so
+    a committed ``dist/`` or ``node_modules/`` is one item, not a thousand."""
+    out: dict[str, None] = {}
+    for path in paths:
+        if excludes.own_output(path) or is_binary(b"", path):
+            continue
+        if detect_language(path) in IMPORT_LANGUAGES or detect(path) is not None:
+            out.setdefault(excludes.excluded_root(path))
+    return sorted(out)
 
 
 def _safe(path: str) -> bool:
@@ -453,7 +489,12 @@ def _commit_snapshot(
     excludes = _Excludes(list(cfg.exclude))
     skipped: list[tuple[str, str]] = []
 
-    entries = [e for e in git.blobs_of(records) if _safe(e.path) and not excludes(e.path)]
+    blobs_all = [e for e in git.blobs_of(records) if _safe(e.path)]
+    entries = [e for e in blobs_all if not excludes(e.path)]
+    excluded = _excluded_evidence((e.path for e in blobs_all if excludes(e.path)), excludes)
+    submodules = sorted(
+        r.path for r in records if r.kind == "commit" and not excludes.own_output(r.path)
+    )
     want = [e for e in entries if e.mode != "120000" and e.size <= MAX_PARSE_BYTES]
     # Extensionless files may be scripts with a shebang (bin/worker): read them too and
     # keep the ones the indexer's shebang detection recognises.
@@ -526,6 +567,8 @@ def _commit_snapshot(
         manifests=manifests,
         texts=texts,
         skipped=skipped,
+        submodules=submodules,
+        excluded=excluded,
     )
 
 
@@ -591,6 +634,8 @@ def _worktree_snapshot(root: Path, cfg: Config) -> Snapshot:
         manifests=manifests,
         texts=texts,
         skipped=skipped,
+        submodules=sorted(p for p, why in files.skipped if why.startswith("directory (submodule")),
+        excluded=_excluded_evidence(files.excluded, _Excludes(list(cfg.exclude))),
     )
 
 
@@ -733,6 +778,27 @@ _DIR_PHRASE = re.compile(
 )
 
 
+_WILDCARD = re.compile(r"[*?\[\]{}]|<[^>]*>")
+
+
+def has_wildcard(path: str) -> bool:
+    """``path`` is a pattern (``src/*/adapters/``, ``services/<name>/db``,
+    ``pkg/{a,b}/``), not the name of one directory. The rules do not expand patterns:
+    taken as a literal name, ``src/*/adapters`` contains no file, so every use would
+    look like a use outside it."""
+    return bool(_WILDCARD.search(path))
+
+
+def _not_a_directory(field_name: str, raw: list[str]) -> str:
+    patterns = [r for r in raw if has_wildcard(r.strip().strip("`'\""))]
+    if patterns:
+        return (
+            f"{field_name} {patterns} is a path pattern; the rules check named directories "
+            "only and do not expand wildcards"
+        )
+    return f"{field_name} {raw} does not name a repository directory"
+
+
 def resolve_dir(raw: str, snap: Snapshot) -> str | None:
     """A repository directory named by ``raw``, or None.
 
@@ -747,6 +813,8 @@ def resolve_dir(raw: str, snap: Snapshot) -> str | None:
     spellings (``Payments/`` and ``payments/``) are ambiguous: the explicit form
     is then kept as written and a bare name resolves to nothing."""
     t = raw.strip().strip("`'\"")
+    if has_wildcard(t):
+        return None  # "src/*/adapters/": a pattern, not a directory (L-049, round 5 N-7)
     if " " in t:
         # "the storage module", "code in the infra layer" (L-031 V3): the directory head
         # of a phrase with a generic location noun -- resolved like a bare name, so only
@@ -910,6 +978,11 @@ class EvidenceSet(BaseModel):
         "such a claim stays UNKNOWN (L-046).",
     )
     category: str | None = None
+    unclassified: list[str] = Field(
+        default_factory=list,
+        description="only: external packages no catalog technology matches, so they were "
+        "not compared with the allowed one (L-049).",
+    )
     searched: str = Field(default="", description="What was searched, for absence verdicts.")
     scope_note: str | None = Field(
         default=None,
@@ -1432,13 +1505,23 @@ def _forbid(c: _Collector, es: EvidenceSet) -> None:
     scope_raw = _str_list(rule.get("scope"))
     if scope_raw:
         dirs = [d for d in (resolve_dir(s, c.snap) for s in scope_raw) if d]
+        wild = any(has_wildcard(x) for x in scope_raw)
         if not dirs:
-            es.undecidable = f"scope {scope_raw} does not name a repository directory"
+            es.undecidable = _not_a_directory("scope", scope_raw)
             es.unlocated = es.undecidable
             return
         where = _scope_filter(dirs)
         es.notes.append(f"restricted to {', '.join(d + '/' for d in dirs)}")
+    else:
+        wild = False
     hits = c.scan(_techs(res), "forbidden", where=where)
+    if wild and not any(it["relation"] == "forbidden" and it["production"] for _, it in c.items):
+        # A named directory next to a path pattern ("handlers/" and "plugins/*/"): a
+        # violation inside the named one stands; without one, the part of the scope
+        # that was not expanded leaves the claim undecided.
+        es.undecidable = _not_a_directory("scope", scope_raw)
+        es.unlocated = es.undecidable
+        return
     if res and not hits:
         # "Code must not use the payments module" where payments/ is the repository's
         # own code: the scan sees manifests and external imports only, so finding
@@ -1461,6 +1544,71 @@ def _forbid(c: _Collector, es: EvidenceSet) -> None:
             f"no evidence for the mapped terms, and {', '.join(map(repr, es.unresolved))} "
             "cannot be checked by the rules"
         )
+    elif not hits and not c.uncitable:
+        _absence_not_provable(c, es, res, where)
+
+
+def _unmapped_literals(c: _Collector, res: Iterable[Resolution]) -> list[str]:
+    """The terms of ``res`` that are only a guess at a package name: a literal the
+    catalog does not spell out (``catalog.known_package``) and that no dependency or
+    import of the repository, vendored code included, carries (L-049, black-box round 5
+    N-1: "PyTorch" is imported as ``torch``, so nothing named ``pytorch`` proves nothing).
+    Terms of a front-matter hint are exempt: see below."""
+    if c.claim.origin == "hint":
+        # A front-matter hint (``driftwarden: forbid: [jedis]``) is the team's own
+        # machine-readable rule: its terms are written for this tool, as package names.
+        return []
+    everything = [*c.occ, *c.vendored_occ]
+    return [
+        r.term
+        for r in res
+        if r.kind == "literal"
+        and not catalog.known_package(r.technologies[0].id)
+        and not _known_literal(r, everything)
+    ]
+
+
+def _cannot_map(es: EvidenceSet, terms: list[str]) -> None:
+    names = ", ".join(map(repr, terms))
+    es.undecidable = (
+        f"cannot map {names} to a technology: the catalog does not know the name, and no "
+        "dependency or import in the repository is called that; the package may go by "
+        "another name, so finding nothing proves nothing"
+    )
+    # A cited line can still show a violation; it cannot show absence (L-046).
+    es.unlocated = es.undecidable
+
+
+def _absence_not_provable(
+    c: _Collector, es: EvidenceSet, res: list[Resolution], where=None
+) -> None:
+    """Nothing matched a forbid claim. Say why that is not HOLDING when it is not:
+    a name nobody could map to a package, or a technology that a generic client in the
+    repository can reach without a package of its own (L-049)."""
+    unmapped = _unmapped_literals(c, res)
+    if unmapped:
+        _cannot_map(es, unmapped)
+        return
+    for tech in _techs(res):
+        generic = tech.generic_clients()
+        if generic is None:
+            continue
+        for o in c.occ:
+            # the same actor and scope as the scan: a client outside them is not in
+            # the claim's reach
+            if where is not None and not where(o):
+                continue
+            if c.actor is not None and not c.actor(o.path):
+                continue
+            if catalog.name_matches(generic, o.namespace, o.names):
+                line = o.edge.line if o.edge is not None else (o.dep.line if o.dep else None)
+                where = f"{o.path}:{line}" if line else o.path
+                es.undecidable = es.unlocated = (
+                    f"{tech.id} can be used through a generic client that is present "
+                    f"({', '.join(o.names[:1])} at {where}); manifests and imports do not "
+                    "show which services that client calls"
+                )
+                return
 
 
 def _purpose_not_in_catalog(es: EvidenceSet, phrase: str) -> None:
@@ -1487,8 +1635,13 @@ def _require(c: _Collector, es: EvidenceSet) -> None:
         _purpose_not_in_catalog(es, raw_for)
         return
     required = _techs(res)
-    c.scan(required, "required")
+    found = c.scan(required, "required")
     es.required_terms = {r.term: [t.id for t in r.technologies] for r in res}
+    if not found and not c.uncitable:
+        unmapped = _unmapped_literals(c, res)
+        if unmapped:
+            _cannot_map(es, unmapped)
+            return
     if cat is None and len(res) == 1 and res[0].kind == "technology":
         cat = res[0].category
     es.category = cat
@@ -1543,6 +1696,29 @@ def _only(c: _Collector, es: EvidenceSet) -> None:
         "alternative",
         where=_not_matching(allowed),
     )
+    es.unclassified = _unclassified(c)
+
+
+def _unclassified(c: _Collector) -> list[str]:
+    """The external packages of the repository (declared or imported, by the actor's
+    code when the claim has one) that no catalog technology matches. An ``only`` claim
+    compares the members of a category; a package the catalog does not know is in no
+    category, so it was not compared. The verdict names them (L-049, round 5 N-1)."""
+    known = catalog.TECHNOLOGIES
+    out: dict[str, str] = {}
+    for o in c.occ:
+        if o.edge is not None and o.edge.category != "external":
+            continue  # the standard library and the repository's own modules
+        if o.dep is not None and o.kind == "infra":
+            continue  # images and Terraform sources are not packages of a category
+        if c.actor is not None and not c.actor(o.path):
+            continue
+        if any(catalog.name_matches(t, o.namespace, o.names) for t in known):
+            continue
+        name = o.dep.package if o.dep is not None else (o.edge.package or o.names[0])
+        if name:
+            out.setdefault(name.lower(), name)
+    return sorted(out.values(), key=str.lower)
 
 
 # A trailing generic noun on a boundary target ("the payments package", "billing
@@ -1623,11 +1799,15 @@ def _boundary(c: _Collector, es: EvidenceSet) -> None:
     if not dirs:
         # "Redis is only used for rate limiting" read as allowed_in "rate limiting": a
         # purpose, not a place. Nothing shows which code is inside and which outside.
-        es.undecidable = f"allowed_in {raw_dirs} does not name a repository directory"
+        es.undecidable = _not_a_directory("allowed_in", raw_dirs)
         es.unlocated = es.undecidable
         return
     if len(dirs) < len(raw_dirs):
-        es.undecidable = f"some of allowed_in {raw_dirs} do not name a repository directory"
+        es.undecidable = (
+            _not_a_directory("allowed_in", raw_dirs)
+            if any(has_wildcard(x) for x in raw_dirs)
+            else f"some of allowed_in {raw_dirs} do not name a repository directory"
+        )
         es.unlocated = es.undecidable
         return
     for d in dirs:
@@ -1730,6 +1910,7 @@ def _boundary(c: _Collector, es: EvidenceSet) -> None:
     if es.unresolved or not (res or local_dirs):
         es.undecidable = f"cannot map {', '.join(map(repr, es.unresolved))} to a technology"
         return
+    unmapped = _unmapped_literals(c, res)
     c.scan(_techs(res), side, imports_only=True)
     for d in local_dirs:
         for e in c.snap.imports:
@@ -1750,6 +1931,13 @@ def _boundary(c: _Collector, es: EvidenceSet) -> None:
             o = _Occurrence("import", "local", (e.target,), e.source, edge=e)
             tid = d if d in module_paths else f"{d}/"
             c.add_occurrence(o, side(o), Technology(id=tid, category=None))
+    if unmapped and not any(
+        it["relation"] == "outside_boundary" and it["production"] for _, it in c.items
+    ):
+        # "PyTorch is only allowed in ml/": nothing is called pytorch, so "not imported
+        # anywhere" would be a guess (L-049). A crossing by another, mapped target of
+        # the same claim is still a crossing, so this is said only when there is none.
+        _cannot_map(es, unmapped)
 
 
 _KINDS = {"forbid": _forbid, "require": _require, "only": _only, "boundary": _boundary}
@@ -1789,6 +1977,15 @@ def collect_evidence(
         f"{len(snap.files)} file(s) at {snap.commit[:12]}"
     )
     es.scope_note = scope_note(snap)
+    if es.unclassified:
+        shown = ", ".join(es.unclassified[:UNCLASSIFIED_SHOWN])
+        if len(es.unclassified) > UNCLASSIFIED_SHOWN:
+            shown += f" (+{len(es.unclassified) - UNCLASSIFIED_SHOWN} more)"
+        part = (
+            f"{len(es.unclassified)} package(s) the catalog does not know were not "
+            f"classified as {es.category} or not: {shown}"
+        )
+        es.scope_note = f"{es.scope_note}; {part}" if es.scope_note else f"scope: {part}"
     vendored = c.vendored_note()
     if vendored:
         es.searched += f"; {len(c.vendored)} vendored occurrence(s) not counted, see notes"

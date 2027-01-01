@@ -204,3 +204,67 @@ def _add(
             scope=scope,
         )
     )
+
+
+# Package managers a RUN line can call. What they install is declared in shell text,
+# which is not parsed into dependencies (quoting, variables, ``&&`` chains): the
+# scope note names the lines instead (L-049, black-box round 5 N-5).
+_PIP_VALUE_OPTS = frozenset(
+    """-r --requirement -c --constraint -e --editable -i --index-url --extra-index-url -f
+    --find-links -t --target --prefix --root --python-version --platform --cache-dir
+    --trusted-host --src --upgrade-strategy --progress-bar""".split()
+)
+_PIP = re.compile(
+    r"(?:\bpip[\d.]*|\bpipx|\buv\s+pip|\bpython[\d.]*\s+-m\s+pip)\s+install\b(?P<args>[^;&|]*)"
+)
+_OTHER_INSTALL = re.compile(
+    r"\b(?:npm|pnpm)\s+(?:install|i|add)\s+(?:-\S+\s+)*[@\w]"
+    r"|\byarn\s+(?:global\s+)?add\s+\S"
+    r"|\bgo\s+(?:install|get)\s+(?:-\S+\s+)*[\w.-]+\.[a-z]+/"
+    r"|\b(?:gem|cargo)\s+install\s+\S|\bpoetry\s+add\s+\S|\buv\s+add\s+\S"
+    r"|\bapt(?:-get)?\s+(?:-\S+\s+)*install\s+\S|\bapk\s+(?:-\S+\s+)*add\s+\S"
+    r"|\b(?:yum|dnf|microdnf)\s+(?:-\S+\s+)*install\s+\S"
+)
+
+
+def _pip_installs_named(args: str) -> bool:
+    """A ``pip install`` argument list names a package (not only ``-r file``, ``.``, a
+    path or a wheel, which the manifests already cover or which are local code)."""
+    words = args.split()
+    i = 0
+    while i < len(words):
+        w = words[i].strip("\"'")
+        i += 1
+        if w.startswith("-"):
+            if w in _PIP_VALUE_OPTS:
+                i += 1
+            continue
+        if w in (".", "..") or w.startswith(("./", "../", "/", ".[")) or w.endswith(".whl"):
+            continue
+        return True
+    return False
+
+
+def unread(text: str, path: str) -> list[str]:
+    """Packages installed by ``RUN`` lines (``pip install requests``, ``npm install x``,
+    ``apt-get install redis-server``): declared in shell text, not parsed."""
+    lines: list[int] = []
+    heredoc = False
+    for line, inst in _logical_lines(text):
+        parts = inst.split(None, 1)
+        if len(parts) < 2 or parts[0].upper() != "RUN":
+            continue
+        body = parts[1]
+        if _heredoc_markers(inst):
+            heredoc = True
+        if _OTHER_INSTALL.search(body) or any(
+            _pip_installs_named(m.group("args")) for m in _PIP.finditer(body)
+        ):
+            lines.append(line)
+    out: list[str] = []
+    if lines:
+        shown = ", ".join(map(str, lines[:5])) + (" ..." if len(lines) > 5 else "")
+        out.append(f"packages installed in RUN line(s) {shown}")
+    if heredoc:
+        out.append("a RUN script (heredoc)")
+    return out

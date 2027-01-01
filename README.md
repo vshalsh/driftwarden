@@ -12,7 +12,7 @@ Every finding comes with `file:line@commit` evidence that a deterministic verifi
 
 > 🚧 **Under active development; v0.1.0 is not released yet** (the original target, 2026-11-02, has passed). Progress is tracked in [DELIVERY_LOG.md](DELIVERY_LOG.md), and user-visible changes in [CHANGELOG.md](CHANGELOG.md).
 >
-> **Last updated 2026-12-22 (L-041, review hardening, merged in #47):** an independent review found three ways a wrong result could get through, and all three are fixed. A violation in a Python file with unusual line endings is now reported instead of read as HOLDING. A scan no longer runs programs named in the scanned repository's `.git/config`. In LLM mode, a claim built on a fragment of a sentence ("Kafka" out of "We will not use Kafka.") is refused. See [Scanning a repository you did not create](#scanning-a-repository-you-did-not-create) and [Known limits](#known-limits).
+> **Last updated 2027-01-01 (L-049, fixes for black-box round 5):** an independent tester found that a decision naming a technology by a word DriftWarden could not connect to its package ("We will not use PyTorch." with `import torch`) was reported HOLDING. Such a name is now matched through the catalog (VIOLATED), and a name nobody can map is UNKNOWN, never HOLDING. Eight smaller findings of the same round are fixed too; see [CHANGELOG.md](CHANGELOG.md) and [Known limits](#known-limits). Earlier (2026-12-22, L-041): a scan no longer runs programs named in the scanned repository's `.git/config`; see [Scanning a repository you did not create](#scanning-a-repository-you-did-not-create).
 
 ## Quick start
 
@@ -79,14 +79,45 @@ is listed but never judged.
   `setup.cfg` requirement list that is computed or read from another file. A HOLDING
   absence verdict names them in the same note, for example `scope: dependency
   declarations not read: uv.lock (lock file), setup.py (install_requires is computed)`.
+- **More places that declare dependencies are named, not read** (L-049): a file pulled
+  in with `-r` / `-c` whose name is not a requirements file name (`-r reqs/base.pip`), a
+  `pyproject.toml` whose dependencies are `dynamic` or sit in Hatch, PDM, uv or tox
+  tables, `tox.ini` with `deps`, packages installed by a Dockerfile `RUN` line
+  (`pip install requests`, `npm install x`, `apt-get install ...`), `build.sbt`,
+  `ivy.xml`, a conda `meta.yaml`, `pubspec.yaml`, `mix.exs`, `Package.swift` and
+  `Podfile`. An npm alias (`"underscore": "npm:lodash@^4"`) is read as the package it
+  installs (`lodash`).
+- **Excluded directories match at any depth.** `build/**`, `dist/**`, `venv/**` and the
+  other `name/**` patterns of `exclude` leave out every directory of that name, so a
+  committed package `src/app/build/` is not read. When source files or manifests were left
+  out this way, a HOLDING absence verdict names the directories: `scope: excluded by the
+  `exclude` setting and not read: src/app/build/ (source or manifest files)`. The same note
+  appears for a repository's own `exclude` patterns.
+- **Git submodules are not scanned.** Their code lives in another repository. A HOLDING
+  absence verdict says `scope: git submodule(s) not scanned: libs/shared`.
 - **Test code** is a file under a directory named `test`, `tests`, `__tests__` or
   `testdata`, or a file named like a test (`test_*.py`, `*_test.py`, `conftest.py`,
   `*_test.go`, `*.test.ts`, `*.spec.ts`, `FooTest.java`). A forbidden technology found
   only there, or only in a dev/test dependency group, is **DRIFTING** (exit 0), not
-  VIOLATED. Folders such as `specs/`, `fixtures/`, `testing/` and `e2e/` are not test
+  VIOLATED. The same holds the other way round since L-049: "We will use Kafka." with
+  Kafka only in test code or a dev dependency is DRIFTING, not HOLDING. Folders such as `specs/`, `fixtures/`, `testing/` and `e2e/` are not test
   code by name. See [docs/configuration.md](docs/configuration.md#what-counts-as-test-code).
   Shell scripts, SQL and other text files are never rule evidence; in LLM mode they can
   only be shown to the model as keyword context for claims the rules cannot decide.
+- **Technology names go through a built-in catalog** of about 100 technologies
+  (`src/driftwarden/judge/catalog.py`), which knows that PyTorch is imported as `torch`,
+  Oracle as `oracledb`, OpenCV as `cv2`, and that Spring Data MongoDB is MongoDB. A word
+  the catalog does not know is tried as a package name as written. If a dependency or an
+  import has that name, it is a finding. **If nothing has that name, the claim is UNKNOWN
+  "cannot map", not HOLDING** (L-049): the package may be called something else, so
+  finding nothing proves nothing. This costs some true HOLDINGs: "We will not use Dask."
+  in a repository without Dask is now UNKNOWN. Three spellings keep the HOLDING: a package
+  name the catalog itself lists (`boto3`, `psycopg2`), a package coordinate
+  (`@scope/name`, `github.com/x/y`, `group:artifact`), and a front-matter hint
+  (`driftwarden:` / `  forbid: [dask]` in the ADR's YAML front matter), which is the
+  team's own machine-readable rule. For "only X as a datastore", a HOLDING verdict lists
+  the packages the catalog could not classify (`scope: 2 package(s) the catalog does not
+  know were not classified as datastore or not: leveldb, plyvel`).
 - **Technologies are matched per ecosystem.** `requests` in an ADR is the Python package;
   `require('requests')` in JavaScript is a different (npm) package of the same name, so it
   does not break "We will not use requests.".
@@ -239,7 +270,10 @@ git call DriftWarden makes:
   index;
 - stops after 300 seconds (`DRIFTWARDEN_GIT_TIMEOUT=<seconds>`; `0` means no limit) with an
   error instead of hanging;
-- refuses a revision or commit that starts with `-` before git sees it.
+- refuses a revision or commit that starts with `-` before git sees it;
+- ignores the repository's replacement objects (`refs/replace`, through
+  `GIT_NO_REPLACE_OBJECTS`; L-049), which could make git hand out a clean tree for a
+  HEAD commit that holds a violation.
 
 What this does not cover: your own global and system git configuration is trusted. A
 partial clone may still fetch a missing object from its configured remote. Because filters
@@ -364,6 +398,22 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
   its judge schema (L-048), which should make this rare; no run has shown that yet.
   The same holds for a model verdict on a free-form claim: its citation is checked to
   exist, and three runs must agree, but relevance is the model's judgement.
+- The technology catalog is a fixed list. A technology it knows is matched only through
+  the package and import names listed for it, so a client library that is not listed is
+  missed and the claim can read HOLDING. A technology reached through a generic client is
+  not seen: for DynamoDB, SQS and S3 a forbid claim is UNKNOWN when `boto3` (or another
+  generic AWS client) is present; other such cases (a database behind a generic ODBC
+  driver, a URL in a config file) are not covered. A name the catalog does not know gives
+  UNKNOWN when nothing by that name is found (see [What is scanned](#what-is-scanned)).
+- A boundary or scope path with a wildcard (``src/*/adapters/``) is not expanded: the
+  claim is UNKNOWN (L-049).
+- A sentence that reports a past rule ("Previously the rule was: ...", "The old policy
+  was ...") or that the next sentence lifts ("This is now lifted.", "The above was the old
+  policy, now withdrawn.") gives no claim (L-049). The word list is short; other ways of
+  retracting a rule are still read as the rule.
+- Git submodules, directories left out by `exclude`, lock files and the other unread
+  dependency declarations are named in the rationale of a HOLDING absence verdict, but do
+  not turn it into UNKNOWN (unlike a file that could not be read).
 - Contradictory ADRs (for example "We will use X." and "We will not use X.", both
   accepted) are not detected. Each one is judged on its own.
 - Files over the size limit (2 MiB) are not read, and they make the verdicts that depend
@@ -399,7 +449,7 @@ These are the numbers behind the claims above, measured on the repository at the
 | Findings shown as facts that passed their verifier | 69 of 69 |
 | Independent held-out ADR phrasings, written by a separate tester after the rules were frozen (two sets) | VIOLATED recall 0.833 on the first; 16.9 % (43 of 255) on the second, which uses realistic prose. Precision stayed at 100 % with no false VIOLATED verdict on clean repositories in both |
 | Real repository | [log4brains](examples/log4brains/README.md): 11 of 11 decisions quote-verified, 0 findings, 2 weak claims judged UNKNOWN |
-| Independent black-box tests (a tester with no source access) | Three rounds; see [tests/blackbox/REPORT.md](tests/blackbox/REPORT.md) |
+| Independent black-box tests (a tester with no source access) | Five rounds. The first three are in [tests/blackbox/REPORT.md](tests/blackbox/REPORT.md). Rounds 4 (2026-12-30) and 5 (2027-01-01) found 3 Sev-1 and 14 Sev-2 defects; all are fixed (L-044, L-047, L-049). The round 5 fixes have not been re-tested by the black-box tester, and one round 4 question (a git filter whose name contains `=`) is still untested |
 
 What this means for you: offline mode only reads the ADR phrasings its rule library knows (see Known limits). On free-form prose it mostly extracts nothing, and says so (`not judged`), so it stays quiet instead of guessing. The 16.9 % held-out recall is an upper bound, because scope qualifiers such as "only in the plugin directory" are not modelled in that measurement. Model-assisted extraction (`--mode llm`) is meant for free-form ADRs. It needs a provider key and was not measured for this release.
 

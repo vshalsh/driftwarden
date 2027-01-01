@@ -102,8 +102,18 @@ class ManifestResult:
 
 # Order matters: the first matching parser wins (compose before generic k8s YAML).
 PARSERS: tuple[Parser, ...] = (
-    Parser("requirements", python.matches_requirements, python.parse_requirements),
-    Parser("pyproject", python.matches_pyproject, python.parse_pyproject),
+    Parser(
+        "requirements",
+        python.matches_requirements,
+        python.parse_requirements,
+        unread=python.unread_requirements,
+    ),
+    Parser(
+        "pyproject",
+        python.matches_pyproject,
+        python.parse_pyproject,
+        unread=python.unread_pyproject,
+    ),
     Parser(
         "setup.cfg",
         pysetup.matches_setup_cfg,
@@ -123,7 +133,7 @@ PARSERS: tuple[Parser, ...] = (
     Parser("gradle-catalog", gradle.matches_catalog, gradle.parse_catalog),
     Parser("go.mod", golang.matches, golang.parse),
     Parser("msbuild", dotnet.matches, dotnet.parse),
-    Parser("dockerfile", dockerfile.matches, dockerfile.parse),
+    Parser("dockerfile", dockerfile.matches, dockerfile.parse, unread=dockerfile.unread),
     Parser("compose", compose.matches, compose.parse),
     Parser("terraform", terraform.matches, terraform.parse),
     Parser(
@@ -245,15 +255,37 @@ _UNREAD_FILES: dict[str, str] = {
     "gemfile": "Ruby manifest",
     "cargo.toml": "Rust manifest",
     "composer.json": "PHP manifest",
+    # L-049 (black-box round 5 N-5): more places that declare dependencies
+    "tox.ini": "tox environments",
+    "build.sbt": "sbt build",
+    "ivy.xml": "Ivy manifest",
+    "meta.yaml": "conda recipe",
+    "pubspec.yaml": "Dart manifest",
+    "mix.exs": "Elixir manifest",
+    "package.swift": "Swift manifest",
+    "podfile": "CocoaPods manifest",
+}
+
+# Generic file names count only when the content declares dependencies (checked where
+# the text is at hand; without it the file is listed, fail closed).
+_UNREAD_NEEDS = {
+    "tox.ini": re.compile(r"^\s*deps\s*=", re.M),
+    "meta.yaml": re.compile(r"^\s*requirements\s*:", re.M),
 }
 
 
-def unread_dependency_file(path: str) -> str | None:
+def unread_dependency_file(path: str, text: str | None = None) -> str | None:
     """What kind of dependency file ``path`` is when no parser reads it (a lock file,
-    a manifest of an ecosystem without a parser), else None."""
+    a manifest of an ecosystem without a parser), else None. ``text`` (when the caller
+    has it) settles the generic names: a ``tox.ini`` without ``deps`` declares nothing."""
     if "node_modules/" in f"/{path}":
         return None
-    return _UNREAD_FILES.get(path.rsplit("/", 1)[-1].lower())
+    name = path.rsplit("/", 1)[-1].lower()
+    what = _UNREAD_FILES.get(name)
+    needs = _UNREAD_NEEDS.get(name)
+    if what is not None and needs is not None and text is not None and not needs.search(text):
+        return None
+    return what
 
 
 def is_manifest_candidate(path: str) -> bool:

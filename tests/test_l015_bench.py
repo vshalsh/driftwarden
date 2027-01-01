@@ -739,6 +739,12 @@ def test_report_to_predictions_mapping():
 # datahub ADR-0008); the allowance is now empty so a regression fails here.
 KNOWN_VENDORED_DEFECTS: set[tuple[str, str]] = set()
 
+# L-049: "We will not use Dask." is labelled HOLDING (Dask is absent), but "Dask" is a
+# bare name the catalog does not know and nothing in the repository carries, so the
+# rules report UNKNOWN "cannot map" rather than guess that the package is called dask.
+# The measured cost of that rule on this corpus: one decision.
+KNOWN_UNMAPPED_NAMES: set[tuple[str, str]] = {("datahub", "ADR-0009")}
+
 
 def test_labels_agree_with_the_offline_library(corpus):
     """Canary: where a phrasing is labelled supported, the offline modules reach the label.
@@ -759,7 +765,7 @@ def test_labels_agree_with_the_offline_library(corpus):
         for e in res["errors"]
         if e["expected_offline"] not in ("UNKNOWN_OR_SKIPPED", None)
     ]
-    assert set(wrong) <= KNOWN_VENDORED_DEFECTS, wrong
+    assert set(wrong) <= KNOWN_VENDORED_DEFECTS | KNOWN_UNMAPPED_NAMES, wrong
     assert res["breakdown"]["unsupported_phrasing"]["confidently_wrong"] == 0
     assert res["undocumented"]["fp"] == 0 and res["undocumented"]["fn"] == 0
     assert res["undocumented"]["negatives_reported"] == []
