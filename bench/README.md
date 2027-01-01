@@ -95,8 +95,12 @@ non-decision text. The seeded benchmark of the same run is valid (precision 1.00
 
 The fallback is now per schema, a schema with an untyped part is not sent, and each result file
 counts how many replies were held to a schema (`structured_output`). Whether the API accepts the
-judge schema is still not shown by any run. `python -m bench.probe_schemas` (workflow choice
-`probe`) checks that with three small calls before a full run is paid for.
+judge schema is checked by `python -m bench.probe_schemas` (workflow choice `probe`), three small
+calls to run before a full run is paid for.
+
+Probe on `main` at `290258c` (run 53158826898, 2027-01-01, `claude-opus-5-5`): judge schema
+**accepted**, polish schema accepted, claims schema not sent. No full run has been made since, so
+whether the invalid judge replies are gone is still not measured.
 
 The workflow `.github/workflows/llm-benchmark.yml` runs both by hand (Actions tab, "Run
 workflow"); it needs the repository secret `ADL_LLM_API_KEY`.
