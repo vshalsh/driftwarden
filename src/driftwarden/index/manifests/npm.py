@@ -23,6 +23,10 @@ SECTIONS = {
 _KEY = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*:')
 
 
+# An npm alias: "npm:<package>@<range>" (the package may be scoped: npm:@scope/name@1).
+_ALIAS = re.compile(r"^npm:(?P<name>(?:@[^/@\s]+/)?[^/@\s]+)(?:@.*)?$")
+
+
 def matches(path: str) -> bool:
     return PurePosixPath(path).name == "package.json"
 
@@ -72,14 +76,30 @@ def parse(text: str, path: str) -> list[DependencyRef]:
         for name, spec in deps.items():
             if not isinstance(name, str) or not name:
                 continue
+            version = (spec.strip() or None) if isinstance(spec, str) else None
+            line = take(name, lo)
             refs.append(
                 DependencyRef(
                     ecosystem=ECOSYSTEM,
                     package=name,
-                    version_spec=(spec.strip() or None) if isinstance(spec, str) else None,
+                    version_spec=version,
                     manifest_path=path,
-                    line=take(name, lo),
+                    line=line,
                     scope=scope,
                 )
             )
+            real = _ALIAS.match(version or "")
+            if real and real.group("name") != name:
+                # "underscore": "npm:lodash@^4" installs lodash under another name: the
+                # package that ships is lodash (L-049, black-box round 5 N-5)
+                refs.append(
+                    DependencyRef(
+                        ecosystem=ECOSYSTEM,
+                        package=real.group("name"),
+                        version_spec=version,
+                        manifest_path=path,
+                        line=line,
+                        scope=scope,
+                    )
+                )
     return refs

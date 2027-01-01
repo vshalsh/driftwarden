@@ -16,6 +16,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from driftwarden.text import decode_text
+
 if sys.version_info >= (3, 11):
     import tomllib
 else:  # pragma: no cover - exercised on 3.10 only
@@ -158,11 +160,21 @@ class Config(BaseModel):
 
 
 def _read_toml(path: Path) -> dict[str, Any]:
+    """The TOML document at ``path``. It is decoded like every other file the tool reads
+    (``text.decode_text``: UTF-8, or UTF-16/32 by its byte-order mark or NUL pattern) and
+    a leading byte-order mark is dropped, so a ``pyproject.toml`` saved by a Windows
+    editor is read instead of ending the scan with a traceback (L-049, round 5 N-8).
+    Anything that still is not TOML is a configuration error (exit 2), never a crash."""
     try:
-        with path.open("rb") as fh:
-            return tomllib.load(fh)
+        text = decode_text(path.read_bytes()).removeprefix("\ufeff")
+    except OSError as exc:
+        raise ConfigError(f"{path}: cannot be read ({type(exc).__name__})") from exc
+    try:
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path}: invalid TOML: {exc}") from exc
+    except (ValueError, RecursionError) as exc:  # NUL bytes, absurd nesting
+        raise ConfigError(f"{path}: invalid TOML: {type(exc).__name__}") from exc
 
 
 def _section(path: Path, data: dict[str, Any]) -> dict[str, Any] | None:

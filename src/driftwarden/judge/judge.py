@@ -692,6 +692,24 @@ def _rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
                 f"required {_names(req)} present, but {', '.join(map(repr, missing))} not found "
                 f"({es.searched}); absence cannot be cited as evidence",
             )
+        weak = [
+            t
+            for t, ids in es.required_terms.items()
+            if not any(e.technology in ids and e.production for e in req)
+        ]
+        if req and weak:
+            # L-049 (black-box round 5 N-4): "We will use Kafka" with Kafka only in a test
+            # file or a dev requirements file. The forbid rule calls the same evidence
+            # "tests/dev scope only" (DRIFTING); counting it as use here made the two rules
+            # disagree about what use is, and a decision nobody implemented read HOLDING.
+            only_weak = [e for e in req if not e.production]
+            return v(
+                "DRIFTING",
+                [*alt, *_spread(only_weak, 10)],
+                f"required {', '.join(map(repr, weak))} present in tests/dev scope only "
+                f"({_ids(only_weak)}); not found in production code or dependencies"
+                + (f"; {es.category} alternative {_names(alt)} used ({_ids(alt)})" if alt else ""),
+            )
         if req and alt:
             return v(
                 "DRIFTING",

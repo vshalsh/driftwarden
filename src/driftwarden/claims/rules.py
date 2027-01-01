@@ -2069,10 +2069,33 @@ _REVERSAL = (
 # claim -- by one of its terms or by an anaphor ("this", "that", "it", "the decision").
 _RETRACT_RX = re.compile(
     r"\breversed\b|\boverturned\b|\bsuperseded\b|\bno\s+longer\b|\bnow\s+uses?\b|"
-    r"\bbut\s+now\b|\bsince\s+then\b",
+    r"\bbut\s+now\b|\bsince\s+then\b"
+    # L-049 (black-box round 5 N-6): "This is now lifted.", "The above was the old
+    # policy, now withdrawn."
+    # policy, now withdrawn." Words that can describe the technology as well as the
+    # rule ("It is outdated") are not here; the old-policy form needs its verb.
+    r"|\b(?:lifted|withdrawn|revoked|rescinded|repealed)\b"
+    r"|\b(?:was|were|is|are)\s+(?:the\s+|an?\s+|our\s+)?(?:old|former|previous|earlier)\s+"
+    r"(?:policy|rule|decision|position|stance|guideline|ban)\b",
     _I,
 )
-_ANAPHOR_RX = re.compile(r"\b(?:this|that|it|the\s+(?:decision|rule|ban|ADR))\b", _I)
+_ANAPHOR_RX = re.compile(
+    r"\b(?:this|that|it|the\s+above|the\s+(?:decision|rule|ban|ADR|policy|restriction))\b", _I
+)
+# A retraction in the NEXT paragraph counts only when it points back in so many words
+# ("The above was the old policy"): a paragraph break otherwise ends the reach of
+# "this" and "it".
+_POINTS_BACK = re.compile(
+    r"\bthe\s+above\b|\bthe\s+(?:quoted|preceding|foregoing)\s+(?:\w+\s+)?"
+    r"(?:rule|policy|decision|statement|text|paragraph|sentence|ban)\b"
+    r"|\bthe\s+(?:rule|policy|decision|statement|ban|text)\s+(?:quoted\s+)?above\b",
+    _I,
+)
+
+
+# A blank line between two sentences; a blank line inside a blockquote ("> ...", "")
+# and the blockquote marker of the next line are part of the gap.
+_PARA_BREAK = re.compile(r"\n[ \t>]*\r?\n")
 
 
 def _retracted(next_sentence: str, matches: list[Match]) -> list[Match]:
@@ -2149,6 +2172,13 @@ _NOT_A_DECISION = re.compile(
     r"|\b(?:the|a|an|this|that|any|our|their)\s+(?:proposal|idea|suggestion|option|notion|claim|"
     r"assumption|premise|argument|view|position|plan)\s+(?:that|to)\b"
     r"|\b(?:vetoed|rejected|ruled\s+out|turned\s+down|dismissed|refused)\s+(?:\w+\s+){0,3}?that\b"
+    # history told as history (L-049, black-box round 5 N-6): "Previously the rule was:
+    # We will not use requests.", "We used to forbid X", "The old policy was ..."
+    r"|\b(?:previously|formerly|historically|in\s+the\s+past|back\s+then|at\s+the\s+time|"
+    r"used\s+to)\b"
+    r"|\b(?:the\s+|our\s+)?(?:old|former|previous|earlier|original)\s+"
+    r"(?:policy|rule|decision|position|stance|guideline|ban)\b"
+    r"|\b(?:policy|rule|decision|position|stance|guideline)\s+(?:was|used\s+to\s+be|had\s+been)\b"
     # history: a past-perfect decision, or a reversal in the same sentence
     r"|\bhad\s+(?:\w+\s+)?(?:decided|agreed|chosen|banned|forbidden|ruled|opted|resolved|"
     r"rejected|prohibited|vetoed|elected)\b"
@@ -3085,9 +3115,12 @@ def extract_rule_claims(decision: Decision, text: str | None = None) -> RuleResu
             continue
         if k + 1 < len(spans):
             ns, ne = spans[k + 1]
-            if "\n\n" not in body[e:ns]:
-                # "We decided not to use Redis. Since then, we use Redis.": the next
-                # sentence of the paragraph reverses it -- history, no claim (Codex round 5)
+            # "We decided not to use Redis. Since then, we use Redis.": the next
+            # sentence of the paragraph reverses it -- history, no claim (Codex round 5).
+            # Across a paragraph break only a sentence that points back in so many
+            # words does ("> We will not use X." / "The above was the old policy, now
+            # withdrawn."; L-049, black-box round 5 N-6).
+            if not _PARA_BREAK.search(body[e:ns]) or _POINTS_BACK.search(masked[ns:ne]):
                 gone = _retracted(masked[ns:ne], matches)
                 matches = [m for m in matches if m not in gone]
                 if not matches:

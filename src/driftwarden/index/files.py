@@ -234,6 +234,10 @@ class FileIndex:
     """``"git"`` (git ls-files) or ``"walk"`` (filesystem walk with .gitignore rules)."""
     skipped: list[tuple[str, str]] = field(default_factory=list)
     """``(path, reason)`` for entries that were listed but could not be indexed."""
+    excluded: list[str] = field(default_factory=list)
+    """Paths git lists that an ``exclude`` pattern left out (git listing only; the
+    filesystem walk never descends into an excluded directory). ``.git`` and
+    ``.driftwarden`` are not listed here."""
 
     def __post_init__(self) -> None:
         self._by_path = {f.path: f for f in self.files}
@@ -421,6 +425,19 @@ class _Excludes:
     def dir_excluded(self, name: str) -> bool:
         return name in self.dir_names
 
+    def own_output(self, rel: str) -> bool:
+        """``rel`` is git's or DriftWarden's own data (always skipped, never reported)."""
+        return any(p in ALWAYS_SKIP_DIRS for p in rel.split("/"))
+
+    def excluded_root(self, rel: str) -> str:
+        """What excluded ``rel``, for a note: the outermost excluded directory
+        (``src/app/build/``) or, for a glob match, the path itself."""
+        parts = rel.split("/")
+        for i, p in enumerate(parts[:-1]):
+            if p in self.dir_names:
+                return "/".join(parts[: i + 1]) + "/"
+        return rel
+
     def __call__(self, rel: str) -> bool:
         parts = rel.split("/")
         if any(p in self.dir_names for p in parts[:-1]) or parts[-1] in ALWAYS_SKIP_DIRS:
@@ -585,9 +602,12 @@ def index_files(
 
     files: list[FileEntry] = []
     skipped: list[tuple[str, str]] = []
+    excluded: list[str] = []
     link_dirs: dict[str, bool] = {}
     for rel in paths:
         if excludes(rel):
+            if not excludes.own_output(rel):
+                excluded.append(rel)
             continue
         via = _symlinked_ancestor(root, rel, link_dirs)
         if via is not None:
@@ -606,4 +626,4 @@ def index_files(
             continue
         files.append(entry)
     files.sort(key=lambda f: f.path)
-    return FileIndex(root=root, files=files, source=source, skipped=skipped)
+    return FileIndex(root=root, files=files, source=source, skipped=skipped, excluded=excluded)

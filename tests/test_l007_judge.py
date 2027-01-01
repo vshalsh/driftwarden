@@ -210,7 +210,9 @@ def test_catalog_is_extensible():
 def test_catalog_aliases_are_unique_and_categories_known():
     seen: dict[str, str] = {}
     for t in catalog.TECHNOLOGIES:
-        assert t.category in catalog.CATEGORIES, t.id
+        # None since L-049: a technology an ADR can name that belongs to no category the
+        # rules compare (PyTorch, Jackson, S3); it never counts as anyone's "alternative".
+        assert t.category is None or t.category in catalog.CATEGORIES, t.id
         for a in (t.id, *t.aliases):
             key = " ".join(a.lower().split())
             assert seen.setdefault(key, t.id) == t.id, (a, t.id, seen[key])

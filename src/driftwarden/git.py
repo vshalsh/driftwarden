@@ -98,13 +98,22 @@ def git_timeout() -> float | None:
 
 
 def git_env() -> dict[str, str]:
-    """The environment for every git call: no pager, no prompt, no optional locks."""
+    """The environment for every git call: no pager, no prompt, no optional locks, and
+    no replacement objects.
+
+    ``GIT_NO_REPLACE_OBJECTS`` (L-049, black-box round 5 N-9): a ``refs/replace/<sha>``
+    in the scanned repository makes git hand out another object wherever ``<sha>`` is
+    read. A replace ref for the HEAD commit made the scan read a clean tree and report
+    HOLDING for a HEAD that holds the violation. A clone does not carry replace refs,
+    an unpacked archive or a restored CI cache can. With the variable set, git reads
+    the objects the commit ids actually name."""
     env = dict(os.environ)
     env.update(
         GIT_OPTIONAL_LOCKS="0",
         GIT_TERMINAL_PROMPT="0",
         GIT_PAGER="cat",
         PAGER="cat",
+        GIT_NO_REPLACE_OBJECTS="1",
     )
     return env
 

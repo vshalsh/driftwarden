@@ -72,7 +72,7 @@ parser's message. Fix the file, or add a `driftwarden.toml` (which is read inste
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `adr_paths` | list of strings | `[]` | Extra ADR locations (directories, files or globs), on top of the built-in directories |
-| `exclude` | list of globs | `.git/**`, `.driftwarden/**`, `node_modules/**`, `.venv/**`, `venv/**`, `dist/**`, `build/**`, `__pycache__/**` | Repository paths that are never read, neither as ADRs nor as code. Setting it replaces the default list. `.driftwarden/**` is always added |
+| `exclude` | list of globs | `.git/**`, `.driftwarden/**`, `node_modules/**`, `.venv/**`, `venv/**`, `dist/**`, `build/**`, `__pycache__/**` | Repository paths that are never read, neither as ADRs nor as code. Setting it replaces the default list. `.driftwarden/**` is always added. A pattern of the form `name/**` matches a directory of that name **at any depth** (`build/**` also leaves out `src/app/build/`); any other pattern is matched against the whole path. When a pattern leaves out source files or dependency manifests, a HOLDING absence verdict names the directories in its rationale (`scope: excluded by the `exclude` setting and not read: ...`) |
 | `mode` | `auto`, `offline` or `llm` | `auto` | Default for `--mode`. `auto` uses the LLM when a provider key is set, else offline |
 | `provider` | `anthropic` or `openai` | `anthropic` | LLM provider. `openai` means any OpenAI-compatible endpoint, including a local one |
 | `model` | string | provider default | Model name |
@@ -101,7 +101,9 @@ mode = "offline"
 | Go imports | `.go` | same |
 | Python dependencies | `requirements*.txt`, `*requirements*.in`, `requirements/*.txt`, `constraints.txt`, `pyproject.toml`, `setup.cfg` (`[options]` and `[options.extras_require]`), `Pipfile`, `setup.py` (the `setup()` arguments `install_requires`, `extras_require`, `setup_requires`, `tests_require` when written out as strings; the file is never run) | same |
 | Lock files and other dependency files | `uv.lock`, `poetry.lock`, `Pipfile.lock`, `pdm.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `gradle.lockfile`, `packages.lock.json`, `Gemfile[.lock]`, `Cargo.toml`, `Cargo.lock`, `composer.json`, `composer.lock`, conda `environment.yml`, inline script metadata in a `.py` file (PEP 723) | **not** read; named in the scope note |
-| npm dependencies | `package.json` (not under `node_modules/`) | same |
+| More places that declare dependencies (L-049) | a file included with `-r` / `-c` whose own name is not a requirements file name; `pyproject.toml` dependencies that are `dynamic`, or in `tool.hatch.envs`, `tool.pdm.dev-dependencies`, `tool.uv.dev-dependencies`, `tool.tox`; `tox.ini` with `deps`; packages installed by a Dockerfile `RUN` line (`pip`, `npm`, `yarn`, `pnpm`, `go`, `gem`, `cargo`, `apt`, `apk`, `yum` / `dnf`); `build.sbt`, `ivy.xml`, conda `meta.yaml`, `pubspec.yaml`, `mix.exs`, `Package.swift`, `Podfile` | **not** read; named in the scope note |
+| npm dependencies | `package.json` (not under `node_modules/`). An alias (`"underscore": "npm:lodash@^4"`) counts as the package it installs | same |
+| Git submodules | the path recorded in the commit | **not** read (the code is in another repository); named in the scope note |
 | Maven / Gradle dependencies | `pom.xml`, `*.pom`, `build.gradle[.kts]`, `settings.gradle[.kts]`, `*.versions.toml` | same |
 | Go modules | `go.mod` | same |
 | .NET packages | MSBuild project files (`*.csproj` ...), `Directory.Packages.props`, `Directory.Build.props`, `packages.config` | same |
@@ -127,11 +129,45 @@ read: uv.lock (lock file), setup.py (install_requires is computed)`. Up to six a
 listed, then a count. A dependency that appears only in such a place is not seen, so
 read a HOLDING with this note as "nothing found in what was read".
 
+The note also names git submodules (`git submodule(s) not scanned: libs/shared`) and
+directories that `exclude` left out although they hold source files or manifests
+(`excluded by the `exclude` setting and not read: src/app/build/`), and, for an "only X
+as a <category>" claim, the packages the catalog does not know (`2 package(s) the catalog
+does not know were not classified as datastore or not: leveldb, plyvel`).
+
+### Names the tool does not know
+
+An ADR names a technology in words ("PyTorch", "Oracle"); code names a package (`torch`,
+`oracledb`). The built-in catalog connects the two for about 100 technologies. A word
+that is not in the catalog is tried as a package name exactly as written:
+
+| The word is | Something in the repository has that name | Nothing has that name |
+|---|---|---|
+| a catalog technology ("PyTorch", "SQL Server", "requests") | VIOLATED / DRIFTING | HOLDING |
+| a package name the catalog lists (`boto3`), a coordinate (`@scope/name`, `github.com/x/y`, `group:artifact`), or a term of a front-matter hint | VIOLATED / DRIFTING | HOLDING |
+| any other word ("Dask", "Frobnicate") | VIOLATED / DRIFTING | **UNKNOWN** "cannot map": the package may go by another name |
+
+To get a verdict for a package the catalog does not know, state the rule as a hint in the
+ADR's YAML front matter, with the package name as it is declared or imported:
+
+```yaml
+---
+status: accepted
+driftwarden:
+  forbid: [dask]
+---
+```
+
+For the AWS services in the catalog (DynamoDB, SQS, S3), a forbid claim is UNKNOWN when a
+generic AWS client (`boto3`, `botocore`, `aws-sdk` v2, ...) is in the repository:
+manifests and imports do not show which services that client calls.
+
 ## What counts as test code
 
 A forbidden technology that is found only in test code, or only in a dependency group
 that does not ship, gives **DRIFTING** instead of VIOLATED. DRIFTING means "present, but
-not in shipped code"; it exits 0 (see the exit codes in the README).
+not in shipped code"; it exits 0 (see the exit codes in the README). A required
+technology ("We will use Kafka.") found only there is DRIFTING too, not HOLDING (L-049).
 
 A file is test code when either is true:
 
@@ -181,7 +217,8 @@ adds nothing, because the target file is scanned under its own path.
 
 Every git call turns off the settings that make git run a program from the scanned
 repository's own configuration (`core.fsmonitor`, hooks, `log.showSignature`, filter
-drivers), never prompts, and takes no optional locks. See "Scanning a repository you did
+drivers), never prompts, takes no optional locks, and ignores the repository's
+replacement objects (`refs/replace`). See "Scanning a repository you did
 not create" in the README for what this covers and what it does not.
 
 | Environment variable | Default | Meaning |
