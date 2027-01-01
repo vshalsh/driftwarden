@@ -1535,7 +1535,7 @@ def _forbid(c: _Collector, es: EvidenceSet) -> None:
             "cannot be checked by the rules"
         )
     elif not hits and not c.uncitable:
-        _absence_not_provable(c, es, res)
+        _absence_not_provable(c, es, res, where)
 
 
 def _unmapped_literals(c: _Collector, res: Iterable[Resolution]) -> list[str]:
@@ -1569,7 +1569,9 @@ def _cannot_map(es: EvidenceSet, terms: list[str]) -> None:
     es.unlocated = es.undecidable
 
 
-def _absence_not_provable(c: _Collector, es: EvidenceSet, res: list[Resolution]) -> None:
+def _absence_not_provable(
+    c: _Collector, es: EvidenceSet, res: list[Resolution], where=None
+) -> None:
     """Nothing matched a forbid claim. Say why that is not HOLDING when it is not:
     a name nobody could map to a package, or a technology that a generic client in the
     repository can reach without a package of its own (L-049)."""
@@ -1582,6 +1584,12 @@ def _absence_not_provable(c: _Collector, es: EvidenceSet, res: list[Resolution])
         if generic is None:
             continue
         for o in c.occ:
+            # the same actor and scope as the scan: a client outside them is not in
+            # the claim's reach
+            if where is not None and not where(o):
+                continue
+            if c.actor is not None and not c.actor(o.path):
+                continue
             if catalog.name_matches(generic, o.namespace, o.names):
                 line = o.edge.line if o.edge is not None else (o.dep.line if o.dep else None)
                 where = f"{o.path}:{line}" if line else o.path

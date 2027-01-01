@@ -2184,7 +2184,11 @@ _NOT_A_DECISION = re.compile(
     r"|\b(?:vetoed|rejected|ruled\s+out|turned\s+down|dismissed|refused)\s+(?:\w+\s+){0,3}?that\b"
     # history told as history (L-049, black-box round 5 N-6): "Previously the rule was:
     # We will not use requests.", "We used to forbid X", "The old policy was ..."
-    r"|\b(?:previously|formerly|historically|in\s+the\s+past|back\s+then|at\s+the\s+time|"
+    # Only when the sentence itself is the history: after "because", "since", "as" and
+    # the like the word belongs to the rationale of a current rule ("We will not use
+    # requests because it previously caused outages.").
+    r"|^(?:(?!\b(?:because|since|as|after|when|which|given|due\s+to)\b)[\s\S])*?"
+    r"\b(?:previously|formerly|historically|in\s+the\s+past|back\s+then|at\s+the\s+time|"
     r"used\s+to)\b"
     r"|\b(?:the\s+|our\s+)?(?:old|former|previous|earlier|original)\s+"
     r"(?:policy|rule|decision|position|stance|guideline|ban)\b"

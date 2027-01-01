@@ -841,3 +841,23 @@ def _sub(tmp_path: Path, name: str) -> Path:
     d = tmp_path / name
     d.mkdir()
     return d
+
+
+def test_history_in_the_rationale_of_a_current_rule_keeps_the_rule():
+    for text in (
+        "We will not use requests because it previously caused outages.",
+        "We will not use requests because it formerly leaked connections.",
+    ):
+        assert claims_of(text), text
+    assert not claims_of("Previously the rule was: We will not use requests.")
+    assert not claims_of("We used to forbid requests.")
+
+
+def test_a_generic_client_outside_the_claims_scope_does_not_block_holding(tmp_path):
+    files = {"handlers/h.py": "x = 1\n", "adapters/aws.py": "import boto3\n"}
+    repo = make(tmp_path, files)
+    scoped = _claim("forbid", {"forbid": ["DynamoDB"], "scope": ["handlers/"]})
+    v = Judge(repo, mode="offline").judge(scoped)
+    assert v.status == "HOLDING", (v.status, v.rationale)
+    v = Judge(repo, mode="offline").judge(_claim("forbid", {"forbid": ["DynamoDB"]}))
+    assert v.status == "UNKNOWN" and "generic client" in v.rationale, (v.status, v.rationale)
