@@ -10,6 +10,10 @@ gives a ``ManifestResult`` with ``errors`` set and whatever could be read.
 
 Known limits (accepted for v0.1.0; tracked for a later ticket):
 
+* Lock files (``uv.lock``, ``poetry.lock``, ``Pipfile.lock``, ``package-lock.json``,
+  ...) and the manifests of ecosystems without a parser (``Gemfile``, ``Cargo.toml``,
+  ``composer.json``) are not parsed. :func:`unread_dependency_file` names them, and
+  an absence verdict says so in its scope note (L-047).
 * npm line lookup: a package in an inline section object followed by the same
   package in a later multi-line section gets the wrong *line* (package, version
   and scope stay correct). Repro: ``{"dependencies": {"react": "1"},`` on one
@@ -44,6 +48,7 @@ from driftwarden.index.manifests import (
     kubernetes,
     maven,
     npm,
+    pysetup,
     python,
     terraform,
 )
@@ -62,6 +67,7 @@ __all__ = [
     "parse_manifest",
     "parse_manifest_at",
     "scan_manifests",
+    "unread_dependency_file",
 ]
 
 MAX_MANIFEST_BYTES = 2_000_000
@@ -73,6 +79,9 @@ class Parser:
     matches: Callable[[str], bool]
     parse: Callable[[str, str], list[DependencyRef]]
     sniff: Callable[[str, str], bool] | None = None  # content check for generic names
+    # What the manifest declares but the parser cannot read (a computed value), as
+    # short phrases. It is not an error: the rest of the file is read (L-047).
+    unread: Callable[[str, str], list[str]] | None = None
 
 
 @dataclass
@@ -82,6 +91,9 @@ class ManifestResult:
     refs: list[DependencyRef] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     commit: str | None = None
+    unread: list[str] = field(default_factory=list)
+    """Parts of the manifest that declare dependencies the parser cannot read
+    (``setup.py`` with a computed ``install_requires``). Named in the scope note."""
 
     @property
     def ok(self) -> bool:
@@ -92,6 +104,19 @@ class ManifestResult:
 PARSERS: tuple[Parser, ...] = (
     Parser("requirements", python.matches_requirements, python.parse_requirements),
     Parser("pyproject", python.matches_pyproject, python.parse_pyproject),
+    Parser(
+        "setup.cfg",
+        pysetup.matches_setup_cfg,
+        pysetup.parse_setup_cfg,
+        unread=pysetup.unread_setup_cfg,
+    ),
+    Parser(
+        "setup.py",
+        pysetup.matches_setup_py,
+        pysetup.parse_setup_py,
+        unread=pysetup.unread_setup_py,
+    ),
+    Parser("pipfile", pysetup.matches_pipfile, pysetup.parse_pipfile),
     Parser("package.json", npm.matches, npm.parse),
     Parser("pom", maven.matches, maven.parse),
     Parser("gradle", gradle.matches, gradle.parse),
@@ -165,6 +190,8 @@ def parse_manifest(path: str, text: str) -> ManifestResult:
         return res
     try:
         res.refs = parser.parse(text, path)
+        if parser.unread is not None:
+            res.unread = parser.unread(text, path)
     except ManifestError as exc:
         res.errors.append(str(exc))
     except RecursionError:
@@ -195,6 +222,38 @@ def scan_manifests(repo: str | Path, commit: str = "HEAD") -> list[ManifestResul
     root = git.repo_root(repo)
     sha = git.resolve_commit(root, commit)
     return scan_manifest_files(git.ls_tree(root, sha), lambda p: git.show_file(root, sha, p), sha)
+
+
+# File names that declare or pin dependencies and have no parser here -> what to call
+# them. Compared lower-case on the file name only.
+_UNREAD_FILES: dict[str, str] = {
+    "uv.lock": "lock file",
+    "poetry.lock": "lock file",
+    "pipfile.lock": "lock file",
+    "pdm.lock": "lock file",
+    "package-lock.json": "lock file",
+    "npm-shrinkwrap.json": "lock file",
+    "yarn.lock": "lock file",
+    "pnpm-lock.yaml": "lock file",
+    "gradle.lockfile": "lock file",
+    "packages.lock.json": "lock file",
+    "gemfile.lock": "lock file",
+    "cargo.lock": "lock file",
+    "composer.lock": "lock file",
+    "environment.yml": "conda environment",
+    "environment.yaml": "conda environment",
+    "gemfile": "Ruby manifest",
+    "cargo.toml": "Rust manifest",
+    "composer.json": "PHP manifest",
+}
+
+
+def unread_dependency_file(path: str) -> str | None:
+    """What kind of dependency file ``path`` is when no parser reads it (a lock file,
+    a manifest of an ecosystem without a parser), else None."""
+    if "node_modules/" in f"/{path}":
+        return None
+    return _UNREAD_FILES.get(path.rsplit("/", 1)[-1].lower())
 
 
 def is_manifest_candidate(path: str) -> bool:

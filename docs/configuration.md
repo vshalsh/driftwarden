@@ -16,11 +16,19 @@ to the repository root. Sub-directories are included.
 2. The directory named in a `.adr-dir` file at the repository root, if there is one
    (the convention used by `adr-tools`).
 3. Every entry in the `adr_paths` config key. An entry can be a directory, a single file
-   or a glob such as `design/**/*.md`.
+   or a glob such as `design/**/*.md`. It must be relative to the repository root and stay
+   inside the repository: an absolute path (`/srv/adr`, `C:\adr`), a `~` path or a path
+   that leaves the repository with `..` is a config error (exit 2). The same kind of
+   value in a `.adr-dir` file is ignored, because that file belongs to the scanned
+   repository.
 
 Files named `README`, `index`, `_index`, `template` or `adr-template`, files ending in
 `-template` or `_template`, and `0000-*template*` files are skipped. Files matching an
 `exclude` pattern are skipped too.
+
+An ADR file that is empty, or holds only front matter (no title and no text), has no
+decision to quote. It is listed as `skipped ADR <path>: ...` in the notes and does not
+change the exit code.
 
 Anything else is not read. For example, `doc/decisions/` or a `design/design.md` file
 is not discovered unless you add it to `adr_paths`. When no ADR is found, the scan says
@@ -90,7 +98,8 @@ mode = "offline"
 | JavaScript/TypeScript imports | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `node`/`deno` shebangs | same |
 | Java imports | `.java` | same |
 | Go imports | `.go` | same |
-| Python dependencies | `requirements*.txt`, `*requirements*.in`, `requirements/*.txt`, `constraints.txt`, `pyproject.toml` | same |
+| Python dependencies | `requirements*.txt`, `*requirements*.in`, `requirements/*.txt`, `constraints.txt`, `pyproject.toml`, `setup.cfg` (`[options]` and `[options.extras_require]`), `Pipfile`, `setup.py` (the `setup()` arguments `install_requires`, `extras_require`, `setup_requires`, `tests_require` when written out as strings; the file is never run) | same |
+| Lock files and other dependency files | `uv.lock`, `poetry.lock`, `Pipfile.lock`, `pdm.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `gradle.lockfile`, `packages.lock.json`, `Gemfile[.lock]`, `Cargo.toml`, `Cargo.lock`, `composer.json`, `composer.lock`, conda `environment.yml`, inline script metadata in a `.py` file (PEP 723) | **not** read; named in the scope note |
 | npm dependencies | `package.json` (not under `node_modules/`) | same |
 | Maven / Gradle dependencies | `pom.xml`, `*.pom`, `build.gradle[.kts]`, `settings.gradle[.kts]`, `*.versions.toml` | same |
 | Go modules | `go.mod` | same |
@@ -109,6 +118,37 @@ Go; not import-scanned: .ipynb (1 file), .rb (2 files); dependency manifests wer
 checked`. It appears wherever the rationale does (terminal, Markdown, HTML, PR comment,
 JSON). It does not change the status or the exit code. Vendored code, symlinks and
 manifests are not counted in it.
+
+The same note names dependency declarations that were not read: lock files and the other
+files in the table row above, and a `setup.py` or `setup.cfg` whose requirement list is
+computed or read from another file. For example: `scope: dependency declarations not
+read: uv.lock (lock file), setup.py (install_requires is computed)`. Up to six are
+listed, then a count. A dependency that appears only in such a place is not seen, so
+read a HOLDING with this note as "nothing found in what was read".
+
+## What counts as test code
+
+A forbidden technology that is found only in test code, or only in a dependency group
+that does not ship, gives **DRIFTING** instead of VIOLATED. DRIFTING means "present, but
+not in shipped code"; it exits 0 (see the exit codes in the README).
+
+A file is test code when either is true:
+
+- a directory in its path is named `test`, `tests`, `__tests__` or `testdata` (any
+  letter case), at any depth;
+- its file name is `test_*.py`, `*_test.py`, `conftest.py`, `*_test.go`, `*.test.*` or
+  `*.spec.*` for JavaScript/TypeScript (`app.spec.ts`), or `*Test` / `*Tests` for Java,
+  Kotlin and C# (`OrderTest.java`).
+
+Directories named `spec`, `specs`, `fixtures`, `testing` or `e2e` are **not** test code
+by name: they hold shipped code in many projects (`src/specs/model.py`,
+`src/testing/client.py`). Test files inside them still count through their file names.
+
+A dependency does not ship when its manifest says so (npm `devDependencies`, a Poetry or
+PEP 735 group, a Python extra, `[dev-packages]` in a `Pipfile`, Maven `test` scope, Gradle
+`testImplementation`, Go `// indirect`), when the manifest's file name has a word such
+as `dev`, `test`, `ci`, `docs` or `lint` (`requirements-dev.txt`), or when the manifest
+is test code by the rule above.
 
 **Symlinks** are never followed. A symlink to a file outside the repository is ignored
 (a CI checkout would not have that file either); a symlink to a file inside the repository
@@ -145,7 +185,7 @@ not create" in the README for what this covers and what it does not.
 
 | Environment variable | Default | Meaning |
 |---|---|---|
-| `DRIFTWARDEN_GIT_TIMEOUT` | `300` | Seconds one git call may run before the scan stops with an error. `0` means no limit. A value that is not a number means the default. |
+| `DRIFTWARDEN_GIT_TIMEOUT` | `300` | Seconds one git call may run before the scan stops with an error. `0`, a negative number, `inf` and anything above 1,000,000 (about 11.5 days) mean no limit. A value that is not a number (`abc`, `nan`, empty) means the default. |
 
 ## Secrets in evidence
 

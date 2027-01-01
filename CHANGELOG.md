@@ -4,6 +4,46 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2026-12-31: the five remaining findings of the fourth black-box round (L-047)
+
+The fourth black-box round left five significant findings open. All five are fixed and
+covered by tests (`tests/test_l047_rc4_sev2.py`).
+
+### Fixed
+
+- **Python dependencies in `setup.cfg`, `setup.py` and `Pipfile` are now read.** A
+  dependency declared only there was not seen, and a forbid claim read HOLDING with
+  "0 manifest(s)". `setup.py` is read as text and never run; only requirement lists that
+  are written out as strings are read.
+- **Dependency files that are not read are now named.** Lock files (`uv.lock`,
+  `poetry.lock`, `Pipfile.lock`, `package-lock.json`, ...), conda `environment.yml`, inline
+  script metadata (PEP 723), `Gemfile`, `Cargo.toml`, `composer.json`, and a `setup.py` or
+  `setup.cfg` requirement list that is computed are still not read. A HOLDING absence
+  verdict now says so: `scope: dependency declarations not read: uv.lock (lock file)`.
+- **Code under `specs/`, `spec/`, `fixtures/`, `testing/` or `e2e/` is no longer counted
+  as test code.** A forbidden import in `src/specs/model.py` was DRIFTING with exit 0; it
+  is now VIOLATED with exit 1. Test code is a directory named `test`, `tests`, `__tests__`
+  or `testdata`, or a file named like a test. The rule and the meaning of DRIFTING are now
+  in `docs/configuration.md`.
+- **`DRIFTWARDEN_GIT_TIMEOUT=inf` or a huge number no longer crashes.** It ended in a
+  traceback with exit 1, which a CI job reads as a violation. `inf`, a negative number
+  and anything above 1,000,000 seconds now mean no limit; `nan` means the default.
+- **An `adr_paths` entry outside the repository is a config error (exit 2).** An absolute
+  glob ended in a traceback with exit 1; an absolute path or a `../` path was dropped
+  without a word. The same value in a `.adr-dir` file is ignored without a crash.
+- **An ADR that is front matter only no longer makes the scan exit 3.** It has no text to
+  quote, so it is listed as `skipped ADR ...: no decision text (front matter only)` and
+  the exit code comes from the other ADRs.
+
+### Changed behaviour to be aware of
+
+- A repository that relied on `specs/`, `fixtures/`, `testing/` or `e2e/` being treated
+  as test code can now get VIOLATED (exit 1) where it got DRIFTING (exit 0).
+- A repository with a forbidden package in `setup.py`, `setup.cfg` or `Pipfile` can now
+  get VIOLATED where it got HOLDING. A `setup.py` that is not valid Python 3, or a
+  `setup.cfg` that cannot be parsed, is listed as not read, and claims that depend on it
+  are UNKNOWN.
+
 ## 2026-12-30: a draft ADR names the decision it goes against (L-042)
 
 The last open item from the 2026-12-18 review that changes what a report says.
@@ -59,10 +99,8 @@ and covered by tests (`tests/test_l044_rc4_fixes.py`).
 
 ### Still open from that round
 
-- Dependencies declared only in `setup.py`, `setup.cfg`, `Pipfile` or a lock file are
-  not read. Code under `src/specs/`, `src/fixtures/`, `src/testing/` or `e2e/` counts as
-  test code. `DRIFTWARDEN_GIT_TIMEOUT=inf` and an absolute `adr_paths` pattern end in a
-  traceback. An accepted ADR with front matter only exits 3.
+- Nothing at Sev-1 or Sev-2: the five findings listed here before were fixed on
+  2026-12-31 (L-047, above). The round's Sev-3 findings are not fixed.
 
 ## 2026-12-30: faster drift timeline (L-045)
 
