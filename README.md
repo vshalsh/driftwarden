@@ -354,6 +354,10 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
   and is not judged (L-041). What remains: when the rules cannot read a sentence at all, a
   model claim that quotes the whole sentence and still misstates it is judged as written.
   The quote check proves the words are in the ADR, not that the claim follows from them.
+- In LLM mode a decision that limits something to a purpose ("Redis is only used for rate
+  limiting") is UNKNOWN when it holds: code does not show what a library is used for, and a
+  model HOLDING on a place or set that cannot be located in the repository is not accepted
+  (L-046). A violation the model can cite is still reported.
   The same holds for a model verdict on a free-form claim: its citation is checked to
   exist, and three runs must agree, but relevance is the model's judgement.
 - Contradictory ADRs (for example "We will use X." and "We will not use X.", both

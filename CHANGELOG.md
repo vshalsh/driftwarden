@@ -4,6 +4,43 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2026-12-31: first measurements in LLM mode, and a false HOLDING fixed (L-046)
+
+The benchmark ran with a model for the first time (`claude-opus-5-5`). It found two
+decisions reported as HOLDING that should be UNKNOWN.
+
+### Fixed
+
+- **In LLM mode, "X is only used for <a purpose>" no longer reads HOLDING.** The model
+  turned "Redis is only used for rate limiting" into "Redis is allowed only in *rate
+  limiting*", which names no place in the repository, and then said HOLDING from one
+  import line. When what a decision allows cannot be located in the repository, a model
+  HOLDING now stays UNKNOWN, with the model's answer shown as a proposal. A violation the
+  model can cite is still reported.
+
+### Added
+
+- `python tests/test_l031_system3.py out.json --mode llm` runs the held-out set v3 with a
+  model. A run in which any model call failed is marked not valid and lists the failed calls.
+- `.github/workflows/llm-benchmark.yml` runs both LLM-mode measurements by hand from the
+  Actions tab, with the repository secret `ADL_LLM_API_KEY`. It never runs on pull
+  requests or on `main` by itself, because it spends provider credit.
+
+### Measured (see `bench/README.md` for the full figures)
+
+- Seeded benchmark, LLM mode, after the fix: precision 1.000, recall 0.968 (30 of 31),
+  no UNKNOWN decision reported as HOLDING. Valid run.
+- Held-out set v3, LLM mode, run twice: **neither run is a valid measurement** (11 of
+  2,922 and 8 of 3,069 model calls failed). As an indication only: the seeded violation
+  was reported in 147 and 149 of 255 cases (offline: 16.9 %), with no VIOLATED on any
+  clean repository or non-decision text in either run.
+
+### Known limit found
+
+- In LLM mode the model's judge reply is sometimes not valid JSON, and for a few claims
+  it stays invalid on every retry. Such a claim keeps the rule result (usually UNKNOWN)
+  with a note. It is never shown as a finding.
+
 ## 2026-12-31: the five remaining findings of the fourth black-box round (L-047)
 
 The fourth black-box round left five significant findings open. All five are fixed and
