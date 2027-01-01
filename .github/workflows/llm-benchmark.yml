@@ -11,7 +11,7 @@ on:
       suite:
         description: Which measurement to run
         type: choice
-        options: [both, seeded, heldout]
+        options: [both, seeded, heldout, probe]
         default: both
 
 permissions:
@@ -22,9 +22,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  probe:
+    # Three small calls (a few cents): does the API accept each reply schema? Run this
+    # before a full measurement, which costs about US$23 for the held-out set.
+    name: probe (does the API accept the reply schemas)
+    if: inputs.suite == 'probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e .
+      - name: Probe the reply schemas
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ADL_LLM_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::secret ADL_LLM_API_KEY is empty or not visible to this run"
+            exit 2
+          fi
+          mkdir -p probe-results
+          set +e
+          python -m bench.probe_schemas --out probe-results/probe.json > probe-results/stdout.txt 2> probe-results/stderr.txt
+          code=$?
+          set -e
+          echo "$code" > probe-results/exit_code.txt
+          git rev-parse HEAD > probe-results/commit.txt
+          {
+            echo "exit code: $code (0 means the judge schema was accepted)"
+            echo '```'
+            cat probe-results/stdout.txt
+            tail -c 5000 probe-results/stderr.txt
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llm-probe-results
+          path: probe-results/
+          if-no-files-found: warn
+
   seeded:
     name: seeded benchmark (bench.run --mode llm)
-    if: inputs.suite != 'heldout'
+    if: inputs.suite == 'both' || inputs.suite == 'seeded'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -77,7 +122,7 @@ jobs:
 
   heldout:
     name: held-out set v3 (llm mode)
-    if: inputs.suite != 'seeded'
+    if: inputs.suite == 'both' || inputs.suite == 'heldout'
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:

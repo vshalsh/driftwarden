@@ -78,6 +78,42 @@ before it was changed, and each has tests in `tests/test_l049_rc5_fixes.py`.
   and the git filter question (a filter whose name contains `=`; not testable in the
   tester's environment) are not part of this change.
 - The fixes have not been re-tested by the black-box tester.
+## 2027-01-01: the reply-schema fix did not take effect in a real run (L-048, corrected)
+
+One paid run was made on `main` after L-048. It showed that the fix was switched off
+during the run.
+
+### Fixed
+
+- **One refused reply schema no longer switches the others off.** The API refused the
+  claims schema (it has a field with no fixed type). The fallback then stopped sending
+  every schema, so judge replies were not held to theirs. A refusal now applies to that
+  schema only.
+- **A schema with an untyped part is not sent**, because the API answers 400 to it. The
+  claims reply is therefore asked for in the prompt only, as before L-048.
+- The status list in the judge schema is sent with its type named.
+
+### Added
+
+- `python -m bench.probe_schemas`, and the choice `probe` in the LLM benchmark workflow:
+  three small calls that report, per reply schema, whether the API accepted it. Meant to
+  be run before a full measurement.
+- Result files of LLM-mode runs count how many replies were held to a schema and how many
+  were not, and list what the API refused.
+
+### Measured
+
+- Seeded benchmark, LLM mode, `main` at `ff7e571`: valid. Precision 1.000, recall 0.968
+  (30 of 31), 109 of 118 decisions, S4 1.000 over 259 ledger rows.
+- Held-out set v3, LLM mode, run 3: **not a valid measurement** (1 of 3,057 model calls
+  failed). Indication only: 147 of 255, as in runs 1 and 2.
+- Both ran with JSON asked for in the prompt only. See `bench/README.md`.
+
+### Not verified
+
+- **No run has yet held a judge reply to its schema.** That the API accepts the judge
+  schema is still shown only by its documentation and by test doubles. The probe is the
+  cheap way to find out.
 
 ## 2027-01-01: model replies that could not be read (L-048)
 

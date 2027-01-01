@@ -397,7 +397,9 @@ def test_anyof_oneof_allof_basic():
 def test_json_mode_request_bodies():
     t = Fake(a_reply('{"n":1}'))
     anth(t, structured_output=True).complete_json("p", SCHEMA)
-    assert t.calls[0][2]["output_config"]["format"]["schema"] == SCHEMA
+    from driftwarden.llm.anthropic import api_schema  # L-048: the sendable form is sent
+
+    assert t.calls[0][2]["output_config"]["format"]["schema"] == api_schema(SCHEMA)
     t2 = Fake(o_reply('{"n":1}'))
     oai(t2).complete_json("p", SCHEMA)
     assert t2.calls[0][2]["response_format"] == {"type": "json_object"}
