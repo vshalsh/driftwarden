@@ -2188,11 +2188,12 @@ _NOT_A_DECISION = re.compile(
     # the like the word belongs to the rationale of a current rule ("We will not use
     # requests because it previously caused outages.").
     r"|^(?:(?!\b(?:because|since|as|after|when|which|given|due\s+to)\b)[\s\S])*?"
-    r"\b(?:previously|formerly|historically|in\s+the\s+past|back\s+then|at\s+the\s+time|"
+    r"(?:\b(?:previously|formerly|historically|in\s+the\s+past|back\s+then|at\s+the\s+time|"
     r"used\s+to)\b"
     r"|\b(?:the\s+|our\s+)?(?:old|former|previous|earlier|original)\s+"
     r"(?:policy|rule|decision|position|stance|guideline|ban)\b"
-    r"|\b(?:policy|rule|decision|position|stance|guideline)\s+(?:was|used\s+to\s+be|had\s+been)\b"
+    r"|\b(?:policy|rule|decision|position|stance|guideline)\s+"
+    r"(?:was|used\s+to\s+be|had\s+been)\b)"
     # history: a past-perfect decision, or a reversal in the same sentence
     r"|\bhad\s+(?:\w+\s+)?(?:decided|agreed|chosen|banned|forbidden|ruled|opted|resolved|"
     r"rejected|prohibited|vetoed|elected)\b"

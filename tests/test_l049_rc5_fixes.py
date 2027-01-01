@@ -861,3 +861,18 @@ def test_a_generic_client_outside_the_claims_scope_does_not_block_holding(tmp_pa
     assert v.status == "HOLDING", (v.status, v.rationale)
     v = Judge(repo, mode="offline").judge(_claim("forbid", {"forbid": ["DynamoDB"]}))
     assert v.status == "UNKNOWN" and "generic client" in v.rationale, (v.status, v.rationale)
+
+
+def test_an_old_policy_in_the_rationale_of_a_current_rule_keeps_the_rule():
+    assert claims_of("We will not use requests because the original policy caused outages.")
+    assert claims_of("We will not use requests because the old rule was too weak.")
+    assert not claims_of("The old policy was: We will not use requests.")
+
+
+def test_a_password_in_an_include_url_is_not_repeated_in_the_note():
+    from driftwarden.index.manifests.python import unread_requirements
+
+    notes = unread_requirements(
+        "-r https://reader:hunter2pass@private.example/requirements.txt\n", "requirements.txt"
+    )
+    assert notes and "hunter2pass" not in notes[0] and "private.example" in notes[0], notes

@@ -19,6 +19,7 @@ from driftwarden.index.manifests._common import (
     tomllib,
 )
 from driftwarden.models import DependencyRef
+from driftwarden.redact import redact_secrets
 from driftwarden.text import split_lines
 
 ECOSYSTEM = "pypi"
@@ -137,7 +138,8 @@ def unread_requirements(text: str, path: str) -> list[str]:
             continue
         target = m.group("file").strip("\"'")
         if "://" in target:
-            out.append(f"includes {target}")
+            # an index or file URL can carry a password (user:pass@host): never repeat it
+            out.append(f"includes {redact_secrets(target)}")
             continue
         parts: list[str] = []
         for seg in (base / target).parts:
