@@ -881,3 +881,13 @@ def test_a_password_in_an_include_url_is_not_repeated_in_the_note():
 def test_a_comment_on_a_past_policy_in_a_later_clause_keeps_the_rule():
     assert claims_of("We will not use requests; the previous policy was wrong.")
     assert not claims_of("Previously the rule was: We will not use requests.")
+
+
+def test_a_wildcard_scope_does_not_hide_a_violation_in_a_named_scope(tmp_path):
+    rule = {"forbid": ["requests"], "scope": ["handlers/", "plugins/*/"]}
+    bad = make(_sub(tmp_path, "bad"), {"handlers/h.py": "import requests\n", "plugins/a/p.py": ""})
+    v = Judge(bad, mode="offline").judge(_claim("forbid", rule))
+    assert v.status == "VIOLATED", (v.status, v.rationale)
+    ok = make(_sub(tmp_path, "ok"), {"handlers/h.py": "x = 1\n", "plugins/a/p.py": "x = 1\n"})
+    v = Judge(ok, mode="offline").judge(_claim("forbid", rule))
+    assert v.status == "UNKNOWN" and "path pattern" in v.rationale, (v.status, v.rationale)

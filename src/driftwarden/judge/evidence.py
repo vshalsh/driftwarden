@@ -1505,13 +1505,23 @@ def _forbid(c: _Collector, es: EvidenceSet) -> None:
     scope_raw = _str_list(rule.get("scope"))
     if scope_raw:
         dirs = [d for d in (resolve_dir(s, c.snap) for s in scope_raw) if d]
-        if not dirs or any(has_wildcard(x) for x in scope_raw):
+        wild = any(has_wildcard(x) for x in scope_raw)
+        if not dirs:
             es.undecidable = _not_a_directory("scope", scope_raw)
             es.unlocated = es.undecidable
             return
         where = _scope_filter(dirs)
         es.notes.append(f"restricted to {', '.join(d + '/' for d in dirs)}")
+    else:
+        wild = False
     hits = c.scan(_techs(res), "forbidden", where=where)
+    if wild and not any(it["relation"] == "forbidden" and it["production"] for _, it in c.items):
+        # A named directory next to a path pattern ("handlers/" and "plugins/*/"): a
+        # violation inside the named one stands; without one, the part of the scope
+        # that was not expanded leaves the claim undecided.
+        es.undecidable = _not_a_directory("scope", scope_raw)
+        es.unlocated = es.undecidable
+        return
     if res and not hits:
         # "Code must not use the payments module" where payments/ is the repository's
         # own code: the scan sees manifests and external imports only, so finding
