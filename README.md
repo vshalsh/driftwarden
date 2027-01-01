@@ -60,7 +60,8 @@ is listed but never judged.
   with a `python` shebang), **JavaScript/TypeScript** (`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`,
   `.mts`, `.cts`, `.tsx`; `node`/`deno` shebangs), **Java** (`.java`) and **Go** (`.go`).
 - **Dependency manifests** are parsed for Python (`requirements*.txt`, `requirements/*.txt`,
-  `constraints.txt`, `pyproject.toml`), npm (`package.json`), Maven (`pom.xml`, `*.pom`),
+  `constraints.txt`, `pyproject.toml`, `setup.cfg`, `Pipfile`, and `setup.py` where the
+  requirement lists are written out; the file is read, never run), npm (`package.json`), Maven (`pom.xml`, `*.pom`),
   Gradle (`build.gradle[.kts]`, `settings.gradle[.kts]`, `*.versions.toml`), Go
   (`go.mod`) and .NET (`*.csproj` and other MSBuild project files, `Directory.Packages.props`,
   `Directory.Build.props`, `packages.config`); container images and providers from
@@ -72,6 +73,18 @@ is listed but never judged.
   rationale says so in every output, for example `scope: import graph covers Python,
   JavaScript/TypeScript, Java and Go; not import-scanned: .ipynb (1 file), .rb (2 files);
   dependency manifests were checked`. The status and the exit code are not changed by it.
+- **Lock files are not read** (`uv.lock`, `poetry.lock`, `Pipfile.lock`,
+  `package-lock.json`, `yarn.lock`, ...), nor are conda `environment.yml`, inline script
+  metadata (PEP 723), `Gemfile`, `Cargo.toml` and `composer.json`, nor a `setup.py` /
+  `setup.cfg` requirement list that is computed or read from another file. A HOLDING
+  absence verdict names them in the same note, for example `scope: dependency
+  declarations not read: uv.lock (lock file), setup.py (install_requires is computed)`.
+- **Test code** is a file under a directory named `test`, `tests`, `__tests__` or
+  `testdata`, or a file named like a test (`test_*.py`, `*_test.py`, `conftest.py`,
+  `*_test.go`, `*.test.ts`, `*.spec.ts`, `FooTest.java`). A forbidden technology found
+  only there, or only in a dev/test dependency group, is **DRIFTING** (exit 0), not
+  VIOLATED. Folders such as `specs/`, `fixtures/`, `testing/` and `e2e/` are not test
+  code by name. See [docs/configuration.md](docs/configuration.md#what-counts-as-test-code).
   Shell scripts, SQL and other text files are never rule evidence; in LLM mode they can
   only be shown to the model as keyword context for claims the rules cannot decide.
 - **Technologies are matched per ecosystem.** `requests` in an ADR is the Python package;
