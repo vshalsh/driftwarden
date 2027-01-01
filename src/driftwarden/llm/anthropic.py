@@ -210,7 +210,11 @@ class AnthropicProvider(BaseProvider):
             plain = {k: v for k, v in body.items() if k != "output_config"}
             try:
                 data = self.transport(url, headers, plain, self.timeout)
-            except TransportError:
+            except TransportError as second:
+                if second.retryable:
+                    # A passing failure (rate limit, server error, timeout) says nothing
+                    # about the schema: let the caller's retries run.
+                    raise
                 raise exc from None  # not about the schema: report the first error
             self.structured_output = False
             self.structured_output_refused = self._redact(str(exc))[:300]

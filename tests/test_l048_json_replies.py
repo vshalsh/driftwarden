@@ -219,6 +219,17 @@ def test_a_400_that_is_not_about_the_schema_is_raised_and_changes_nothing():
     assert p.structured_output is True and not p.structured_output_refused
 
 
+def test_a_passing_failure_of_the_resend_is_retried_not_reported_as_the_400():
+    """Codex P2 on PR #54: a 429 on the resend must keep its retryability."""
+    bad = TransportError("anthropic HTTP 400: invalid_request_error", status=400)
+    busy = TransportError("anthropic HTTP 429", status=429, retryable=True)
+    t = FakeTransport(bad, busy, bad, reply(json.dumps(GOOD)))
+    p = provider(t)
+    res = p.complete_json("judge", JUDGE_SCHEMA)
+    assert res.value == GOOD and len(t.calls) == 4
+    assert p.structured_output is False and p.structured_output_refused
+
+
 def test_other_errors_are_not_sent_again_without_the_schema():
     t = FakeTransport(TransportError("anthropic HTTP 401", status=401))
     p = provider(t)
