@@ -876,3 +876,8 @@ def test_a_password_in_an_include_url_is_not_repeated_in_the_note():
         "-r https://reader:hunter2pass@private.example/requirements.txt\n", "requirements.txt"
     )
     assert notes and "hunter2pass" not in notes[0] and "private.example" in notes[0], notes
+
+
+def test_a_comment_on_a_past_policy_in_a_later_clause_keeps_the_rule():
+    assert claims_of("We will not use requests; the previous policy was wrong.")
+    assert not claims_of("Previously the rule was: We will not use requests.")

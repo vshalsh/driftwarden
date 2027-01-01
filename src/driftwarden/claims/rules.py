@@ -2187,7 +2187,10 @@ _NOT_A_DECISION = re.compile(
     # Only when the sentence itself is the history: after "because", "since", "as" and
     # the like the word belongs to the rationale of a current rule ("We will not use
     # requests because it previously caused outages.").
-    r"|^(?:(?!\b(?:because|since|as|after|when|which|given|due\s+to)\b)[\s\S])*?"
+    # The same after a semicolon or a concession: a separate clause that comments on a
+    # past policy ("...; the previous policy was wrong.").
+    r"|^(?:(?!;|\b(?:because|since|as|after|when|which|given|due\s+to|although|though|"
+    r"whereas|while|unlike)\b)[\s\S])*?"
     r"(?:\b(?:previously|formerly|historically|in\s+the\s+past|back\s+then|at\s+the\s+time|"
     r"used\s+to)\b"
     r"|\b(?:the\s+|our\s+)?(?:old|former|previous|earlier|original)\s+"
