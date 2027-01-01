@@ -78,8 +78,9 @@ the scorer expects; the scorer was written for rule claims and under-counts mode
 Why run 2 is still not valid: for three decisions (cases 18, 255 and 256, clean repository) the
 model's judge reply was not valid JSON in every one of 9 tries (a key written as `" rationale"`,
 or two JSON values in one reply). Those claims kept the rule result, UNKNOWN, which is what a
-user would get. This is a product limit, not noise: the Anthropic provider asks for JSON in the
-prompt and does not use the API's structured output by default.
+user would get. This was a product limit, not noise: the Anthropic provider asked for JSON in the
+prompt only. Since L-048 (2027-01-01) it also sends the schema to the API. No run has been made
+since, so whether the invalid replies are gone is not measured yet.
 
 The workflow `.github/workflows/llm-benchmark.yml` runs both by hand (Actions tab, "Run
 workflow"); it needs the repository secret `ADL_LLM_API_KEY`.

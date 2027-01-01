@@ -131,6 +131,7 @@ class Config(BaseModel):
     api_key_env: str | None = None
     timeout_s: float = Field(default=600.0, gt=0)
     max_attempts: int = Field(default=3, ge=1, le=10)
+    structured_output: bool = True
     input_cost_per_mtok: float | None = Field(default=None, ge=0)
     output_cost_per_mtok: float | None = Field(default=None, ge=0)
 
