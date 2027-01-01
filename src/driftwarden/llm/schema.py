@@ -98,7 +98,15 @@ def parse_json_reply(text: str) -> Any:
     if not body:
         raise JsonSchemaError("json", ["reply was empty"], ["empty reply"])
     try:
-        return json.loads(body, parse_constant=_reject_constant, parse_float=_finite_float)
+        try:
+            return json.loads(body, parse_constant=_reject_constant, parse_float=_finite_float)
+        except json.JSONDecodeError as exc:
+            if exc.msg != "Extra data":
+                raise
+            found, value = _same_value_repeated(body)
+            if not found:
+                raise
+            return value
     except _NonFiniteNumber as exc:
         raise JsonSchemaError(
             "json",
@@ -117,6 +125,75 @@ def parse_json_reply(text: str) -> Any:
             [f"reply is not valid JSON: {str(exc)[:200]}"],
             ["not valid JSON (unparseable value)"],
         ) from exc
+
+
+def _same_value_repeated(body: str) -> tuple[bool, Any]:
+    """``(True, value)`` when ``body`` is one JSON value written two or more times.
+
+    A model sometimes gives its whole answer twice. That is safe to read: nothing is
+    chosen. Two *different* values, or prose after the value, stay an error, because
+    picking one would be a guess.
+    """
+    decoder = json.JSONDecoder(parse_constant=_reject_constant, parse_float=_finite_float)
+    values: list[Any] = []
+    pos = 0
+    while pos < len(body):
+        try:
+            value, end = decoder.raw_decode(body, pos)
+        except json.JSONDecodeError:
+            return False, None
+        values.append(value)
+        pos = end
+        while pos < len(body) and body[pos] in " \t\r\n":
+            pos += 1
+        if len(values) > 8:
+            return False, None
+    if len(values) < 2 or not all(_equal(values[0], v) for v in values[1:]):
+        return False, None
+    return True, values[0]
+
+
+def trim_keys(data: Any, schema: Any, _root: Any = None, _depth: int = 0) -> Any:
+    """Rename object keys that differ from a declared property only by outer whitespace.
+
+    A model sometimes writes ``" rationale"`` for ``"rationale"``, and repeats it on
+    every retry. The rename is made only where it cannot change the meaning: the object
+    schema forbids other properties (``additionalProperties: false``), the trimmed name
+    is a declared property, that property is absent, and no second key trims to the same
+    name. Values are never touched. Anything else is returned as it came, for the
+    validator to refuse.
+    """
+    root = schema if _root is None else _root
+    if _depth > 64 or not isinstance(schema, dict):
+        return data
+    if isinstance(schema.get("$ref"), str):
+        try:
+            return trim_keys(data, _resolve(schema["$ref"], root), root, _depth + 1)
+        except Exception:  # an unresolvable $ref is the validator's to report
+            return data
+    if isinstance(data, list):
+        items = schema.get("items")
+        if not isinstance(items, dict):
+            return data
+        return [trim_keys(v, items, root, _depth + 1) for v in data]
+    if not isinstance(data, dict):
+        return data
+    props = schema.get("properties")
+    if not isinstance(props, dict):
+        return data
+    out = data
+    if schema.get("additionalProperties") is False:
+        targets: dict[str, list[str]] = {}
+        for key in data:
+            name = key.strip()
+            if key not in props and name != key and name in props and name not in data:
+                targets.setdefault(name, []).append(key)
+        rename = {keys[0]: name for name, keys in targets.items() if len(keys) == 1}
+        if rename:
+            out = {rename.get(k, k): v for k, v in data.items()}
+    return {
+        k: trim_keys(v, props[k], root, _depth + 1) if k in props else v for k, v in out.items()
+    }
 
 
 def validate_reply(data: Any, schema: Schema) -> Any:

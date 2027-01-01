@@ -4,6 +4,38 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2027-01-01: model replies that could not be read (L-048)
+
+In the two held-out runs in LLM mode, the judge reply for three decisions was not valid
+JSON on every one of nine tries, so neither run counted as a measurement. The three
+recorded faults are reproduced with test doubles (`tests/test_l048_json_replies.py`);
+no paid run was made.
+
+### Fixed
+
+- **The Anthropic provider now sends the reply's JSON Schema to the API**
+  (`output_config.format`), so the API holds the model's reply to it: keys spelled as
+  declared, one JSON value, strings escaped. Before, the model was only asked in the
+  prompt. Size limits the API does not accept are left out of what is sent; DriftWarden
+  still checks every reply against the full schema. New config key `structured_output`
+  (default `true`) turns it off.
+- **If the API refuses the schema (HTTP 400), the request is sent once more without
+  it**, and the rest of the run goes on as before this change.
+- **A key written with a space in front (`" rationale"`) is read**, when the name is a
+  declared property that is otherwise missing. Values are never changed.
+- **The same answer written twice in one reply is read.** Two different answers, or text
+  after the answer, are still refused.
+- **A reply that was cut off is never used**, even when the text happens to parse.
+
+### Not verified
+
+- **Nothing here was run against the real API.** That the API accepts the three schemas
+  DriftWarden sends, and that the invalid replies are gone, is shown only by the API's
+  documentation and by test doubles. The next LLM-mode run will show it; the held-out
+  result file now records whether the schema was sent or refused.
+- An unescaped quote inside a string cannot be repaired after the fact. It is prevented
+  only when the API holds the reply to the schema.
+
 ## 2026-12-31: first measurements in LLM mode, and a false HOLDING fixed (L-046)
 
 The benchmark ran with a model for the first time (`claude-opus-5-5`). It found two

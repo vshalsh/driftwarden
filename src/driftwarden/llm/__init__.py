@@ -111,6 +111,7 @@ def get_provider(
             base_url=config.base_url,
             transport=transport,
             timeout=config.timeout_s,
+            structured_output=config.structured_output,
             price_per_mtok=price,
             **common,
         )

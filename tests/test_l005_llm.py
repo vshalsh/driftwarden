@@ -261,7 +261,10 @@ def test_anthropic_request_shape():
     body = call["body"]
     assert body["messages"] == [{"role": "user", "content": "Judge this claim."}]
     assert body["system"].startswith("You are a judge.") and '"claim_id"' in body["system"]
-    assert "output_config" not in body and "temperature" not in body
+    # L-048: the schema is also sent to the API, which then holds the reply to it.
+    fmt = body["output_config"]["format"]
+    assert fmt["type"] == "json_schema" and fmt["schema"]["additionalProperties"] is False
+    assert "temperature" not in body
     assert isinstance(res.value, Finding) and res.value.status == "VIOLATED"
     assert res.attempts == 1 and res.response.usage.output_tokens == 500
 

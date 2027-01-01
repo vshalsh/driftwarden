@@ -26,6 +26,7 @@ from driftwarden.llm.schema import (
     parse_json_reply,
     schema_dict,
     schema_text,
+    trim_keys,
     validate_reply,
 )
 
@@ -216,6 +217,8 @@ class Provider(Protocol):
     ) -> JsonResult: ...
 
 
+_INCOMPLETE_STOPS = frozenset({"max_tokens", "length", "schema_enforcement_failed"})
+
 JSON_INSTRUCTIONS = (
     "Reply with a single JSON value that validates against the JSON Schema below. "
     "Output only the JSON: no prose, no Markdown code fences.\n\nJSON Schema:\n"
@@ -396,7 +399,15 @@ class BaseProvider:
             response, started, n = self._send_with_retries(request, seq)
             text = response.text
             try:
-                data = parse_json_reply(text)
+                if response.stop_reason in _INCOMPLETE_STOPS:
+                    # Cut off, or the API could not hold the reply to the schema: the
+                    # text may parse by accident, so it is never used.
+                    raise JsonSchemaError(
+                        "json",
+                        [f"reply was incomplete (stop reason: {response.stop_reason})"],
+                        [f"incomplete reply ({response.stop_reason})"],
+                    )
+                data = trim_keys(parse_json_reply(text), sdict)
                 value = validate_reply(data, schema)
             except JsonSchemaError as exc:
                 errors = exc.errors
