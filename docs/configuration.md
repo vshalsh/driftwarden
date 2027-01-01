@@ -80,7 +80,7 @@ parser's message. Fix the file, or add a `driftwarden.toml` (which is read inste
 | `api_key_env` | string | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | The **name** of the environment variable that holds the API key. Never the key itself; a value that looks like a key is rejected |
 | `timeout_s` | number > 0 | `600` | Per-request timeout for the LLM, in seconds |
 | `max_attempts` | integer 1 to 10 | `3` | Attempts per LLM request |
-| `structured_output` | `true` or `false` | `true` | Anthropic provider only. Also send the reply's JSON Schema to the API, so the API holds the model's reply to it. Replies are checked by DriftWarden either way. Set `false` for an endpoint that does not accept `output_config` |
+| `structured_output` | `true` or `false` | `true` | Anthropic provider only. Also send the reply's JSON Schema to the API, so the API holds the model's reply to it (the judge verdict; the claims reply has an untyped field the API does not accept, so it is asked for in the prompt only). Replies are checked by DriftWarden either way. Set `false` for an endpoint that does not accept `output_config` |
 | `input_cost_per_mtok` | number ≥ 0 | none | Price per million input tokens, for the cost log |
 | `output_cost_per_mtok` | number ≥ 0 | none | Price per million output tokens, for the cost log |
 

@@ -664,11 +664,9 @@ def main(argv: list[str] | None = None) -> int:
     res["sev1"] = summarise(res)["sev1"]
     if provider is not None:
         res["llm"]["model"] = getattr(provider, "model", None)
-        # L-048: whether the API held replies to the schema, and if it refused, why.
-        res["llm"]["structured_output"] = getattr(provider, "structured_output", None)
-        res["llm"]["structured_output_refused"] = getattr(
-            provider, "structured_output_refused", None
-        )
+        # L-048: how many replies the API held to their schema, and what it refused.
+        stats = getattr(provider, "structured_output_stats", None)
+        res["llm"]["structured_output"] = stats() if callable(stats) else None
         res["llm"]["cost"] = provider.cost_log.totals()
     Path(a.out).write_text(json.dumps(res, default=str, indent=1))
     print(report(res))

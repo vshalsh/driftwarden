@@ -361,7 +361,7 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
 - In LLM mode a model reply that DriftWarden cannot read (not valid JSON, or not the
   expected shape, after every retry) is never used: the claim keeps the rule result, usually
   UNKNOWN, with a note. With the Anthropic provider the API is asked to hold each reply to
-  its schema (L-048), which should make this rare; that has not been measured in a run yet.
+  its judge schema (L-048), which should make this rare; no run has shown that yet.
   The same holds for a model verdict on a free-form claim: its citation is checked to
   exist, and three runs must agree, but relevance is the model's judgement.
 - Contradictory ADRs (for example "We will use X." and "We will not use X.", both

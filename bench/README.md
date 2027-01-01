@@ -9,6 +9,7 @@ python -m bench.run --predictor pipeline             # build in a temp dir, run_
 python -m bench.run --predictor pipeline --repo datahub   # one repo (repeatable)
 python -m bench.run --predictor library              # the rule library alone (calibration aid)
 python -m bench.run --mode llm                       # same corpus with a model: S2 in llm mode, and S4
+python -m bench.probe_schemas                        # three small paid calls: does the API accept the reply schemas
 python -m bench.score predictions.json --ledger-dir logs/   # score any prediction file
 python -m pytest tests/test_l015_bench.py -q         # corpus, truth and scorer tests
 python -m pytest tests/test_l036_bench_pipeline.py -q   # pipeline predictor on the 2 smallest repos
@@ -79,8 +80,23 @@ Why run 2 is still not valid: for three decisions (cases 18, 255 and 256, clean 
 model's judge reply was not valid JSON in every one of 9 tries (a key written as `" rationale"`,
 or two JSON values in one reply). Those claims kept the rule result, UNKNOWN, which is what a
 user would get. This was a product limit, not noise: the Anthropic provider asked for JSON in the
-prompt only. Since L-048 (2027-01-01) it also sends the schema to the API. No run has been made
-since, so whether the invalid replies are gone is not measured yet.
+prompt only.
+
+**Run 3 (53123775477, 2027-01-01, main at `ff7e571`, after L-048): not valid either, and it did
+not test the fix.** L-048 sends each reply's JSON Schema to the API. The API refused the claims
+schema (`Empty schema ({}) that accepts any JSON value is not supported`, from the untyped `rule`
+field), and the first version of the fallback then stopped sending every schema, the judge's
+included. So run 3 asked for JSON in the prompt only, like runs 1 and 2: 3,057 model calls, 1
+failed (case 256, clean repository, something after the first JSON value on all 9 tries), 5
+decisions repeated, 128 min, US$23.47. As an indication only: seeded violation reported in 147 of
+255 cases, strict recall 57.6 %, precision 88.6 %, no VIOLATED on a clean repository or from
+non-decision text. The seeded benchmark of the same run is valid (precision 1.000, recall 0.968,
+109 of 118 decisions, S4 1.000 over 259 ledger rows), also prompt-only.
+
+The fallback is now per schema, a schema with an untyped part is not sent, and each result file
+counts how many replies were held to a schema (`structured_output`). Whether the API accepts the
+judge schema is still not shown by any run. `python -m bench.probe_schemas` (workflow choice
+`probe`) checks that with three small calls before a full run is paid for.
 
 The workflow `.github/workflows/llm-benchmark.yml` runs both by hand (Actions tab, "Run
 workflow"); it needs the repository secret `ADL_LLM_API_KEY`.
