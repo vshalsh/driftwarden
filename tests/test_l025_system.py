@@ -1393,7 +1393,8 @@ TF_TABLE = [
     ("provider-source-bare-name", TF_RP, "random", "V"),
     ("provider-source-other-term", TF_RP, "hashicorp/aws", "H"),
     ("provider-source-prefix-only", TF_RP, "hashicorp/rand", "H"),
-    ("provider-source-bare-prefix", TF_RP, "rand", "H"),
+    # not VIOLATED by the prefix; a bare unknown word is UNKNOWN since L-049
+    ("provider-source-bare-prefix", TF_RP, "rand", "U"),
     ("legacy-version-only-bare-name", TF_LEGACY, "random", "V"),
     ("registry-prefixed-manifest-catalog-term", TF_AWS_REG, "hashicorp/aws", "V"),
     ("registry-prefixed-manifest-alias", TF_AWS_REG, "AWS", "V"),
@@ -1401,7 +1402,7 @@ TF_TABLE = [
     ("module-registry-other-module", TF_MOD_REG, "terraform-aws-modules/eks/aws", "H"),
     ("module-registry-two-segment-term", TF_MOD_REG, "terraform-aws-modules/vpc", "H"),
     ("module-local-source-is-not-a-dependency", TF_MOD_LOCAL, "terraform-aws-modules/vpc/aws", "H"),
-    ("module-local-bare-vpc", TF_MOD_LOCAL, "vpc", "H"),
+    ("module-local-bare-vpc", TF_MOD_LOCAL, "vpc", "U"),  # bare unknown word (L-049)
     ("not-literal-terraform", TF_RP, "terraform", "U"),
     ("glob-term", TF_RP, "hashicorp/*", "U"),
 ]
