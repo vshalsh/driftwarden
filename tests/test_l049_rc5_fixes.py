@@ -804,3 +804,40 @@ def test_a_replace_ref_cannot_hide_a_violation_at_head(tmp_path):
     v = only_verdict(report)
     assert v.status == "VIOLATED" and v.grounding == "VERIFIED", (v.status, v.rationale)
     assert report.summary.exit_code == 1
+
+
+# ------------------------------------------------- review findings on PR 56 (Codex)
+
+
+def test_a_revoking_word_about_the_library_retracts_nothing():
+    """ "withdrawn" describes the library here, not the rule: the ban stands."""
+    for text in (
+        "We will not use requests. This library has been withdrawn from PyPI.",
+        "We will not use requests. That package was revoked by its author.",
+    ):
+        assert claims_of(text), text
+    for text in (
+        "We will not use requests. This is now lifted.",
+        "We will not use requests. This rule has since been withdrawn.",
+        "We will not use requests. We later revoked this ban.",
+    ):
+        assert not claims_of(text), text
+
+
+def test_an_unmapped_boundary_target_does_not_hide_a_crossing_by_a_mapped_one(tmp_path):
+    """Two targets, one nobody can map: the Redis import outside adapters/ is still a
+    violation; with no crossing the claim stays UNKNOWN."""
+    rule = {"target": ["Redis", "Frobnicate"], "allowed_in": ["adapters/"]}
+    repo = make(_sub(tmp_path, "bad"), {"adapters/a.py": "x = 1\n", "app/b.py": "import redis\n"})
+    v = Judge(repo, mode="offline").judge(_claim("boundary", rule))
+    assert v.status == "VIOLATED", (v.status, v.rationale)
+    assert any(e.ref.path == "app/b.py" for e in v.evidence)
+    clean = make(_sub(tmp_path, "ok"), {"adapters/a.py": "import redis\n", "app/b.py": "x = 1\n"})
+    v = Judge(clean, mode="offline").judge(_claim("boundary", rule))
+    assert v.status == "UNKNOWN" and "cannot map" in v.rationale, (v.status, v.rationale)
+
+
+def _sub(tmp_path: Path, name: str) -> Path:
+    d = tmp_path / name
+    d.mkdir()
+    return d

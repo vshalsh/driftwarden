@@ -1893,11 +1893,6 @@ def _boundary(c: _Collector, es: EvidenceSet) -> None:
         es.undecidable = f"cannot map {', '.join(map(repr, es.unresolved))} to a technology"
         return
     unmapped = _unmapped_literals(c, res)
-    if unmapped:
-        # "PyTorch is only allowed in ml/": nothing is called pytorch, so "not imported
-        # anywhere" would be a guess (L-049).
-        _cannot_map(es, unmapped)
-        return
     c.scan(_techs(res), side, imports_only=True)
     for d in local_dirs:
         for e in c.snap.imports:
@@ -1918,6 +1913,13 @@ def _boundary(c: _Collector, es: EvidenceSet) -> None:
             o = _Occurrence("import", "local", (e.target,), e.source, edge=e)
             tid = d if d in module_paths else f"{d}/"
             c.add_occurrence(o, side(o), Technology(id=tid, category=None))
+    if unmapped and not any(
+        it["relation"] == "outside_boundary" and it["production"] for _, it in c.items
+    ):
+        # "PyTorch is only allowed in ml/": nothing is called pytorch, so "not imported
+        # anywhere" would be a guess (L-049). A crossing by another, mapped target of
+        # the same claim is still a crossing, so this is said only when there is none.
+        _cannot_map(es, unmapped)
 
 
 _KINDS = {"forbid": _forbid, "require": _require, "only": _only, "boundary": _boundary}

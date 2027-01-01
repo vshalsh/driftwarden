@@ -2067,14 +2067,24 @@ _REVERSAL = (
 # The next sentence of the paragraph drops a claim only when it explicitly retracts
 # (Codex round 6: "We will evaluate Redis later." retracts nothing) and refers to the
 # claim -- by one of its terms or by an anaphor ("this", "that", "it", "the decision").
+_RULE_NOUN = r"(?:decision|rule|ban|ADR|policy|restriction|prohibition|requirement)"
 _RETRACT_RX = re.compile(
     r"\breversed\b|\boverturned\b|\bsuperseded\b|\bno\s+longer\b|\bnow\s+uses?\b|"
     r"\bbut\s+now\b|\bsince\s+then\b"
     # L-049 (black-box round 5 N-6): "This is now lifted.", "The above was the old
-    # policy, now withdrawn."
     # policy, now withdrawn." Words that can describe the technology as well as the
-    # rule ("It is outdated") are not here; the old-policy form needs its verb.
-    r"|\b(?:lifted|withdrawn|revoked|rescinded|repealed)\b"
+    # rule ("It is outdated") are not here; the old-policy form needs its verb. The
+    # revoking verb must have the rule as its subject or object: "This library has been
+    # withdrawn from PyPI." is about the library and retracts nothing.
+    r"|\b(?:this|that|it|the\s+above|(?:this|that|the)\s+"
+    + _RULE_NOUN
+    + r"(?:\s+(?:quoted\s+)?above)?)\s+"
+    r"(?:(?:is|was|are|were|has|have|had|been|now|since|later|hereby)\s+)*"
+    r"(?:lifted|withdrawn|revoked|rescinded|repealed)\b"
+    r"|\b(?:lifted|withdrew|withdrawn|revoked|rescinded|repealed)\s+(?:this|that|the)\s+"
+    + _RULE_NOUN
+    + r"\b"
+    r"|,\s+(?:now|since|later)\s+(?:lifted|withdrawn|revoked|rescinded|repealed)\b"
     r"|\b(?:was|were|is|are)\s+(?:the\s+|an?\s+|our\s+)?(?:old|former|previous|earlier)\s+"
     r"(?:policy|rule|decision|position|stance|guideline|ban)\b",
     _I,
