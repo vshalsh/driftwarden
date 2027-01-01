@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from typing import Any
 
 from driftwarden.llm.base import (
@@ -45,6 +46,7 @@ _UNSENDABLE_KEYWORDS = frozenset(
         "$dynamicRef", "$recursiveRef", "$anchor",
     }
 )  # fmt: skip
+_CONCRETE_KEYWORDS = ("type", "enum", "const", "$ref", "anyOf", "allOf")
 _MAP_KEYWORDS = ("properties", "$defs", "definitions")
 _LIST_KEYWORDS = ("allOf", "anyOf")
 _MAX_SCHEMA_DEPTH = 64
@@ -79,9 +81,16 @@ def _api_node(node: Any, depth: int) -> Any:
             out[key] = False
         else:  # type, enum, const, required, description, $ref: data, copied as is
             out[key] = copy.deepcopy(value)
+    if not any(key in out for key in _CONCRETE_KEYWORDS):
+        # A schema that accepts any JSON value (``{}``, or only a description). The API
+        # answers 400 "Empty schema ({}) ... is not supported" (seen on 2027-01-01).
+        raise _Unsendable
+    if "type" not in out and isinstance(out.get("enum"), list) and out["enum"]:
+        if all(isinstance(v, str) for v in out["enum"]):
+            out["type"] = "string"  # says the same thing, in the form the API documents
     types = out.get("type")
     is_object = types == "object" or (isinstance(types, list) and "object" in types)
-    if is_object or "properties" in out:
+    if is_object:
         out["additionalProperties"] = False
     return out
 
@@ -142,6 +151,10 @@ def api_schema(schema: dict[str, Any]) -> dict[str, Any] | None:
     return sent
 
 
+def _schema_key(sent: dict[str, Any]) -> str:
+    return json.dumps(sent, sort_keys=True, separators=(",", ":"))
+
+
 class AnthropicProvider(BaseProvider):
     """Calls ``POST {base_url}/v1/messages``.
 
@@ -153,9 +166,14 @@ class AnthropicProvider(BaseProvider):
     the full schema on this side either way.
 
     If the API answers 400 to a request that carries a schema, the same request is sent
-    once without it. If that succeeds, the schema was the cause: ``structured_output``
-    is switched off for the rest of the run and ``structured_output_refused`` holds the
-    (redacted) reason.
+    once without it. If that succeeds, that schema was the cause: it is not sent again
+    in this run, and ``structured_output_refused`` holds the (redacted) reason. Other
+    schemas are not affected. (Until 2027-01-01 one refused schema switched the feature
+    off for every schema; the claims schema was refused, so the judge replies it was
+    meant to protect were never held to their schema.)
+
+    ``structured_output_stats()`` says how many replies were held to a schema and how
+    many were not, so a run can show whether the feature was in use.
     """
 
     name = "anthropic"
@@ -179,7 +197,23 @@ class AnthropicProvider(BaseProvider):
         self.transport = transport or urllib_transport
         self.timeout = timeout
         self.structured_output = structured_output
-        self.structured_output_refused: str | None = None
+        self._refused: dict[str, str] = {}  # schema sent (canonical JSON) -> reason
+        self._held = 0  # replies received for a request that carried a schema
+        self._not_held = 0  # replies to a JSON request that carried none
+
+    @property
+    def structured_output_refused(self) -> str | None:
+        """The reason the API gave for the first schema it refused, or None."""
+        return next(iter(self._refused.values()), None)
+
+    def structured_output_stats(self) -> dict[str, Any]:
+        return {
+            "enabled": self.structured_output,
+            "replies_held_to_schema": self._held,
+            "replies_not_held_to_schema": self._not_held,
+            "schemas_refused": len(self._refused),
+            "refusal_reasons": list(self._refused.values()),
+        }
 
     def __repr__(self) -> str:  # never show the key
         return f"AnthropicProvider(model={self.model!r}, base_url={redact_url(self.base_url)!r})"
@@ -194,7 +228,7 @@ class AnthropicProvider(BaseProvider):
             body["system"] = request.system
         if self.structured_output and request.json_schema is not None:
             sent = api_schema(request.json_schema)
-            if sent is not None:
+            if sent is not None and _schema_key(sent) not in self._refused:
                 body["output_config"] = {"format": {"type": "json_schema", "schema": sent}}
         return body
 
@@ -216,9 +250,16 @@ class AnthropicProvider(BaseProvider):
                     # about the schema: let the caller's retries run.
                     raise
                 raise exc from None  # not about the schema: report the first error
-            self.structured_output = False
-            self.structured_output_refused = self._redact(str(exc))[:300]
-        return parse_response(data, self.model)
+            key = _schema_key(body["output_config"]["format"]["schema"])
+            self._refused[key] = self._redact(str(exc))[:300]
+            body = plain
+        response = parse_response(data, self.model)
+        if request.json_schema is not None:
+            if "output_config" in body:
+                self._held += 1
+            else:
+                self._not_held += 1
+        return response
 
 
 def parse_response(data: dict[str, Any], model: str) -> LLMResponse:

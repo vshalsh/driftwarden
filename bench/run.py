@@ -74,6 +74,11 @@ def scan_repo(
     return run_scan(repo, config=load_config(repo), mode=mode, provider=provider, ledger=ledger)
 
 
+def _structured_stats(provider: Any) -> dict[str, Any]:
+    stats = getattr(provider, "structured_output_stats", None)
+    return stats() if callable(stats) else {}
+
+
 def llm_provider(
     provider: str = "anthropic", model: str | None = None, base_url: str | None = None
 ) -> Any:
@@ -515,6 +520,14 @@ def run(
                     "failed_model_calls": total_failed,
                     "failed_model_calls_per_repo": dict(sorted(failed_calls.items())),
                     "valid": total_failed == 0,
+                    # L-048: how many replies the API held to their schema. The refusal
+                    # reasons carry request ids, so they go to the timing file.
+                    "structured_output": {
+                        k: v
+                        for k, v in _structured_stats(provider).items()
+                        if k != "refusal_reasons"
+                    }
+                    or None,
                     "note": "a failed model call leaves the rule result in place, so a run "
                     "with any is not a model measurement; S2 and S4 from it must not be used.",
                 }
@@ -530,6 +543,10 @@ def run(
             "note": "wall clock, scan only (corpus build excluded); not deterministic, so "
             "kept out of the result JSON",
         }
+        if mode == "llm" and _structured_stats(provider).get("refusal_reasons"):
+            timing_doc["structured_output_refusal_reasons"] = _structured_stats(provider)[
+                "refusal_reasons"
+            ]
         (Path(out_dir) / f"{name}.timing.json").write_text(
             json.dumps(timing_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )

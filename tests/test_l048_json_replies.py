@@ -137,7 +137,7 @@ def test_the_schema_sent_keeps_only_what_the_api_accepts():
         assert word not in text
     assert sent["additionalProperties"] is False
     assert sent["properties"]["citations"]["items"]["additionalProperties"] is False
-    assert sent["properties"]["status"] == JUDGE_SCHEMA["properties"]["status"]
+    assert sent["properties"]["status"]["enum"] == JUDGE_SCHEMA["properties"]["status"]["enum"]
     # The original is not changed: the reply is still checked against all of it.
     assert JUDGE_SCHEMA["properties"]["rationale"]["maxLength"] == 2000
 
@@ -163,6 +163,10 @@ def test_a_property_named_like_a_keyword_is_kept():
 @pytest.mark.parametrize(
     "schema",
     [
+        {"type": "object", "properties": {"rule": {}}},
+        {"type": "object", "properties": {"rule": {"description": "anything"}}},
+        {"type": "array", "items": {}},
+        {},
         {"type": "object", "additionalProperties": True},
         {"type": "object", "additionalProperties": {"type": "string"}},
         {"type": "object", "patternProperties": {"^x": {"type": "string"}}},
@@ -204,7 +208,7 @@ def test_if_the_api_rejects_the_schema_the_request_is_sent_again_without_it():
     res = p.complete_json("judge", JUDGE_SCHEMA)
     assert res.value == GOOD
     assert "output_config" in t.calls[0]["body"] and "output_config" not in t.calls[1]["body"]
-    assert p.structured_output is False and p.structured_output_refused
+    assert p.structured_output_refused and p.structured_output_stats()["schemas_refused"] == 1
     # Later requests of the same run do not ask again.
     p.complete_json("judge", JUDGE_SCHEMA)
     assert "output_config" not in t.calls[2]["body"]
@@ -216,7 +220,8 @@ def test_a_400_that_is_not_about_the_schema_is_raised_and_changes_nothing():
     p = provider(t)
     with pytest.raises(TransportError):
         p.complete_json("judge", JUDGE_SCHEMA)
-    assert p.structured_output is True and not p.structured_output_refused
+    assert not p.structured_output_refused
+    assert p.structured_output_stats()["schemas_refused"] == 0
 
 
 def test_a_passing_failure_of_the_resend_is_retried_not_reported_as_the_400():
@@ -227,7 +232,7 @@ def test_a_passing_failure_of_the_resend_is_retried_not_reported_as_the_400():
     p = provider(t)
     res = p.complete_json("judge", JUDGE_SCHEMA)
     assert res.value == GOOD and len(t.calls) == 4
-    assert p.structured_output is False and p.structured_output_refused
+    assert p.structured_output_refused
 
 
 def test_other_errors_are_not_sent_again_without_the_schema():
@@ -300,3 +305,135 @@ def test_trim_keys_does_nothing_where_extra_properties_are_allowed():
     schema = {"type": "object", "properties": {"a": {"type": "string"}}}
     data = {" a": "1"}
     assert trim_keys(data, schema) == data
+
+
+# ---------------------------------- the paid run of 2027-01-01 (run 53123775477)
+#
+# The fix above was merged and one paid run was made. The API refused the *claims*
+# schema ("Empty schema ({}) that accepts any JSON value is not supported", from
+# ``"rule": {}``). The first version of the fallback then switched the feature off for
+# every schema, so the judge replies were never held to their schema and the run was
+# not valid again. The double below refuses a schema the way the API did.
+
+
+class RefusesOpenSchemas:
+    def __init__(self):
+        self.calls: list[dict] = []
+
+    def __call__(self, url, headers, body, timeout):
+        self.calls.append(copy.deepcopy(body))
+        fmt = body.get("output_config")
+        if fmt is not None and _has_open_schema(fmt["format"]["schema"]):
+            raise TransportError(
+                'HTTP 400 from https://api.anthropic.com: {"type":"error","error":{"type":'
+                '"invalid_request_error","message":"output_config.format.schema: Empty '
+                "schema ({}) that accepts any JSON value is not supported. Please specify "
+                'a concrete type."}}',
+                status=400,
+            )
+        text = '{"claims": []}' if '"claims"' in body.get("system", "") else json.dumps(GOOD)
+        return reply(text)
+
+
+def _has_open_schema(node) -> bool:
+    if node == {}:
+        return True
+    if isinstance(node, dict):
+        return any(_has_open_schema(v) for k, v in node.items() if k != "enum")
+    if isinstance(node, list):
+        return any(_has_open_schema(v) for v in node)
+    return False
+
+
+def test_the_claims_schema_is_not_sent_because_the_api_refuses_it():
+    from driftwarden.claims.structure import CLAIMS_SCHEMA
+
+    assert api_schema(CLAIMS_SCHEMA) is None
+    t = RefusesOpenSchemas()
+    p = provider(t)
+    p.complete_json("structure", CLAIMS_SCHEMA)
+    assert len(t.calls) == 1 and "output_config" not in t.calls[0]
+
+
+def test_the_judge_reply_is_held_to_its_schema_after_a_structuring_call():
+    """The order of a real scan: claims first, then the judge. Before the correction the
+    judge request carried no schema."""
+    from driftwarden.claims.structure import CLAIMS_SCHEMA
+
+    t = RefusesOpenSchemas()
+    p = provider(t)
+    p.complete_json("structure", CLAIMS_SCHEMA)
+    p.complete_json("judge", JUDGE_SCHEMA)
+    assert "output_config" in t.calls[-1]
+    stats = p.structured_output_stats()
+    assert stats["replies_held_to_schema"] == 1 and stats["replies_not_held_to_schema"] == 1
+    assert stats["schemas_refused"] == 0
+
+
+def test_a_refused_schema_does_not_switch_the_others_off():
+    open_schema = {
+        "type": "object",
+        "properties": {"a": {"type": "array", "items": {"type": "string"}}},
+    }
+    refused = TransportError("anthropic HTTP 400: schema not supported", status=400)
+    t = FakeTransport(
+        refused, reply('{"a": []}'),  # first schema: refused, resent without
+        reply(json.dumps(GOOD)),  # judge schema: sent and accepted
+        reply('{"a": []}'),  # first schema again: not sent a second time
+    )  # fmt: skip
+    p = provider(t)
+    p.complete_json("x", open_schema)
+    p.complete_json("judge", JUDGE_SCHEMA)
+    p.complete_json("x", open_schema)
+    sent = ["output_config" in c["body"] for c in t.calls]
+    assert sent == [True, False, True, False]
+    stats = p.structured_output_stats()
+    assert stats["schemas_refused"] == 1 and len(stats["refusal_reasons"]) == 1
+    assert stats["replies_held_to_schema"] == 1 and stats["replies_not_held_to_schema"] == 2
+    assert stats["enabled"] is True
+
+
+def test_the_sent_judge_schema_names_the_type_of_its_enum():
+    sent = api_schema(JUDGE_SCHEMA)
+    assert sent["properties"]["status"]["type"] == "string"
+    assert sent["properties"]["status"]["enum"] == JUDGE_SCHEMA["properties"]["status"]["enum"]
+    assert not _has_open_schema(sent)
+
+
+def test_the_probe_reports_each_schema(capsys, monkeypatch):
+    import bench.probe_schemas as probe_mod
+    import bench.run as bench_run
+
+    t = RefusesOpenSchemas()
+    p = provider(t)
+    result = probe_mod.probe(p)
+    assert result["judge"]["result"] == "accepted"
+    assert result["claims"]["result"] == "not sent"
+    assert result["polish"]["result"] in {"accepted", "not sent"}
+    assert len(t.calls) == 3  # one call per schema, no retries
+
+    monkeypatch.setattr(bench_run, "llm_provider", lambda *a, **k: provider(RefusesOpenSchemas()))
+    assert probe_mod.main([]) == 0
+    assert "judge: accepted" in capsys.readouterr().out
+
+
+def test_the_probe_says_refused_and_exits_1_when_the_judge_schema_is_refused(capsys, monkeypatch):
+    import bench.probe_schemas as probe_mod
+    import bench.run as bench_run
+
+    class RefusesAll:
+        def __call__(self, url, headers, body, timeout):
+            if "output_config" in body:
+                raise TransportError("anthropic HTTP 400: no", status=400)
+            return reply(json.dumps(GOOD))
+
+    monkeypatch.setattr(bench_run, "llm_provider", lambda *a, **k: provider(RefusesAll()))
+    assert probe_mod.main([]) == 1
+    assert "judge: refused" in capsys.readouterr().out
+
+
+def test_the_probe_exits_2_without_a_key(capsys, monkeypatch):
+    import bench.probe_schemas as probe_mod
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert probe_mod.main([]) == 2
