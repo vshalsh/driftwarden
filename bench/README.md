@@ -127,6 +127,21 @@ The seeded benchmark of the same run is valid too (0 failed calls; 156 replies h
 92 prompt-only): precision 1.000, recall 0.968 (30 of 31), 107 of 118 decisions (10 HOLDING
 reported UNKNOWN and the one missed violation), S4 1.000 over 290 ledger rows.
 
+**After run 4: the held-out set v3 is no longer unseen for some wordings (L-051).** The 109
+misses of run 4 were read case by case to find their causes, and L-051 changes how the rules
+read three kinds of ordinary wording (a dependency verb, a scope that names everything, the
+whole job of a category). The wordings in the code and tests were written from general usage,
+not copied from the set, but the groups came from it. Any figure on set v3 from a run that
+includes L-051 is therefore a tuned figure, like the 0.833 of L-031, and must be quoted as one.
+Replaying run 4's recorded claims against the changed rules, with no model call, gives 168 of
+255 (about 66 %) and no VIOLATED on the clean repositories of the 109 cases; that is an
+estimate, not a measurement. Offline, set v3 with L-051 gives 52 of 255 (20.4 %, precision 100 %, no
+VIOLATED on a clean repository or from non-decision text; run locally at `02317db`), against 43
+(16.9 %) before; that too is a tuned figure. A fair measurement needs a new held-out set, written by someone
+who has not seen L-051 or the misses of run 4, in which each case also says whether the
+repository shows the component or purpose the decision names: about 30 of the 109 misses name
+one the fixture does not show, and UNKNOWN is the honest verdict for those.
+
 The workflow `.github/workflows/llm-benchmark.yml` runs both by hand (Actions tab, "Run
 workflow"); it needs the repository secret `ADL_LLM_API_KEY`.
 
