@@ -25,7 +25,7 @@ def matches(path: str) -> bool:
 
 def parse(text: str, path: str) -> list[DependencyRef]:
     refs: list[DependencyRef] = []
-    replaces: list[tuple[tuple[str, str | None], DependencyRef]] = []
+    replaces: list[tuple[tuple[str, str | None], DependencyRef | None]] = []
     block: str | None = None
     saw_module = False
     for n, raw in enumerate(split_lines(text), 1):
@@ -71,7 +71,7 @@ def parse(text: str, path: str) -> list[DependencyRef]:
         if version is not None and version in versions.get(replaced, ())
     }
     for (replaced, version), ref in replaces:
-        if replaced not in direct:
+        if replaced not in direct or ref is None:
             continue
         # go.mod gives the least version required, and another module can raise it,
         # so a replacement the listed version does not select is neither proof that
@@ -118,7 +118,10 @@ def _indirect(ref: DependencyRef) -> DependencyRef:
 
 
 def _add_replace(
-    refs: list[tuple[tuple[str, str | None], DependencyRef]], spec: str, path: str, line: int
+    refs: list[tuple[tuple[str, str | None], DependencyRef | None]],
+    spec: str,
+    path: str,
+    line: int,
 ) -> None:
     source, arrow, target = spec.partition("=>")
     parts = target.split("//", 1)[0].split()
@@ -128,7 +131,10 @@ def _add_replace(
     replaced = (src[0].strip('"`'), src[1] if len(src) > 1 else None)
     mod = parts[0].strip('"`')
     if mod.startswith((".", "/")) or re.match(r"^[A-Za-z]:[\\/]", mod):
-        return  # a directory of this machine or repository, not a module
+        # a directory of this machine or repository, not a module: it adds no
+        # dependency, but it still decides which replacement applies
+        refs.append((replaced, None))
+        return
     refs.append(
         (
             replaced,

@@ -983,3 +983,16 @@ def test_a_repository_dependency_on_a_shared_line_is_still_a_mention(tmp_path):
     pkg = '{"dependencies":{"safe":"1.0.0","u":"github:lodash/lodash"}}\n'
     v = verdict(tmp_path, "We will not use lodash.", {**CLEAN, "package.json": pkg})
     assert v.status == "UNKNOWN", (v.status, v.rationale)
+
+
+def test_a_local_go_replace_of_the_exact_version_also_comes_first(tmp_path):
+    """Review of PR 58: ``replace x v1.0.0 => ../safe`` adds nothing and still wins."""
+    gomod = (
+        "module example.com/m\n\ngo 1.22\n\nrequire example.com/x v1.0.0\n\n"
+        "replace example.com/x => github.com/gin-gonic/gin v1.9.0\n"
+        "replace example.com/x v1.0.0 => ../safe\n"
+    )
+    scopes = {d.package: d.scope for d in parse_manifest("go.mod", gomod).refs}
+    assert scopes == {"example.com/x": None, "github.com/gin-gonic/gin": "indirect"}
+    v = verdict(tmp_path, "We will not use Gin.", {**CLEAN, "go.mod": gomod})
+    assert v.status != "VIOLATED", (v.status, v.rationale)
