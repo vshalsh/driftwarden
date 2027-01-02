@@ -767,6 +767,103 @@ def category_for(phrase: str | None) -> str | None:
     return None
 
 
+# L-051: what a category is *for*, in the words decisions use ("httpx for outbound HTTP
+# calls", "database access must use SQLAlchemy"). A phrase is listed only when it names
+# everything the category does, so that it does not narrow the claim and the category's
+# other members are alternatives. A purpose that some members serve and others do not is
+# NOT listed and stays undecidable (L-026, D7): "application logging" (another logger may
+# serve build scripts), "background jobs" or "event streaming" (a second queue may serve
+# the other), "session storage", "telemetry", "the reporting service". When in doubt,
+# leave it out: a missing phrase costs an UNKNOWN, a wrong one a false VIOLATED.
+# These phrases are never terms or categories of their own: ``resolve`` and
+# ``category_for`` do not read them.
+PURPOSES: dict[str, tuple[str, ...]] = {
+    "http-client": (
+        "outbound http", "outgoing http", "outbound http calls", "outgoing http calls",
+        "outbound http requests", "outgoing http requests", "outbound calls",
+        "outbound requests", "outgoing requests", "outgoing calls", "http calls",
+        "making http requests", "making http calls", "calling http apis",
+    ),
+    "web-framework": (
+        "http services", "web services", "http apis", "rest apis", "web apis", "http endpoints",
+        "web applications", "web apps", "web backends", "serving http",
+        "building http services", "building web services", "building apis",
+    ),
+    "orm": (
+        "database access", "data access", "db access", "object-relational mapping",
+        "object relational mapping", "database access layer", "data access layer",
+        "database queries", "querying the database", "talking to the database",
+    ),
+    "datastore": ("data storage", "persistent storage", "persistence", "data persistence"),
+    "cloud-sdk": (
+        "cloud access", "cloud api calls", "cloud calls", "cloud apis",
+        "cloud interactions", "calling cloud apis", "talking to the cloud",
+        "cloud provider access",
+    ),
+    "search": ("full-text search", "full text search", "text search"),
+}  # fmt: skip
+_PURPOSE_BY_PHRASE = {_norm(p): cat for cat, phrases in PURPOSES.items() for p in phrases}
+_PURPOSE_LEAD = re.compile(r"^(?:the|a|an|our|any|all|every)\s+")
+# Words after a purpose or a category that add no restriction: where the decision holds
+# is the repository it is written in.
+_HERE_TAIL = re.compile(
+    r"\s+(?:in|within|across|throughout|for|of|at|from)\s+(?:(?:the|this|our|all|any|every)\s+)*"
+    r"(?:(?:application|production|product)\s+)?"
+    r"(?:repository|repo|codebase|code|project|projects|system|platform|product|company|"
+    r"organisation|organization|service|services|application|applications|app|apps)$"
+    r"|\s+(?:here|anywhere|everywhere)$"
+)
+
+
+def _purpose_norm(phrase: str) -> str:
+    t = _PURPOSE_LEAD.sub("", _norm(phrase))
+    t = _PURPOSE_LEAD.sub("", t)
+    return _HERE_TAIL.sub("", t).strip()
+
+
+def purpose_category(phrase: str | None) -> str | None:
+    """Category whose whole job ``phrase`` names ("outbound HTTP calls" -> http-client),
+    or None. Also None for a phrase that is itself a category name: ``category_for``
+    reads those."""
+    if not phrase:
+        return None
+    t = _purpose_norm(phrase)
+    for v in (t, t.replace("-", " ")):
+        if v in _PURPOSE_BY_PHRASE:
+            return _PURPOSE_BY_PHRASE[v]
+    return None
+
+
+_FOR_SPLIT = re.compile(r"\s+(?:for|used\s+for|used\s+in|in|of|across|within)\s+")
+
+
+def claimed_category(phrase: str | None) -> str | None:
+    """Category a claim's ``for`` / ``category`` phrase stands for, or None (L-051).
+
+    A category name ("HTTP client"), the category's whole job ("outbound HTTP calls"),
+    or a category name followed by its own job or by nothing that narrows it ("web
+    framework for HTTP services", "cloud SDK in application code", "logging library in
+    our services"). Anything else after the category name narrows the claim to
+    something the evidence does not show, and the answer is None."""
+    # the job first: "HTTP services" is what a web framework is for, although its
+    # generic tail makes category_for read "HTTP"
+    cat = purpose_category(phrase) or category_for(phrase)
+    if cat or not phrase:
+        return cat
+    t = _PURPOSE_LEAD.sub("", _norm(phrase))
+    for m in _FOR_SPLIT.finditer(t):
+        head, tail = t[: m.start()], t[m.end() :]
+        cat = category_for(head)
+        if cat is None:
+            continue
+        if (
+            purpose_category(tail) == cat
+            or _purpose_norm("x " + m.group(0).strip() + " " + tail) == "x"
+        ):
+            return cat
+    return None
+
+
 def hint_literal(term: str) -> Technology | None:
     """The literal match for a front-matter hint term that is also a language, a
     protocol or a product name (``graphql``, ``docker``, ``typescript``), or None for

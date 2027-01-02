@@ -1594,7 +1594,46 @@ _WHOLE_REPO_QUALIFIERS = frozenset(
 )
 
 
-def subject_actor(claim: Claim) -> list[str]:
+# L-051: scopes and actors that name everything the decision's repository holds rather
+# than a part of it: "our services", "production services", "the platform", "the
+# product", "any service in this repository", "application code". An ADR is written in
+# the repository it governs, so these add no restriction. One word that narrows ("new
+# services", "the checkout service", "client libraries") and the phrase is not one.
+_WHOLE_REPO_NOUNS = frozenset(
+    """service services microservice microservices system systems platform product
+    production codebase repository repo project projects application applications app apps
+    code component components module modules package packages stack""".split()
+)
+_WHOLE_REPO_WORDS = frozenset(
+    """the this these our all any every each whole entire production application product
+    source shipped deployed running anywhere everywhere in of within across""".split()
+)
+_WHOLE_REPO_TAIL = re.compile(
+    r"\s+(?:in|within|across|of)\s+(?:the|this|our)\s+(?:repository|repo|codebase|project|"
+    r"platform|product|system|company|organisation|organization)$|\s+(?:here|today)$"
+)
+
+
+def _whole_core(raw: str) -> str:
+    """``raw`` without the words that only say "in this repository" / "here"."""
+    t = " ".join(re.sub(r"[`'\".,;:()]", " ", raw.lower()).split())
+    t = re.sub(r"^(?:anywhere|everywhere)\s+(?:in|within|across)\s+", "", t)
+    prev = None
+    while prev != t:
+        prev = t
+        t = _WHOLE_REPO_TAIL.sub("", t)
+    return t
+
+
+def whole_repo_phrase(raw: str) -> bool:
+    """True when ``raw`` names the whole codebase the decision is written in (L-051)."""
+    words = _whole_core(raw).split()
+    if not words or words[-1] not in _WHOLE_REPO_NOUNS:
+        return False
+    return all(w in _WHOLE_REPO_WORDS or w in _WHOLE_REPO_NOUNS for w in words[:-1])
+
+
+def subject_actor(claim: Claim, snap: Snapshot | None = None) -> list[str]:
     """The actor a claim's ``subject`` names, when it certainly names one.
 
     ``subject`` is descriptive ("what the claim is about"), so it is never an
@@ -1623,6 +1662,17 @@ def subject_actor(claim: Claim) -> list[str]:
         or bare in _GENERIC_SUBJECTS
         or bare in _WHOLE_REPO_ACTORS
         or catalog.category_for(bare) is not None
+        # "Database access must use SQLAlchemy": the subject is what the technology is
+        # for, not a part of the repository; _require takes it as the purpose (L-051).
+        # Not for forbid: "No full-text search may use PostgreSQL" is a ban for that
+        # purpose only, which no evidence scan can apply, so it stays an actor that
+        # does not resolve (UNKNOWN).
+        # A directory or module of that name (database_access/) is a part after all.
+        or (
+            claim.kind == "require"
+            and catalog.purpose_category(bare) is not None
+            and not _names_a_part(bare, snap)
+        )
     ):
         return []
     terms = " ".join(t.lower() for t in _rule_terms(claim.rule))
@@ -1700,6 +1750,11 @@ def ambiguous_generic_actor(claim: Claim, snap: Snapshot) -> str | None:
     return bare
 
 
+def _names_a_part(name: str, snap: Snapshot | None) -> bool:
+    """True when a directory or module of the repository goes by ``name``."""
+    return snap is not None and resolve_actor([name], snap)[0] is not None
+
+
 def resolve_actor(actors: list[str], snap: Snapshot) -> tuple[Callable[[str], bool] | None, str]:
     """A path filter for the claim's actor(s), and a reason when one cannot be built.
 
@@ -1713,7 +1768,8 @@ def resolve_actor(actors: list[str], snap: Snapshot) -> tuple[Callable[[str], bo
         clean = " ".join(a.lower().split())
         if clean in _WHOLE_REPO_ACTORS or clean.removeprefix("the ") in _WHOLE_REPO_ACTORS:
             return None, ""
-        variants = _actor_variants(a)
+        # "any service in this repository": looked up as "any service" (L-051)
+        variants = _actor_variants(_whole_core(a) if whole_repo_phrase(a) else a)
         if not variants:
             return None, f"actor scope not resolvable: {a!r}"
         names |= variants
@@ -1723,6 +1779,10 @@ def resolve_actor(actors: list[str], snap: Snapshot) -> tuple[Callable[[str], bo
         for f in snap.files
         if posixpath.splitext(posixpath.basename(f.path))[0].lower() in names
     }
+    if not dirs and not stems and all(whole_repo_phrase(a) for a in actors):
+        # "the platform", "our services": no part of the repository goes by the name,
+        # so it is the repository (L-051). A directory of that name is found above.
+        return None, ""
     if not dirs and not stems:
         return None, (
             f"actor scope not resolvable: no directory or module named like "
@@ -1738,6 +1798,13 @@ def resolve_actor(actors: list[str], snap: Snapshot) -> tuple[Callable[[str], bo
 def _scope_filter(paths: list[str]):
     def where(o: _Occurrence) -> bool:
         return any(in_dir(o.path, d) for d in paths)
+
+    return where
+
+
+def _path_filter(path_in: Callable[[str], bool]):
+    def where(o: _Occurrence) -> bool:
+        return path_in(o.path)
 
     return where
 
@@ -1760,12 +1827,29 @@ def _forbid(c: _Collector, es: EvidenceSet) -> None:
     if scope_raw:
         dirs = [d for d in (resolve_dir(s, c.snap) for s in scope_raw) if d]
         wild = any(has_wildcard(x) for x in scope_raw)
-        if not dirs:
+        whole = not dirs and not wild and all(whole_repo_phrase(x) for x in scope_raw)
+        named = None
+        if whole:
+            # "all services", "every service" with a services/ directory: that
+            # directory, as for "services" (L-051, Codex on PR #61)
+            named, _ = resolve_actor(scope_raw, c.snap)
+        if named is not None:
+            where = _path_filter(named)
+            es.notes.append(
+                f"scope {', '.join(map(repr, scope_raw))} read as the directory or module of "
+                "that name"
+            )
+        elif not dirs and not whole:
             es.undecidable = _not_a_directory("scope", scope_raw)
             es.unlocated = es.undecidable
             return
-        where = _scope_filter(dirs)
-        es.notes.append(f"restricted to {', '.join(d + '/' for d in dirs)}")
+        elif whole:
+            # "in our services", "anywhere in the platform": not a directory, and not a
+            # restriction either (L-051)
+            es.notes.append(f"scope {', '.join(map(repr, scope_raw))} read as the whole repository")
+        else:
+            where = _scope_filter(dirs)
+            es.notes.append(f"restricted to {', '.join(d + '/' for d in dirs)}")
     else:
         wild = False
     hits = c.scan(_techs(res), "forbidden", where=where)
@@ -1996,6 +2080,22 @@ def _purpose_not_in_catalog(es: EvidenceSet, phrase: str) -> None:
     es.fail_closed = es.undecidable
 
 
+def _claimed_category(c: _Collector, phrase: str | None) -> str | None:
+    """``catalog.claimed_category``, unless the words after the category name are a
+    directory or module of this repository ("logging library in our services" with a
+    ``services/`` directory): then the claim is about that part only, the scan is not
+    restricted to it, and the answer is None (L-051, Codex on PR #61)."""
+    cat = catalog.claimed_category(phrase)
+    if cat is None or not phrase or catalog.category_for(phrase) is not None:
+        return cat
+    low = " ".join(phrase.lower().split())
+    for m in catalog._FOR_SPLIT.finditer(low):
+        where, why = resolve_actor([low[m.end() :]], c.snap)
+        if where is not None:
+            return None
+    return cat
+
+
 def _require(c: _Collector, es: EvidenceSet) -> None:
     rule = c.claim.rule
     res = _resolve_all(_str_list(rule.get("require")), es, hint=c)
@@ -2003,11 +2103,27 @@ def _require(c: _Collector, es: EvidenceSet) -> None:
         es.undecidable = f"cannot map {', '.join(map(repr, es.unresolved))} to a technology"
         return
     raw_for = rule.get("for") if isinstance(rule.get("for"), str) else None
-    cat = catalog.category_for(raw_for)
+    if raw_for is None and c.claim.origin == "rule":
+        # "Full-text search must use PostgreSQL": the subject of a rule claim that is the
+        # job of a category is the claim's purpose (subject_actor drops it as an actor).
+        # Its category selects the alternatives, not the required technology's own
+        # (L-051, Codex on PR #61).
+        subj = re.sub(r"^(?:the|all|every|each|any|our|no)\s+", "", c.claim.subject.lower())
+        if catalog.purpose_category(subj) is not None and not _names_a_part(subj, c.snap):
+            raw_for = subj
+    cat = _claimed_category(c, raw_for)
     if raw_for and raw_for.strip() and cat is None:
         _purpose_not_in_catalog(es, raw_for)
         return
     required = _techs(res)
+    if cat is not None and catalog.category_for(raw_for) != cat:
+        # a job read by L-051 ("database access" -> orm): its category's members are
+        # alternatives only to a required technology of that category. "Database
+        # access must use PostgreSQL" next to SQLAlchemy: the two work together.
+        members = {t.id for t in catalog.members(cat)}
+        if any(t.id not in members for t in required):
+            _purpose_not_in_catalog(es, raw_for)
+            return
     found = c.scan(required, "required")
     es.required_terms = {r.term: [t.id for t in r.technologies] for r in res}
     if not found and not c.uncitable:
@@ -2047,10 +2163,17 @@ def _only(c: _Collector, es: EvidenceSet) -> None:
         es.unlocated = es.undecidable
         return
     raw_cat = rule.get("category") if isinstance(rule.get("category"), str) else None
-    cat = catalog.category_for(raw_cat)
+    cat = _claimed_category(c, raw_cat)
     if raw_cat and raw_cat.strip() and cat is None:
         _purpose_not_in_catalog(es, raw_cat)
         return
+    if cat is not None and catalog.category_for(raw_cat) != cat:
+        # a job read by L-051 ("database access" -> orm): as in _require, its members
+        # are alternatives only to allowed technologies of that category
+        members = {t.id for t in catalog.members(cat)}
+        if any(t.id not in members for t in _techs(res)):
+            _purpose_not_in_catalog(es, raw_cat)
+            return
     if cat is None:
         own = {r.category for r in res if r.category}
         cat = own.pop() if len(own) == 1 else None
@@ -2371,7 +2494,7 @@ def collect_evidence(
     es = EvidenceSet(claim_id=claim.id, commit=snap.commit)
     c = _Collector(claim, snap, max_per_relation)
     handler = _KINDS.get(claim.kind)
-    actors = _str_list(claim.rule.get("actor")) or subject_actor(claim)
+    actors = _str_list(claim.rule.get("actor")) or subject_actor(claim, snap)
     if handler is None:
         es.undecidable = "free-form claim: no deterministic rule"
     else:
