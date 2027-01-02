@@ -24,6 +24,9 @@ ECOSYSTEM = "docker"
 _NAME = re.compile(r"^(?:docker-)?compose(?:[.-][\w.-]+)?\.ya?ml$", re.I)
 
 
+_DEFAULT = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?-(?P<default>[^${}]*)\}")
+
+
 def matches(path: str) -> bool:
     return bool(_NAME.match(PurePosixPath(path).name))
 
@@ -44,6 +47,9 @@ def parse(text: str, path: str) -> list[DependencyRef]:
             image = yscalar(img_node)
             if not image or img_node is None:
                 continue
+            # "${KAFKA_IMAGE:-bitnami/kafka}": the default is what runs unless someone
+            # overrides it (L-050, black-box round 6 R6-4)
+            image = _DEFAULT.sub(lambda m: m.group("default"), image)
             pkg, version = split_image(image)
             if not pkg:
                 continue

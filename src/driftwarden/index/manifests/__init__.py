@@ -257,6 +257,19 @@ _UNREAD_FILES: dict[str, str] = {
     "composer.json": "PHP manifest",
     # L-049 (black-box round 5 N-5): more places that declare dependencies
     "tox.ini": "tox environments",
+    # L-050 (black-box round 6 R6-8)
+    "pixi.toml": "pixi manifest",
+    "pixi.lock": "lock file",
+    "conda.yaml": "conda environment",
+    "conda.yml": "conda environment",
+    "pylock.toml": "lock file",
+    "deno.json": "Deno manifest",
+    "deno.jsonc": "Deno manifest",
+    "deno.lock": "lock file",
+    "bower.json": "Bower manifest",
+    "paket.dependencies": "Paket manifest",
+    "paket.lock": "lock file",
+    "noxfile.py": "nox sessions",
     "build.sbt": "sbt build",
     "ivy.xml": "Ivy manifest",
     "meta.yaml": "conda recipe",
@@ -270,6 +283,9 @@ _UNREAD_FILES: dict[str, str] = {
 # the text is at hand; without it the file is listed, fail closed).
 _UNREAD_NEEDS = {
     "tox.ini": re.compile(r"^\s*deps\s*=", re.M),
+    "noxfile.py": re.compile(r"\.(?:install|conda_install)\s*\("),
+    "deno.json": re.compile(r'"imports"\s*:'),
+    "deno.jsonc": re.compile(r'"imports"\s*:'),
     "meta.yaml": re.compile(r"^\s*requirements\s*:", re.M),
 }
 

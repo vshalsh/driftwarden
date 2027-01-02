@@ -12,7 +12,7 @@ Every finding comes with `file:line@commit` evidence that a deterministic verifi
 
 > 🚧 **Under active development; v0.1.0 is not released yet** (the original target, 2026-11-02, has passed). Progress is tracked in [DELIVERY_LOG.md](DELIVERY_LOG.md), and user-visible changes in [CHANGELOG.md](CHANGELOG.md).
 >
-> **Last updated 2027-01-01 (L-049, fixes for black-box round 5):** an independent tester found that a decision naming a technology by a word DriftWarden could not connect to its package ("We will not use PyTorch." with `import torch`) was reported HOLDING. Such a name is now matched through the catalog (VIOLATED), and a name nobody can map is UNKNOWN, never HOLDING. Eight smaller findings of the same round are fixed too; see [CHANGELOG.md](CHANGELOG.md) and [Known limits](#known-limits). Earlier (2026-12-22, L-041): a scan no longer runs programs named in the scanned repository's `.git/config`; see [Scanning a repository you did not create](#scanning-a-repository-you-did-not-create).
+> **Last updated 2027-01-02 (L-050, fixes for black-box round 6):** a second independent re-test found two more ways to a false HOLDING: a name written with a slash ("We will not use requests/httpx.") and a technology used through a client library the catalog did not list (Redis through `django-redis`). Both are fixed, with six smaller findings; on the tester's 425 technology and library pairs HOLDING went from 76 to 0. A client library that is not in the catalog and is not named after the technology is still a [known limit](#known-limits). See [CHANGELOG.md](CHANGELOG.md). Earlier (2027-01-01, L-049): a name nobody can map is UNKNOWN, never HOLDING. Earlier (2026-12-22, L-041): a scan no longer runs programs named in the scanned repository's `.git/config`; see [Scanning a repository you did not create](#scanning-a-repository-you-did-not-create).
 
 ## Quick start
 
@@ -86,7 +86,26 @@ is listed but never judged.
   (`pip install requests`, `npm install x`, `apt-get install ...`), `build.sbt`,
   `ivy.xml`, a conda `meta.yaml`, `pubspec.yaml`, `mix.exs`, `Package.swift` and
   `Podfile`. An npm alias (`"underscore": "npm:lodash@^4"`) is read as the package it
-  installs (`lodash`).
+  installs (`lodash`). Since L-050 the list also has `pixi.toml`, `conda.yaml`,
+  `pylock.toml`, `deno.json`, `bower.json`, `paket.dependencies`, `noxfile.py`,
+  `[tool.uv.sources]`, an `-r` include of a file that is missing, and install commands
+  (`pip install x`, `npm install x`, `conda install x`) in a Makefile, a shell script or a
+  CI workflow. **If the forbidden name itself appears in one of these unread places, the
+  claim is UNKNOWN, not HOLDING**: `'requests' is named in Makefile:2, which declares or
+  installs dependencies in a form the rules do not read`. Read as dependencies since
+  L-050: requirement files named `reqs.txt`, `requirements.prod` or `*.pip`, or anywhere
+  under a `requirements/` directory; a requirement given as a repository URL or an
+  archive path (named after the repository or the file); an npm dependency taken from a
+  repository; the target of a `go.mod` `replace`. Still not read and not named: Gradle
+  custom configurations, a dependency held in a Gradle variable, a vendored Go module
+  without `go.mod`, npm `bundledDependencies`.
+- **Infrastructure is matched by container image and Terraform provider.** A technology
+  that is only named in a Terraform resource (`aws_dynamodb_table`), a Kubernetes custom
+  resource (`kind: Kafka`), a Helm chart or a CloudFormation template is not a finding,
+  and it is not an absence either: a forbid claim that found nothing else is UNKNOWN and
+  cites the line (L-050). This applies to technologies that can be deployed (databases,
+  caches, queues, search engines, cloud services), not to libraries: `requests:` in a
+  Kubernetes manifest says nothing about the `requests` package.
 - **Excluded directories match at any depth.** `build/**`, `dist/**`, `venv/**` and the
   other `name/**` patterns of `exclude` leave out every directory of that name, so a
   committed package `src/app/build/` is not read. When source files or manifests were left
@@ -113,11 +132,22 @@ is listed but never judged.
   finding nothing proves nothing. This costs some true HOLDINGs: "We will not use Dask."
   in a repository without Dask is now UNKNOWN. Three spellings keep the HOLDING: a package
   name the catalog itself lists (`boto3`, `psycopg2`), a package coordinate
-  (`@scope/name`, `github.com/x/y`, `group:artifact`), and a front-matter hint
+  (`@scope/name`, a module path that starts with a host name such as `github.com/x/y`, a
+  Maven `group.id:artifact`; since L-050 a bare `a/b` or `a:b` is not a coordinate:
+  "requests/httpx" forbids both, "db:oracle" is UNKNOWN), and a front-matter hint
   (`driftwarden:` / `  forbid: [dask]` in the ADR's YAML front matter), which is the
   team's own machine-readable rule. For "only X as a datastore", a HOLDING verdict lists
   the packages the catalog could not classify (`scope: 2 package(s) the catalog does not
   know were not classified as datastore or not: leveldb, plyvel`).
+- **A client library the catalog does not list can hide a technology.** The catalog
+  lists the usual clients of each technology (for Redis: `redis`, `ioredis`, `jedis`,
+  `django-redis`, `rq`, `bullmq` and more). A package it does not list, whose name
+  contains the technology's name (`acme-redis-pool`), keeps a forbid claim at UNKNOWN
+  (L-050). **A package it does not list and that is not named after the technology is
+  not noticed: the claim is HOLDING.** If your code reaches a datastore through an
+  in-house or unusual wrapper, name the wrapper in a front-matter hint
+  (`forbid: [acme_cache]`). A literal package name matches its distribution and its
+  module (`python-dateutil` / `dateutil`, `psycopg2` / `psycopg2-binary`).
 - **Technologies are matched per ecosystem.** `requests` in an ADR is the Python package;
   `require('requests')` in JavaScript is a different (npm) package of the same name, so it
   does not break "We will not use requests.".
@@ -273,7 +303,10 @@ git call DriftWarden makes:
 - refuses a revision or commit that starts with `-` before git sees it;
 - ignores the repository's replacement objects (`refs/replace`, through
   `GIT_NO_REPLACE_OBJECTS`; L-049), which could make git hand out a clean tree for a
-  HEAD commit that holds a violation.
+  HEAD commit that holds a violation;
+- refuses a repository whose configuration points the work tree somewhere else
+  (`core.worktree`; L-050): the scan would read another directory's files and report them
+  under this repository's name. The scan ends with an error, exit 2.
 
 What this does not cover: your own global and system git configuration is trusted. A
 partial clone may still fetch a missing object from its configured remote. Because filters

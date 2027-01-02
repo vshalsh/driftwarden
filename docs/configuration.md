@@ -144,8 +144,26 @@ that is not in the catalog is tried as a package name exactly as written:
 | The word is | Something in the repository has that name | Nothing has that name |
 |---|---|---|
 | a catalog technology ("PyTorch", "SQL Server", "requests") | VIOLATED / DRIFTING | HOLDING |
-| a package name the catalog lists (`boto3`), a coordinate (`@scope/name`, `github.com/x/y`, `group:artifact`), or a term of a front-matter hint | VIOLATED / DRIFTING | HOLDING |
-| any other word ("Dask", "Frobnicate") | VIOLATED / DRIFTING | **UNKNOWN** "cannot map": the package may go by another name |
+| a package name the catalog lists (`boto3`), a coordinate (`@scope/name`, `github.com/x/y`, `group.id:artifact`), or a term of a front-matter hint | VIOLATED / DRIFTING | HOLDING |
+| two known names joined by a slash ("requests/httpx", "Kafka/RabbitMQ"; L-050) | each part is judged as above | HOLDING |
+| any other word ("Dask", "Frobnicate"), including one with a slash or a colon that is not a coordinate ("db:oracle") | VIOLATED / DRIFTING | **UNKNOWN** "cannot map": the package may go by another name |
+
+"Nothing has that name" is not always the end (L-050). A forbid claim that found nothing
+is UNKNOWN, not HOLDING, when:
+
+- a package is present whose name contains the technology's name and which the catalog
+  does not list (`acme-redis-pool` for Redis; `requests-oauthlib` for a literal
+  `requests`);
+- the name appears in a dependency file the rules do not read (`pixi.toml`,
+  `[tool.uv.sources]`, ...) or on a line that runs an installer (`pip install requests`
+  in a Makefile, a shell script, a CI workflow or a Dockerfile);
+- the technology can be deployed and is named in a Terraform, YAML or JSON file
+  (`aws_dynamodb_table`, `kind: Kafka`);
+- a generic client that can reach it is present (`boto3` for DynamoDB, a PostgreSQL
+  driver for TimescaleDB).
+
+A client library that the catalog does not list and that is not named after the
+technology is not noticed. Name it in a hint.
 
 To get a verdict for a package the catalog does not know, state the rule as a hint in the
 ADR's YAML front matter, with the package name as it is declared or imported:

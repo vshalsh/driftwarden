@@ -68,7 +68,7 @@ from __future__ import annotations
 import fnmatch
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # --------------------------------------------------------------------------- types
 
@@ -177,6 +177,9 @@ _AWS_GENERIC = (
     "py:boto3", "py:botocore", "py:aioboto3", "py:aiobotocore", "py:boto", "npm:aws-sdk",
     "maven:com.amazonaws:aws-java-sdk", "maven:com.amazonaws:aws-java-sdk-bundle",
     "maven:software.amazon.awssdk:aws-sdk-java", "nuget:awssdk.core",
+    "go:github.com/aws/aws-sdk-go", "go:github.com/aws/aws-sdk-go/aws*",
+    "go:github.com/aws/aws-sdk-go-v2", "go:github.com/aws/aws-sdk-go-v2/aws*",
+    "go:github.com/aws/aws-sdk-go-v2/config*",
 )  # fmt: skip
 
 TECHNOLOGIES: list[Technology] = [
@@ -289,6 +292,9 @@ TECHNOLOGIES: list[Technology] = [
     )),
     _T("couchdb", "datastore", ("couchdb",), ("pypi:couchdb", "py:couchdb", "docker:couchdb")),
     _T("tinydb", "datastore", ("tinydb",), ("pypi:tinydb", "py:tinydb")),
+    _T("timescaledb", "datastore", ("timescaledb", "timescale db", "timescale"), (
+        "docker:timescaledb", "docker:timescaledb-ha", "terraform:*timescale/timescale",
+    )),
     _T("cockroachdb", "datastore", ("cockroachdb", "cockroach db"), (
         "pypi:sqlalchemy-cockroachdb", "py:sqlalchemy_cockroachdb",
         "go:github.com/cockroachdb/cockroach-go*", "docker:cockroach",
@@ -328,6 +334,14 @@ TECHNOLOGIES: list[Technology] = [
         "maven:org.springframework.boot:spring-boot-starter-amqp",
         "go:github.com/rabbitmq/amqp091-go*", "go:github.com/streadway/amqp*",
         "nuget:rabbitmq.client*", "docker:rabbitmq",
+    )),
+    _T("google-pubsub", "queue", (
+        "google pub/sub", "google pubsub", "cloud pub/sub", "gcp pub/sub", "google cloud pub/sub",
+        "pubsub",
+    ), (
+        "pypi:google-cloud-pubsub", "py:google.cloud.pubsub*", "npm:@google-cloud/pubsub",
+        "maven:com.google.cloud:google-cloud-pubsub*", "java:com.google.cloud.pubsub*",
+        "go:cloud.google.com/go/pubsub*", "nuget:google.cloud.pubsub*",
     )),
     _T("nats", "queue", ("nats", "nats.io"), (
         "pypi:nats-py", "py:nats", "npm:nats", "maven:io.nats:*", "java:io.nats*",
@@ -470,6 +484,7 @@ TECHNOLOGIES: list[Technology] = [
     _T("pytorch", None, ("pytorch", "torch"), ("pypi:torch", "py:torch")),
     _T("tensorflow", None, ("tensorflow",), (
         "pypi:tensorflow", "pypi:tensorflow-cpu", "pypi:tensorflow-gpu", "py:tensorflow",
+        "pypi:tf-nightly", "pypi:tf-nightly-cpu", "pypi:tensorflow-macos", "pypi:tensorflow-intel",
         "npm:@tensorflow/*",
     )),
     _T("opencv", None, ("opencv", "open cv"), (
@@ -572,10 +587,125 @@ def register_technology(tech: Technology, *, replace: bool = False) -> None:
         _BY_ALIAS[_norm(a)] = tech
 
 
+# L-050 (black-box round 6, R6-2): client libraries that reach a technology and were
+# not listed, so "We will not use Redis." read HOLDING next to ``django-redis``. Kept
+# apart from the table above so the additions of that round stay visible. A Python
+# entry "dist=module" names the distribution and the module it is imported as.
+_MORE_CLIENTS: dict[str, tuple[str, ...]] = {
+    "redis": (
+        "pypi:django-redis=django_redis", "pypi:rq", "pypi:hiredis", "pypi:flask-redis=flask_redis",
+        "pypi:redis-om=redis_om", "pypi:coredis", "pypi:walrus", "pypi:django-rq=django_rq",
+        "pypi:fakeredis", "npm:bullmq", "npm:bull", "npm:connect-redis", "npm:@upstash/redis",
+        "npm:@redis/*", "npm:redis-om", "npm:cache-manager-redis-store", "maven:org.redisson:*",
+        "java:org.redisson*", "go:github.com/redis/rueidis*", "go:github.com/rueian/rueidis*",
+    ),
+    "sqlalchemy": ("pypi:flask-sqlalchemy=flask_sqlalchemy", "pypi:sqlmodel", "pypi:geoalchemy2"),
+    "elasticsearch": (
+        "pypi:elasticsearch-dsl=elasticsearch_dsl", "pypi:elasticsearch7", "pypi:elasticsearch8",
+        "pypi:django-elasticsearch-dsl=django_elasticsearch_dsl", "npm:elasticsearch",
+        "go:github.com/olivere/elastic*", "go:gopkg.in/olivere/elastic*",
+    ),
+    "kafka": (
+        "pypi:faust", "pypi:faust-streaming=faust", "pypi:pykafka", "npm:kafka-node",
+        "npm:@confluentinc/kafka-javascript", "maven:io.projectreactor.kafka:*",
+        "java:reactor.kafka*", "go:github.com/twmb/franz-go*", "docker:cp-server",
+    ),
+    "postgresql": (
+        "pypi:aiopg", "pypi:pgvector", "pypi:psycopg-pool=psycopg_pool", "pypi:psycopg2cffi",
+        "npm:pg-pool", "npm:slonik", "npm:@neondatabase/serverless", "npm:pg-native",
+        "npm:pg-cursor", "maven:io.r2dbc:r2dbc-postgresql", "java:io.r2dbc.postgresql*",
+        "go:github.com/go-pg/pg*", "go:gorm.io/driver/postgres*",
+        "go:github.com/uptrace/bun/driver/pgdriver*", "docker:postgis", "docker:timescaledb",
+        "docker:timescaledb-ha", "docker:pgvector",
+    ),
+    "mongodb": (
+        "pypi:odmantic", "pypi:djongo", "pypi:flask-pymongo=flask_pymongo", "npm:monk",
+        "npm:@typegoose/typegoose", "npm:@nestjs/mongoose", "maven:dev.morphia.morphia:*",
+        "maven:org.mongodb.morphia:*", "java:dev.morphia*", "java:org.mongodb.morphia*",
+        "go:gopkg.in/mgo.v2*", "go:github.com/globalsign/mgo*",
+    ),
+    "rabbitmq": ("pypi:amqp", "pypi:aiormq", "pypi:rabbitpy", "npm:rhea"),
+    "log4j": ("maven:log4j:log4j", "java:org.apache.log4j*"),
+    "sqlite": (
+        "pypi:apsw", "pypi:sqlite-utils=sqlite_utils", "npm:sql.js", "go:modernc.org/sqlite*",
+        "go:gorm.io/driver/sqlite*",
+    ),
+    "mssql": ("pypi:mssql-django=mssql",),
+    "mysql": ("pypi:asyncmy", "docker:percona", "docker:percona-server"),
+    "memcached": (
+        "pypi:aiomcache", "maven:net.spy:spymemcached", "java:net.spy.memcached*",
+    ),
+    "neo4j": ("pypi:neomodel",),
+    "cassandra": ("pypi:cqlengine",),
+    "dynamodb": ("npm:dynamoose", "pypi:pynamodb"),
+    "s3": (
+        "pypi:minio", "npm:minio", "go:github.com/minio/minio-go*", "docker:minio",
+        "maven:io.minio:minio", "java:io.minio*",
+    ),
+    "react": ("npm:react-dom", "npm:preact"),
+    "couchdb": ("npm:nano",),
+}  # fmt: skip
+
+# Databases that speak another one's protocol (L-050): host -> the ones built on it.
+_BUILT_ON: dict[str, tuple[str, ...]] = {
+    "postgresql": ("timescaledb",),
+}
+
+# ODBC reaches SQL Server (and others) with no package of its own.
+_MORE_VIA: dict[str, tuple[str, ...]] = {
+    "mssql": ("pypi:pyodbc", "py:pyodbc", "npm:odbc"),
+}
+
+
+def _expand_clients(entries: Iterable[str]) -> tuple[str, ...]:
+    out: list[str] = []
+    for e in entries:
+        ns, _, name = e.partition(":")
+        if ns != "pypi":
+            out.append(e)
+            continue
+        dist, _, module = name.partition("=")
+        module = module or dist.replace("-", "_")
+        out += [f"pypi:{dist}", f"py:{module}", f"py:{module}.*"]
+    return tuple(dict.fromkeys(out))
+
+
+def _with_more_clients(techs: list[Technology]) -> list[Technology]:
+    out = []
+    by_id = {t.id: t for t in techs}
+    for base, ids in _BUILT_ON.items():
+        # an extension or a distribution of another database is reached with that
+        # database's own clients: they show it may be in use, not that it is
+        host = by_id[base]
+        clients = tuple(
+            dict.fromkeys(
+                p
+                for p in (*host.patterns, *_expand_clients(_MORE_CLIENTS.get(base, ())))
+                if not p.startswith(("docker:", "terraform:"))
+            )
+        )
+        for tid in ids:
+            by_id[tid] = replace(by_id[tid], via=(*by_id[tid].via, *clients))
+    techs = [by_id[t.id] for t in techs]
+    for t in techs:
+        more, via = _MORE_CLIENTS.get(t.id), _MORE_VIA.get(t.id)
+        if more or via:
+            t = replace(
+                t,
+                patterns=tuple(dict.fromkeys((*t.patterns, *_expand_clients(more or ())))),
+                via=tuple(dict.fromkeys((*t.via, *(via or ())))),
+            )
+        out.append(t)
+    missing = (set(_MORE_CLIENTS) | set(_MORE_VIA)) - {t.id for t in techs}
+    if missing:
+        raise ValueError(f"extra clients for unknown technologies: {sorted(missing)}")
+    return out
+
+
 def _build() -> None:
     for cat, phrases in list(CATEGORIES.items()):
         register_category(cat, phrases)
-    initial = list(TECHNOLOGIES)
+    initial = _with_more_clients(list(TECHNOLOGIES))
     TECHNOLOGIES.clear()
     for t in initial:
         register_technology(t)
@@ -640,6 +770,15 @@ def literal_technology(term: str) -> Technology | None:
     if len(parts) > 1 and any(p in _FILLER_PARTS for p in parts):
         return None  # "cache-as-database" is prose, not a package
     py = t.replace("-", "_")
+    # A Python distribution and the module it installs often differ (python-dateutil is
+    # imported as dateutil; psycopg2-binary installs psycopg2): the literal matches both
+    # sides of the pairs it knows (L-050, black-box round 6 R6-3).
+    dist = _pep503(t)
+    other: list[str] = [f"pypi:{t}-binary"]
+    for module in _DIST_MODULES.get(dist, ()):
+        other += [f"py:{module}", f"py:{module}.*"]
+    for d in _MODULE_DISTS.get(py, ()):
+        other.append(f"pypi:{d}")
     return Technology(
         id=t,
         category=None,
@@ -647,10 +786,34 @@ def literal_technology(term: str) -> Technology | None:
         patterns=(
             f"pypi:{t}", f"py:{py}", f"py:{py}.*", f"npm:{t}", f"go:{t}", f"go:{t}/*",
             f"maven:{t}", f"maven:*:{t}", f"java:{t}", f"java:{t}.*", f"nuget:{t}",
-            f"docker:{t}", f"terraform:{t}", f"terraform:*/{t}",
+            f"docker:{t}", f"terraform:{t}", f"terraform:*/{t}", *other,
         ),
         literal=True,
     )  # fmt: skip
+
+
+# Python distribution (PEP 503 form) -> the modules it is imported as, where the two
+# differ. Not complete, and it cannot be: a pair that is missing is caught by
+# ``related_name`` as UNKNOWN when the names resemble each other.
+_DIST_MODULES: dict[str, tuple[str, ...]] = {
+    "python-dateutil": ("dateutil",), "attrs": ("attr", "attrs"), "pyyaml": ("yaml",),
+    "beautifulsoup4": ("bs4",), "pillow": ("PIL",), "scikit-learn": ("sklearn",),
+    "opencv-python": ("cv2",), "opencv-python-headless": ("cv2",), "pyjwt": ("jwt",),
+    "python-dotenv": ("dotenv",), "python-jose": ("jose",), "pycryptodome": ("Crypto",),
+    "pyzmq": ("zmq",), "protobuf": ("google.protobuf",), "msgpack-python": ("msgpack",),
+    "python-magic": ("magic",), "pyserial": ("serial",), "python-multipart": ("multipart",),
+    "pymysql": ("pymysql",), "mysqlclient": ("MySQLdb",), "psycopg2-binary": ("psycopg2",),
+    "psycopg-binary": ("psycopg",), "ruamel-yaml": ("ruamel",), "setuptools": ("pkg_resources",),
+    "python-memcached": ("memcache",), "pyopenssl": ("OpenSSL",), "python-ldap": ("ldap",),
+    "scikit-image": ("skimage",), "faiss-cpu": ("faiss",), "grpcio": ("grpc",),
+    "websocket-client": ("websocket",), "python-slugify": ("slugify",),
+    "python-json-logger": ("pythonjsonlogger",), "py-redis": ("redis",),
+}  # fmt: skip
+_MODULE_DISTS: dict[str, tuple[str, ...]] = {}
+for _d, _mods in _DIST_MODULES.items():
+    for _m in _mods:
+        _MODULE_DISTS.setdefault(_m.lower().replace(".", "_"), ())
+        _MODULE_DISTS[_m.lower().replace(".", "_")] += (_d,)
 
 
 def resolve(term: str) -> Resolution | None:
@@ -706,12 +869,85 @@ def known_package(term: str) -> bool:
     Any other literal is only a guess that the ADR's word is the package name
     ("PyTorch" is imported as ``torch``): see ``judge.evidence`` (L-049)."""
     t = _norm(term)
-    if t.startswith("@") or "/" in t or ":" in t:
-        # a coordinate (@aws-sdk/client-s3, github.com/x/y, group:artifact, hashicorp/aws)
-        # is written as the package itself; no product is called that
-        return True
     names = _exact_names()
-    return t in names or _pep503(t) in names
+    if t in names or _pep503(t) in names:
+        return True
+    return is_coordinate(t)
+
+
+_SCOPED = re.compile(r"^@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$")
+_HOST_PATH = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+/\S+$")  # github.com/x/y, gorm.io/gorm
+_GROUP_ARTIFACT = re.compile(r"^[a-z0-9_-]+(?:\.[a-z0-9_-]+)+:[a-z0-9._-]+$")  # org.x:artifact
+
+
+def is_coordinate(term: str) -> bool:
+    """True when ``term`` is written as a package coordinate and cannot be anything
+    else: an npm scope (``@aws-sdk/client-s3``), a module path that starts with a host
+    name (``github.com/x/y``), or a Maven ``group.id:artifact`` with a dotted group.
+    A bare ``a/b`` or ``a:b`` is not one: people write "requests/httpx" for "requests or
+    httpx" and "Pub/Sub" for a product (L-050, black-box round 6 R6-1)."""
+    t = _norm(term)
+    return bool(_SCOPED.match(t) or _HOST_PATH.match(t) or _GROUP_ARTIFACT.match(t))
+
+
+def alternatives(term: str) -> list[str] | None:
+    """The parts of an "a/b" term when every part is a name the catalog knows (an alias,
+    or a package it spells out) and the whole is not a coordinate: "requests/httpx",
+    "Flask/Django", "Kafka/RabbitMQ". None otherwise ("Pub/Sub", "hashicorp/aws")."""
+    t = _norm(term)
+    if "/" not in t or is_coordinate(t) or t in _exact_names() or t in _BY_ALIAS:
+        return None
+    parts = [p.strip() for p in t.split("/")]
+    if len(parts) < 2 or not all(parts):
+        return None
+    for part in parts:
+        if any(v in _BY_ALIAS for v in _variants(part)):
+            continue
+        if part in _exact_names() or _pep503(part) in _exact_names():
+            continue
+        return None
+    return parts
+
+
+_STEM_PREFIX = re.compile(r"^(?:python|py|node|go|lib|aio|django|flask)[-_.]?(?=[a-z]{4})")
+_STEM_SUFFIX = re.compile(r"(?:[-_.]?(?:python|py|js|binary|client|core|lib|sdk)|[-_.]?v?\d+|s)$")
+
+
+def _stem(name: str) -> str:
+    """``name`` without the decorations package names carry: ``python-dateutil`` ->
+    ``dateutil``, ``elasticsearch7`` -> ``elasticsearch``, ``attrs`` -> ``attr``."""
+    t = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    for _ in range(3):
+        new = _STEM_SUFFIX.sub("", _STEM_PREFIX.sub("", t)).strip("-")
+        if new == t or len(new) < 3:
+            break
+        t = new
+    return t.replace("-", "")
+
+
+def related_name(tech: Technology, name: str) -> bool:
+    """True when the package or module ``name`` looks like it belongs to ``tech`` although
+    no pattern of ``tech`` matches it: the technology's own name is part of it
+    (``django-redis``, ``reactor-kafka``, ``elasticsearch7`` for Redis, Kafka,
+    Elasticsearch), or the two names differ only by the usual decorations
+    (``python-dateutil`` / ``dateutil``, ``attrs`` / ``attr``). Such a package is a
+    reason not to claim the technology is absent (L-050, R6-2 and R6-3). A guess by
+    spelling: it is used to withhold HOLDING, never to report a violation."""
+    n = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    if not n:
+        return False
+    flat, tokens, stem = n.replace("-", ""), n.split("-"), _stem(name)
+    for alias in dict.fromkeys((tech.id, *tech.aliases)):
+        a = re.sub(r"[^a-z0-9]+", "", alias.lower())
+        if len(a) < 3:
+            continue
+        if a == stem or _stem(alias) == stem:
+            return True
+        if len(a) >= 5 and a in flat:
+            return True
+        if a in tokens or any(_stem(tok) == a for tok in tokens):
+            return True
+    return False
 
 
 # --------------------------------------------------------------------------- matching

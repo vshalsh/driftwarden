@@ -78,12 +78,65 @@ def parse_requirement(req: str) -> tuple[str, str | None] | None:
 # --------------------------------------------------------------------------- requirements
 
 
+_NOT_REQUIREMENTS = frozenset(
+    "md rst py json yml yaml toml html htm lock cfg ini adoc pdf docx csv xml sh".split()
+)
+_REQ_NAME = re.compile(r"^reqs?(?:[-_.].*)?\.(?:txt|in|pip)$")
+
+
 def matches_requirements(path: str) -> bool:
+    """Requirement files by name: ``requirements*.txt`` / ``*.in``, ``constraints.txt``,
+    any ``.txt`` / ``.in`` / ``.pip`` under a ``requirements/`` directory, and (L-050,
+    black-box round 6 R6-8) ``reqs.txt``, ``requirements.prod``, ``*.pip``."""
     p = PurePosixPath(path)
     name = p.name.lower()
     if name.endswith((".txt", ".in")) and ("requirements" in name or name == "constraints.txt"):
         return True
-    return p.parent.name.lower() == "requirements" and name.endswith((".txt", ".in"))
+    if name.endswith(".pip") or _REQ_NAME.match(name):
+        return True
+    if name.startswith("requirements.") and name.rsplit(".", 1)[-1] not in _NOT_REQUIREMENTS:
+        return True
+    return name.endswith((".txt", ".in", ".pip")) and "requirements" in (
+        part.lower() for part in p.parts[:-1]
+    )
+
+
+# The project a requirement given as a repository or an archive installs: the
+# repository name, or the name part of a wheel / sdist file name.
+_VCS_NAME = re.compile(
+    r"^(?:git|hg|svn|bzr)\+\S*?/(?P<name>[A-Za-z0-9._-]+?)(?:\.git)?/?(?:@[^/#]*)?(?:#.*)?$"
+)
+_ARCHIVE_NAME = re.compile(
+    r"(?:^|/)(?P<name>[A-Za-z0-9][A-Za-z0-9._]*?(?:-[A-Za-z][A-Za-z0-9._]*)*)-\d[^/]*"
+    r"\.(?:whl|tar\.gz|tar\.bz2|zip|tgz)(?:[#?].*)?$"
+)
+
+
+def _url_name(body: str) -> str | None:
+    m = _VCS_NAME.match(body) or _ARCHIVE_NAME.search(body)
+    return m.group("name") if m else None
+
+
+def included_files(text: str, path: str) -> list[str]:
+    """Repository paths a requirements file pulls in with ``-r`` / ``-c``."""
+    base = PurePosixPath(path).parent
+    out: list[str] = []
+    for raw in split_lines(text):
+        m = _INCLUDE.match(re.sub(r"(^|\s)#.*$", "", raw).strip())
+        if not m:
+            continue
+        target = m.group("file").strip("\"'")
+        if "://" in target or target.startswith(("/", "$", "~")):
+            continue
+        parts: list[str] = []
+        for seg in (base / target).parts:
+            if seg == "..":
+                if parts:
+                    parts.pop()
+            elif seg not in (".", "/"):
+                parts.append(seg)
+        out.append("/".join(parts))
+    return list(dict.fromkeys(out))
 
 
 def parse_requirements(text: str, path: str) -> list[DependencyRef]:
@@ -103,18 +156,20 @@ def parse_requirements(text: str, path: str) -> list[DependencyRef]:
         if body.startswith("-"):
             # -r/-c includes, --index-url etc. are not dependencies; -e VCS with #egg is.
             opt = re.match(r"^(?:-e|--editable)(?:\s*=\s*|\s+)(?P<url>\S.*)$", body)
-            m = _EGG.search(opt.group("url")) if opt else None
-            if opt and m:
-                refs.append(
-                    _ref(m.group("name"), "@ " + opt.group("url").strip(), path, start + 1, None)
-                )
+            url = opt.group("url").strip() if opt else ""
+            m = _EGG.search(url) if opt else None
+            name = m.group("name") if m else _url_name(url.split()[0]) if url else None
+            if name:
+                refs.append(_ref(name, "@ " + redact_secrets(url), path, start + 1, None))
             continue
         body = re.split(r"\s+--?[a-z]", body, maxsplit=1)[0]  # per-line options (--hash=...)
         parsed = parse_requirement(body)
         if parsed is None:
             m = _EGG.search(body)
-            if m:  # bare VCS URL with #egg=
-                refs.append(_ref(m.group("name"), "@ " + body, path, start + 1, None))
+            # a bare VCS URL with #egg=, else named after the repository or the archive
+            name = m.group("name") if m else _url_name(body)
+            if name:
+                refs.append(_ref(name, "@ " + redact_secrets(body), path, start + 1, None))
             continue
         refs.append(_ref(parsed[0], parsed[1], path, start + 1, None))
     return refs
@@ -306,7 +361,12 @@ def unread_pyproject(text: str, path: str) -> list[str]:
         for e in envs.values()
     ):
         out.append("tool.hatch.envs dependencies")
-    for keys in (("pdm", "dev-dependencies"), ("uv", "dev-dependencies"), ("tox",)):
+    for keys in (
+        ("pdm", "dev-dependencies"),
+        ("uv", "dev-dependencies"),
+        ("uv", "sources"),
+        ("tox",),
+    ):
         if table(*keys):
             out.append("tool." + ".".join(keys))
     return out

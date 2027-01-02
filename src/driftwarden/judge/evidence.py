@@ -156,6 +156,7 @@ from driftwarden.index.manifests import (
     scan_manifest_files,
     unread_dependency_file,
 )
+from driftwarden.index.manifests import python as python_manifest
 from driftwarden.index.manifests import terraform as terraform_manifest
 from driftwarden.index.vendored import is_vendored
 from driftwarden.judge import catalog
@@ -207,6 +208,171 @@ DEFAULT_MAX_KEYWORDS = 10
 # --------------------------------------------------------------------------- snapshot
 
 
+# --------------------------------------------------------------------------- mentions
+#
+# L-050 (black-box round 6, R6-4 and R6-8). The rules read dependencies from manifests
+# they can parse, and infrastructure from image names and Terraform provider sources.
+# A technology can also be named where neither looks: a Terraform resource
+# (``aws_dynamodb_table``), a Helm chart, a Kubernetes custom resource, an install
+# command in a Makefile, a manifest of an ecosystem without a parser. Such a line does
+# not show a violation, and it is not nothing either: a forbid claim that found no
+# evidence and whose technology is named in one of these places is UNKNOWN.
+
+_WORD = re.compile(r"[a-z0-9]+")
+_INSTALLERS = frozenset(
+    "pip pip3 pipx uv poetry pdm conda mamba micromamba pixi npm pnpm yarn bun gem cargo "
+    "apt apk brew dnf yum go".split()
+)  # "apt-get install" reads as apt, get, install
+_INSTALL_VERBS = frozenset({"install", "add", "get", "i"})
+INFRA_LANGUAGES = frozenset({"terraform", "hcl", "yaml", "json"})
+INSTALL_LANGUAGES = frozenset({"make", "shell", "yaml", "dockerfile", "json", "powershell"})
+_INSTALL_SCRIPTS = frozenset({"noxfile.py", "tasks.py", "fabfile.py", "dodo.py"})
+MENTIONS_PER_WORD = 3
+
+
+def words(text: str) -> list[str]:
+    """Lower-case runs of letters and digits: ``aws_dynamodb_table`` -> aws, dynamodb,
+    table; ``django-redis`` -> django, redis."""
+    return _WORD.findall(text.lower())
+
+
+_SYSTEM_INSTALLERS = frozenset("apt apk brew dnf yum".split())
+_INSTALL_CMD = re.compile(
+    r"\b(?P<tool>pip3?|pipx|uv(?:\s+pip)?|poetry|pdm|conda|mamba|micromamba|pixi|npm|pnpm"
+    r"|yarn|bun|gem|cargo|go)[\s\"',]+(?:install|add|get|i)\b(?P<args>[^&|;#]*)"
+    r"|\bsession\.(?:install|conda_install)\((?P<call>[^)]*)"
+)
+_ARG_TAKING = frozenset(
+    "-i --index-url --extra-index-url -f --find-links -t --target --prefix --python "
+    "-c --constraint -e --editable --root --cache-dir --platform --registry -g".split()
+)
+
+
+def _names_a_package(line: str) -> bool:
+    """True when an install command on ``line`` names something to install that no
+    parser reads: a package, or a requirements file under a name the scan does not
+    take. ``pip install -r requirements.txt``, ``pip install -e .`` and a bare
+    ``npm install`` name nothing new."""
+    for m in _INSTALL_CMD.finditer(line):
+        args = re.split(r"[\s\"',\[\]]+", (m.group("args") or m.group("call") or "").strip())
+        skip = False
+        for a in args:
+            if not a:
+                continue
+            if skip:
+                skip = False
+                continue
+            if a in ("-r", "--requirement"):
+                skip = True
+                i = args.index(a)
+                target = args[i + 1] if i + 1 < len(args) else ""
+                if target and not python_manifest.matches_requirements(target):
+                    return True
+                continue
+            if a.startswith("-"):
+                skip = a in _ARG_TAKING
+                continue
+            if a.startswith((".", "/", "$", "\\")) or not re.search(r"[A-Za-z]", a):
+                continue
+            return True
+    return False
+
+
+_LINE_COMMENT = re.compile(r"(?:^|\s)(?:#|//)(?![!{])")
+
+
+def _is_install_line(toks: list[str]) -> bool:
+    for i, t in enumerate(toks):
+        if t in _INSTALLERS and any(v in _INSTALL_VERBS for v in toks[i + 1 : i + 4]):
+            return True
+        if t == "session" and toks[i + 1 : i + 2] in (["install"], ["conda"]):
+            return True  # nox: session.install("requests")
+    return False
+
+
+@dataclass
+class Mentions:
+    """Where words occur in files the rules do not read for evidence: ``declared``
+    (dependency files without a parser, and lines that run an installer) and ``infra``
+    (Terraform, YAML and JSON files). ``word -> [(path, line number)]``, the first few."""
+
+    declared: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
+    infra: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
+    install_files: list[str] = field(default_factory=list)
+
+
+def _index_words(index: dict[str, list[tuple[str, int]]], toks: list[str], at: tuple[str, int]):
+    for t in dict.fromkeys(toks):
+        seen = index.setdefault(t, [])
+        if len(seen) < MENTIONS_PER_WORD:
+            seen.append(at)
+
+
+def build_mentions(snap: Snapshot) -> Mentions:
+    out = Mentions()
+    partly_read = {m.path for m in snap.manifests if m.unread}
+    for f in snap.files:
+        if f.is_symlink or is_vendored(f.path) or "node_modules/" in f"/{f.path}":
+            continue
+        text = snap.texts.get(f.path)
+        if text is None:
+            continue
+        name = f.path.rsplit("/", 1)[-1].lower()
+        kind = unread_dependency_file(f.path, text)
+        lock = kind == "lock file"
+        # a file that declares dependencies and is not read, or is read only in part
+        declares = (kind is not None and not lock) or f.path in partly_read
+        infra = f.language in INFRA_LANGUAGES and not lock and not declares
+        installs = f.language in INSTALL_LANGUAGES or name in _INSTALL_SCRIPTS
+        if not (declares or infra or installs):
+            continue
+        named = False
+        for n, raw in enumerate(snap.lines(f.path) or [], 1):
+            # a comment names nothing that is declared or deployed ("# mysql image removed")
+            line = raw if f.language == "json" else _LINE_COMMENT.split(raw, maxsplit=1)[0]
+            toks = words(line)
+            if not toks:
+                continue
+            if declares:
+                _index_words(out.declared, toks, (f.path, n))
+            elif installs and _is_install_line(toks):
+                named = named or _names_a_package(line)
+                _index_words(out.declared, toks, (f.path, n))
+            if infra:
+                _index_words(out.infra, toks, (f.path, n))
+        if named:
+            out.install_files.append(f.path)
+    return out
+
+
+def mentions(snap: Snapshot) -> Mentions:
+    """``build_mentions`` once per snapshot."""
+    if not snap._mentions:
+        snap._mentions.append(build_mentions(snap))
+    return snap._mentions[0]
+
+
+def find_mention(
+    snap: Snapshot, index: dict[str, list[tuple[str, int]]], phrase: str, ok=None
+) -> tuple[str, int] | None:
+    """The first indexed line that holds the words of ``phrase`` next to each other
+    (``sql server`` matches ``SQL_Server`` and ``sql-server``), or None. ``ok(path)``
+    restricts the files."""
+    want = words(phrase)
+    if not want or len("".join(want)) < 2:
+        return None
+    for path, n in index.get(want[0], ()):
+        if ok is not None and not ok(path):
+            continue
+        if len(want) == 1:
+            return path, n
+        lines = snap.lines(path) or []
+        toks = words(lines[n - 1]) if 0 < n <= len(lines) else []
+        if any(toks[i : i + len(want)] == want for i in range(len(toks))):
+            return path, n
+    return None
+
+
 @dataclass
 class Snapshot:
     """The repository at one commit: files, imports, manifests and source texts."""
@@ -230,6 +396,7 @@ class Snapshot:
     absence verdict names it in its scope note (L-049, round 5 N-2)."""
     _lines: dict[str, list[str]] = field(default_factory=dict, repr=False)
     _scope: list[str | None] = field(default_factory=list, repr=False)  # scope_note cache
+    _mentions: list[Mentions] = field(default_factory=list, repr=False)  # mentions() cache
 
     def lines(self, path: str) -> list[str] | None:
         if path not in self._lines:
@@ -306,9 +473,23 @@ def unread_dependency_sources(snap: Snapshot) -> list[tuple[str, str]]:
             out.append((f.path, what))
         elif f.path.endswith(".py") and _PEP723.search(snap.texts.get(f.path, "")):
             out.append((f.path, "inline script metadata"))
+    tracked = {f.path for f in snap.files}
     for m in snap.manifests:
-        if m.unread and not is_vendored(m.path):
+        if is_vendored(m.path):
+            continue
+        if m.unread:
             out.append((m.path, "; ".join(m.unread)))
+        if m.kind == "requirements":
+            # "-r base.txt" with no base.txt in the commit: what it lists is not known
+            # (L-050, black-box round 6 R6-8)
+            gone = [
+                p
+                for p in python_manifest.included_files(snap.texts.get(m.path, ""), m.path)
+                if p not in tracked
+            ]
+            gone = [p for p in gone if python_manifest.matches_requirements(p)]
+            if gone:
+                out.append((m.path, "includes missing " + ", ".join(gone)))
     return sorted(set(out))
 
 
@@ -332,6 +513,10 @@ def _scope_note(snap: Snapshot) -> str | None:
         if len(unread) > SCOPE_NOTE_SHOWN:
             shown += f" (+{len(unread) - SCOPE_NOTE_SHOWN} more)"
         parts.append(f"dependency declarations not read: {shown}")
+    noted = {path for path, _ in unread}
+    installers = [p for p in mentions(snap).install_files if p not in noted]
+    if installers:
+        parts.append("install commands not read as dependencies: " + _shown(installers))
     if snap.excluded:
         parts.append(
             "excluded by the `exclude` setting and not read: "
@@ -369,7 +554,11 @@ def _safe(path: str) -> bool:
 
 
 def _wanted(path: str) -> bool:
-    return detect_language(path) in TEXT_LANGUAGES or detect(path) is not None
+    return (
+        detect_language(path) in TEXT_LANGUAGES
+        or detect(path) is not None
+        or unread_dependency_file(path) not in (None, "lock file")
+    )
 
 
 def _as_text(data: bytes, path: str) -> str | None:
@@ -983,6 +1172,12 @@ class EvidenceSet(BaseModel):
         description="only: external packages no catalog technology matches, so they were "
         "not compared with the allowed one (L-049).",
     )
+    adjacent: list[str] = Field(
+        default_factory=list,
+        description="only: catalog technologies of a neighbouring category that are "
+        "present and were not compared (a cache or a search engine next to 'only X as a "
+        "datastore'; L-050).",
+    )
     searched: str = Field(default="", description="What was searched, for absence verdicts.")
     scope_note: str | None = Field(
         default=None,
@@ -1500,7 +1695,14 @@ def _scope_filter(paths: list[str]):
 
 def _forbid(c: _Collector, es: EvidenceSet) -> None:
     rule = c.claim.rule
-    res = _resolve_all(_str_list(rule.get("forbid")), es, quote=c.claim.source.quote)
+    terms: list[str] = []
+    for t in _str_list(rule.get("forbid")):
+        # "requests/httpx" forbids both (L-050, black-box round 6 R6-1)
+        parts = catalog.alternatives(t)
+        if parts:
+            es.notes.append(f"{t!r} read as {' and '.join(parts)}")
+        terms.extend(parts or [t])
+    res = _resolve_all(terms, es, quote=c.claim.source.quote)
     where = None
     scope_raw = _str_list(rule.get("scope"))
     if scope_raw:
@@ -1602,13 +1804,101 @@ def _absence_not_provable(
                 continue
             if catalog.name_matches(generic, o.namespace, o.names):
                 line = o.edge.line if o.edge is not None else (o.dep.line if o.dep else None)
-                where = f"{o.path}:{line}" if line else o.path
+                at = f"{o.path}:{line}" if line else o.path
                 es.undecidable = es.unlocated = (
                     f"{tech.id} can be used through a generic client that is present "
-                    f"({', '.join(o.names[:1])} at {where}); manifests and imports do not "
+                    f"({', '.join(o.names[:1])} at {at}); manifests and imports do not "
                     "show which services that client calls"
                 )
                 return
+    helper = _helper_client(c, _techs(res), where)
+    if helper is not None:
+        tech, name, at = helper
+        es.undecidable = es.unlocated = (
+            f"{tech.id} may be in use through {name} ({at}): the name says so and the "
+            "catalog does not list that package, so its absence is not shown"
+        )
+        return
+    _named_elsewhere(c, es, res, where)
+
+
+def _occurrence_at(o: _Occurrence) -> str:
+    line = o.edge.line if o.edge is not None else (o.dep.line if o.dep else None)
+    return f"{o.path}:{line}" if line else o.path
+
+
+def _helper_client(
+    c: _Collector, techs: list[Technology], where=None
+) -> tuple[Technology, str, str] | None:
+    """A declared or imported external package that no pattern of ``techs`` matches and
+    whose name says it belongs to one of them (``django-redis`` for Redis,
+    ``python-dateutil`` for a literal ``dateutil``): ``catalog.related_name``
+    (L-050, black-box round 6 R6-2 and R6-3)."""
+    for o in c.occ:
+        if o.edge is not None and o.edge.category != "external":
+            continue
+        if where is not None and not where(o):
+            continue
+        if c.actor is not None and not c.actor(o.path):
+            continue
+        for tech in techs:
+            if catalog.name_matches(tech, o.namespace, o.names):
+                continue
+            for name in o.names[:1] if o.edge is not None else o.names:
+                if name and catalog.related_name(tech, name):
+                    return tech, name, _occurrence_at(o)
+    return None
+
+
+def _infra_capable(tech: Technology) -> bool:
+    """A technology that can be deployed or provisioned, not only imported: it has an
+    image or a Terraform pattern, or a generic cloud client reaches it."""
+    return bool(tech.via) or any(p.startswith(("docker:", "terraform:")) for p in tech.patterns)
+
+
+def _named_elsewhere(c: _Collector, es: EvidenceSet, res: list[Resolution], where=None) -> None:
+    """Nothing matched a forbid claim, and the technology is named where the rules do
+    not read evidence: a dependency file without a parser or an install command, or
+    (for a technology that can be deployed) a Terraform, YAML or JSON file
+    (L-050, black-box round 6 R6-4 and R6-8)."""
+    found = mentions(c.snap)
+
+    def ok(path: str) -> bool:
+        o = _Occurrence("manifest", "", (), path)
+        if where is not None and not where(o):
+            return False
+        return c.actor is None or c.actor(path)
+
+    for r in res:
+        names: list[tuple[str, Technology | None]] = []
+        if r.kind == "literal":
+            names.append((r.technologies[0].id, None))
+        else:
+            for tech in r.technologies:
+                names += [(a, tech) for a in dict.fromkeys((tech.id, *tech.aliases))]
+                names += [
+                    (glob.rsplit(":", 1)[-1].rsplit("/", 1)[-1], None)
+                    for p in tech.patterns
+                    for glob in [p.partition(":")[2]]
+                    if not any(ch in glob for ch in "*?[") and len(glob) > 3
+                ]
+        for name, tech in names:
+            hit = find_mention(c.snap, found.declared, name, ok)
+            if hit is not None:
+                es.undecidable = es.unlocated = (
+                    f"{name!r} is named in {hit[0]}:{hit[1]}, which declares or installs "
+                    "dependencies in a form the rules do not read; its absence is not shown"
+                )
+                return
+            if tech is not None and _infra_capable(tech):
+                hit = find_mention(c.snap, found.infra, name, ok)
+                if hit is not None:
+                    es.undecidable = es.unlocated = (
+                        f"{tech.id} is named in {hit[0]}:{hit[1]}; infrastructure and "
+                        "configuration files are matched by container image and Terraform "
+                        "provider only, so what that line deploys is not decided"
+                    )
+                    return
 
 
 def _purpose_not_in_catalog(es: EvidenceSet, phrase: str) -> None:
@@ -1697,6 +1987,45 @@ def _only(c: _Collector, es: EvidenceSet) -> None:
         where=_not_matching(allowed),
     )
     es.unclassified = _unclassified(c)
+    others = [t for t in catalog.members(cat) if t.id not in ids]
+    if not any(it["relation"] == "alternative" for _, it in c.items):
+        # the same generic client that keeps "We will not use DynamoDB" at UNKNOWN
+        # (L-050, black-box round 6 R6-5): boto3 can reach a datastore of this category
+        for tech in others:
+            generic = tech.generic_clients()
+            if generic is None:
+                continue
+            for o in c.occ:
+                if c.actor is not None and not c.actor(o.path):
+                    continue
+                if any(catalog.name_matches(t, o.namespace, o.names) for t in allowed):
+                    continue  # the allowed technology's own client
+                if catalog.name_matches(generic, o.namespace, o.names):
+                    es.undecidable = es.unlocated = (
+                        f"{tech.id} ({cat}) can be used through a generic client that is "
+                        f"present ({', '.join(o.names[:1])} at {_occurrence_at(o)}); manifests "
+                        "and imports do not show which services that client calls"
+                    )
+                    return
+    near_cats, near_ids = _ADJACENT.get(cat, (frozenset(), frozenset()))
+    near: dict[str, str] = {}
+    for tech in catalog.TECHNOLOGIES:
+        if tech.id in ids or not (tech.category in near_cats or tech.id in near_ids):
+            continue
+        for o in c.occ:
+            if c.actor is not None and not c.actor(o.path):
+                continue
+            if catalog.name_matches(tech, o.namespace, o.names):
+                near[tech.id] = f"{tech.id} ({tech.category or 'storage'})"
+                break
+    es.adjacent = sorted(near.values())
+
+
+# Technologies that hold data and sit in another category: present next to "only X as
+# a datastore" they are not compared, and the verdict says so.
+_ADJACENT: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "datastore": (frozenset({"cache", "search"}), frozenset({"s3"})),
+}
 
 
 def _unclassified(c: _Collector) -> list[str]:
@@ -1984,6 +2313,12 @@ def collect_evidence(
         part = (
             f"{len(es.unclassified)} package(s) the catalog does not know were not "
             f"classified as {es.category} or not: {shown}"
+        )
+        es.scope_note = f"{es.scope_note}; {part}" if es.scope_note else f"scope: {part}"
+    if es.adjacent:
+        part = (
+            f"present and not counted as {es.category}: {', '.join(es.adjacent)} "
+            "(another category in the catalog)"
         )
         es.scope_note = f"{es.scope_note}; {part}" if es.scope_note else f"scope: {part}"
     vendored = c.vendored_note()

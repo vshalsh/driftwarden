@@ -1,7 +1,9 @@
 """Go: ``go.mod`` ``require`` directives (single-line and block form).
 
-``// indirect`` requirements get scope ``indirect``. ``replace``/``exclude``/
-``retract`` are not dependencies and are ignored.
+``// indirect`` requirements get scope ``indirect``. The target module of a
+``replace`` is what ships in place of the replaced one, so it is a dependency too
+(scope ``replace``; L-050, black-box round 6 R6-8); a local path target is not.
+``exclude``/``retract`` are not dependencies and are ignored.
 """
 
 from __future__ import annotations
@@ -35,6 +37,8 @@ def parse(text: str, path: str) -> list[DependencyRef]:
                 continue
             if block == "require":
                 _add(refs, line, path, n)
+            elif block == "replace":
+                _add_replace(refs, line, path, n)
             continue
         m = re.match(r"^(\w+)\s*(.*)$", line)
         if not m:
@@ -47,6 +51,8 @@ def parse(text: str, path: str) -> list[DependencyRef]:
             continue
         if verb == "require":
             _add(refs, rest, path, n)
+        elif verb == "replace":
+            _add_replace(refs, rest, path, n)
     if block:
         raise ManifestError(f"go.mod: unterminated {block} ( block")
     if not saw_module and not refs:
@@ -68,5 +74,25 @@ def _add(refs: list[DependencyRef], spec: str, path: str, line: int) -> None:
             manifest_path=path,
             line=line,
             scope="indirect" if re.search(r"//\s*indirect\b", rest) else None,
+        )
+    )
+
+
+def _add_replace(refs: list[DependencyRef], spec: str, path: str, line: int) -> None:
+    _, arrow, target = spec.partition("=>")
+    parts = target.split("//", 1)[0].split()
+    if not arrow or not parts:
+        return
+    mod = parts[0].strip('"`')
+    if mod.startswith((".", "/")) or re.match(r"^[A-Za-z]:[\\/]", mod):
+        return  # a directory of this machine or repository, not a module
+    refs.append(
+        DependencyRef(
+            ecosystem=ECOSYSTEM,
+            package=mod,
+            version_spec=parts[1] if len(parts) > 1 else None,
+            manifest_path=path,
+            line=line,
+            scope="replace",
         )
     )

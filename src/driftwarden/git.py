@@ -233,8 +233,24 @@ def is_repo(path: str | Path) -> bool:
 
 def repo_root(path: str | Path) -> Path:
     """Absolute path of the work-tree root containing ``path``."""
-    out = _run(["rev-parse", "--show-toplevel"], _dir(path)).strip()
-    return Path(out).resolve()
+    start = _dir(path)
+    out = _run(["rev-parse", "--show-toplevel"], start).strip()
+    top = Path(out).resolve()
+    # ``core.worktree`` in the repository's own configuration can point git at another
+    # directory: the scan would then read files that are not this repository's and
+    # report on them under its name (L-050, black-box round 6 R6-6). The work tree is
+    # the directory that holds ``.git``; anything else is refused.
+    here = Path(start).resolve()
+    for d in (here, *here.parents):
+        if (d / ".git").exists():
+            if d != top:
+                raise GitError(
+                    f"the git configuration of {d} sets another work tree ({top}, "
+                    "core.worktree); refusing to scan a directory the repository "
+                    "does not contain"
+                )
+            break
+    return top
 
 
 def head_sha(path: str | Path) -> str:

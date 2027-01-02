@@ -27,6 +27,15 @@ _KEY = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*:')
 _ALIAS = re.compile(r"^npm:(?P<name>(?:@[^/@\s]+/)?[^/@\s]+)(?:@.*)?$")
 
 
+# A repository as the version: "github:user/repo#tag", "user/repo", a git URL. The
+# package that ships is usually named after the repository (L-050, round 6 R6-8).
+_REPO = re.compile(
+    r"^(?:(?:github|gitlab|bitbucket):[^/\s]+/|[A-Za-z0-9_.-]+/"
+    r"|(?:git\+)?(?:https?|ssh|git)://\S*/|git@[^:\s]+:\S*/)"
+    r"(?P<name>[A-Za-z0-9_.-]+?)(?:\.git)?(?:#.*)?$"
+)
+
+
 def matches(path: str) -> bool:
     return PurePosixPath(path).name == "package.json"
 
@@ -88,7 +97,7 @@ def parse(text: str, path: str) -> list[DependencyRef]:
                     scope=scope,
                 )
             )
-            real = _ALIAS.match(version or "")
+            real = _ALIAS.match(version or "") or _REPO.match(version or "")
             if real and real.group("name") != name:
                 # "underscore": "npm:lodash@^4" installs lodash under another name: the
                 # package that ships is lodash (L-049, black-box round 5 N-5)
