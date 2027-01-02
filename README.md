@@ -12,7 +12,7 @@ Every finding comes with `file:line@commit` evidence that a deterministic verifi
 
 > 🚧 **Under active development; v0.1.0 is not released yet** (the original target, 2026-11-02, has passed). Progress is tracked in [DELIVERY_LOG.md](DELIVERY_LOG.md), and user-visible changes in [CHANGELOG.md](CHANGELOG.md).
 >
-> **Last updated 2027-01-02 (L-050, fixes for black-box round 6):** a second independent re-test found two more ways to a false HOLDING: a name written with a slash ("We will not use requests/httpx.") and a technology used through a client library the catalog did not list (Redis through `django-redis`). Both are fixed, with six smaller findings; on the tester's 425 technology and library pairs HOLDING went from 76 to 0. A client library that is not in the catalog and is not named after the technology is still a [known limit](#known-limits). See [CHANGELOG.md](CHANGELOG.md). Earlier (2027-01-01, L-049): a name nobody can map is UNKNOWN, never HOLDING. Earlier (2026-12-22, L-041): a scan no longer runs programs named in the scanned repository's `.git/config`; see [Scanning a repository you did not create](#scanning-a-repository-you-did-not-create).
+> **Last updated 2027-01-02 (L-053):** offline, a rule inside quotation marks (an example of how to write one) is no longer read as a decision, and a front-matter hint that names a package such as `graphql` finds it. Earlier the same day **(L-050, fixes for black-box round 6):** a second independent re-test found two more ways to a false HOLDING: a name written with a slash ("We will not use requests/httpx.") and a technology used through a client library the catalog did not list (Redis through `django-redis`). Both are fixed, with six smaller findings; on the tester's 425 technology and library pairs HOLDING went from 76 to 0. A client library that is not in the catalog and is not named after the technology is still a [known limit](#known-limits). See [CHANGELOG.md](CHANGELOG.md). Earlier (2027-01-01, L-049): a name nobody can map is UNKNOWN, never HOLDING. Earlier (2026-12-22, L-041): a scan no longer runs programs named in the scanned repository's `.git/config`; see [Scanning a repository you did not create](#scanning-a-repository-you-did-not-create).
 
 ## Quick start
 
@@ -138,7 +138,12 @@ is listed but never judged.
   such as `hashicorp/random`; since L-050 any other `a/b` or `a:b` is not a coordinate:
   "requests/httpx" forbids both, "db:oracle" is UNKNOWN), and a front-matter hint
   (`driftwarden:` / `  forbid: [dask]` in the ADR's YAML front matter), which is the
-  team's own machine-readable rule. For "only X as a datastore", a HOLDING verdict lists
+  team's own machine-readable rule. One kind of hint term does not keep the HOLDING
+  (L-053): a word that is also a language, a protocol or a product (`graphql`, `grpc`,
+  `docker`, `kubernetes`, `typescript`). A dependency or import called exactly that is
+  found and cited (`forbid: [graphql]` with the npm package `graphql` is VIOLATED); with
+  nothing of that name the claim is UNKNOWN, because GraphQL can be in use through a
+  package with another name. For "only X as a datastore", a HOLDING verdict lists
   the packages the catalog could not classify (`scope: 2 package(s) the catalog does not
   know were not classified as datastore or not: leveldb, plyvel`).
 - **A client library the catalog does not list can hide a technology.** The catalog
@@ -418,6 +423,13 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
   `adapters/`.". An accepted ADR it cannot read is printed as `not judged ... no testable
   claim was extracted`. It gets no verdict, never a false one, and it does not change the
   exit code.
+- A rule inside quotation marks is not read as a decision (L-053): `Write it like "We will
+  not use MongoDB."` and a list of quoted sample sentences yield no claim. A decision that
+  is really meant and is written inside quotation marks is therefore not judged offline;
+  write it without the marks. A quoted name (`We will not use 'MongoDB'.`) is unaffected.
+  Of a quotation that runs over three or more sentences, only the first and the last
+  sentence are recognised as quoted. LLM mode has no such check of its own: a model claim
+  taken from a quoted example is judged like any other.
 - Free-form prose needs LLM mode (`--mode llm` or `auto` with a provider key).
 - In LLM mode a model claim must quote a whole statement and must not contradict what
   the rules read from the same decision; otherwise it is listed under *Could not verify*

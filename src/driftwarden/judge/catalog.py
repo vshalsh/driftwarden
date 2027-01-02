@@ -530,6 +530,16 @@ NOT_LITERAL = frozenset(
     clients layer layers it this that none""".split()
 )
 
+# The plain words among them. The rest (languages, protocols, products) are also the
+# names of real packages (npm ``graphql`` and ``typescript``, PyPI ``docker`` and
+# ``kubernetes``): see :func:`hint_literal`.
+_PLAIN_WORDS = frozenset(
+    """code service services api apis module modules package packages library libraries
+    framework frameworks tool tools data database databases system systems app apps
+    application applications server servers client clients layer layers it this that
+    none""".split()
+)
+
 _GENERIC_TAIL = re.compile(
     r"\s+(?:library|libraries|lib|libs|package|packages|module|modules|client|clients|driver|"
     r"drivers|sdk|sdks|framework|frameworks|dependency|dependencies|server|servers|"
@@ -854,7 +864,23 @@ def claimed_category(phrase: str | None) -> str | None:
     return None
 
 
-def literal_technology(term: str) -> Technology | None:
+def hint_literal(term: str) -> Technology | None:
+    """The literal match for a front-matter hint term that is also a language, a
+    protocol or a product name (``graphql``, ``docker``, ``typescript``), or None for
+    any other term (L-053).
+
+    A hint term is written for this tool as a package name, and npm ``graphql`` is a
+    real package. The word is still ambiguous, so the caller uses this match only when
+    something in the repository carries exactly that name: a dependency or import
+    called ``graphql`` is the package the hint names, while finding nothing called
+    ``graphql`` does not show that GraphQL is not in use."""
+    t = _norm(term)
+    if t not in NOT_LITERAL or t in _PLAIN_WORDS:
+        return None
+    return literal_technology(t, _trusted=True)
+
+
+def literal_technology(term: str, *, _trusted: bool = False) -> Technology | None:
     """A pseudo-technology that matches ``term`` literally as a package/import name,
     or None if ``term`` does not look like a package name."""
     t = _norm(term)
@@ -865,7 +891,7 @@ def literal_technology(term: str) -> Technology | None:
         if t.startswith(host) and "/" in t[len(host) :]:
             t = t[len(host) :]
             break
-    if not _LITERAL_TERM.match(t) or t in NOT_LITERAL:
+    if not _LITERAL_TERM.match(t) or (t in NOT_LITERAL and not _trusted):
         return None
     parts = re.split(r"[-_]", t)
     if len(parts) > 1 and any(p in _FILLER_PARTS for p in parts):
