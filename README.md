@@ -431,7 +431,8 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
 - In LLM mode a model reply that DriftWarden cannot read (not valid JSON, or not the
   expected shape, after every retry) is never used: the claim keeps the rule result, usually
   UNKNOWN, with a note. With the Anthropic provider the API is asked to hold each reply to
-  its judge schema (L-048), which should make this rare; no run has shown that yet.
+  its judge schema (L-048). In the one full run made since (2,894 model calls on the
+  held-out set, 2027-01-02) no reply was unreadable; one run does not show it cannot happen.
   The same holds for a model verdict on a free-form claim: its citation is checked to
   exist, and three runs must agree, but relevance is the model's judgement.
 - The technology catalog is a fixed list. A technology it knows is matched only through

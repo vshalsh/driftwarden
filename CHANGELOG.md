@@ -89,6 +89,27 @@ changed, and each has tests in `tests/test_l050_rc6_fixes.py`.
   machine with plain git).
 - No black-box re-test of these fixes yet.
 
+## 2027-01-02: first valid held-out measurement in LLM mode (L-048)
+
+### Measured
+
+- Held-out set v3, LLM mode, `main` at `0af49c9`, `claude-opus-5-5` (Actions run
+  53260325604): **valid**. 2,894 model calls, none failed, none repeated. Every judge reply
+  (1,934) was held to its schema by the API; claim structuring (960 replies) is still
+  prompt-only.
+- Strict recall 57.3 % (146 of 255), precision 88.0 %, claim found 94.1 %. No VIOLATED on
+  255 clean repositories or from 150 pieces of non-decision text. The 20 results the strict
+  scorer counts as wrong are VIOLATED on the violating repository from a differently worded
+  claim. Offline, the same set gives 16.9 % recall.
+- Seeded benchmark, same run: valid. Precision 1.000, recall 0.968 (30 of 31), 107 of 118
+  decisions, S4 1.000 over 290 ledger rows.
+
+### Not done
+
+- One run only, so the spread between runs is not known.
+- The run does not include the black-box round 6 fixes, which were not merged.
+- `require` decisions are found in 2 of 27 held-out cases; not investigated.
+
 ## 2027-01-01: a false HOLDING and eight other findings of black-box round 5 (L-049)
 
 An independent tester with no view of the source re-tested `main` @ff7e571. The round
