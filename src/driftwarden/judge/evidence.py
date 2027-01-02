@@ -1477,10 +1477,13 @@ def _techs(resolutions: Iterable[Resolution]) -> list[Technology]:
 
 def _not_matching(techs: list[Technology]):
     """Occurrence filter: drop occurrences that match any of ``techs``, so one package
-    (``ioredis``) is never both the allowed technology and an "alternative" (redis)."""
+    (``ioredis``) is never both the allowed technology and an "alternative" (redis).
+    A client that reaches an allowed technology without being its own (``psycopg2`` for
+    TimescaleDB, ``Technology.via``) is dropped too: it does not show another one."""
+    shared = [g for g in (t.generic_clients() for t in techs) if g is not None]
 
     def where(o: _Occurrence) -> bool:
-        return not any(catalog.name_matches(t, o.namespace, o.names) for t in techs)
+        return not any(catalog.name_matches(t, o.namespace, o.names) for t in (*techs, *shared))
 
     return where
 
@@ -1857,12 +1860,24 @@ def _helper_client(
         for tech in techs:
             if "/" in tech.id or ":" in tech.id:
                 continue  # a coordinate is exact: "hashicorp/rand" is not hashicorp/random
+            if not _same_ecosystem(tech, o.namespace):
+                continue  # the npm package "requests" is not the Python library (L-040)
             if catalog.name_matches(tech, o.namespace, o.names):
                 continue
             for name in o.names[:1] if o.edge is not None else o.names:
                 if name and catalog.related_name(tech, name):
                     return tech, name, _occurrence_at(o)
     return None
+
+
+_ECOSYSTEMS = (("pypi", "py"), ("npm",), ("maven", "java"), ("go",), ("nuget",), ("docker",))
+
+
+def _same_ecosystem(tech: Technology, namespace: str) -> bool:
+    """True when the catalog has a pattern for ``tech`` in the ecosystem of
+    ``namespace``: a resembling name only counts where the technology has clients."""
+    family = next((f for f in _ECOSYSTEMS if namespace in f), (namespace,))
+    return any(p.partition(":")[0] in family for p in tech.patterns)
 
 
 def _infra_capable(tech: Technology) -> bool:

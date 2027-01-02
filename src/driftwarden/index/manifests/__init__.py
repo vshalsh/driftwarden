@@ -127,7 +127,7 @@ PARSERS: tuple[Parser, ...] = (
         unread=pysetup.unread_setup_py,
     ),
     Parser("pipfile", pysetup.matches_pipfile, pysetup.parse_pipfile),
-    Parser("package.json", npm.matches, npm.parse),
+    Parser("package.json", npm.matches, npm.parse, unread=npm.unread),
     Parser("pom", maven.matches, maven.parse),
     Parser("gradle", gradle.matches, gradle.parse),
     Parser("gradle-catalog", gradle.matches_catalog, gradle.parse_catalog),

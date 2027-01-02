@@ -563,25 +563,44 @@ def test_documents_are_not_requirement_files(path):
 @pytest.mark.parametrize(
     "line",
     [
-        "git+https://github.com/psf/requests.git",
-        "git+https://github.com/psf/requests.git@v2.31.0",
-        "git+https://github.com/psf/requests",
         "./wheels/requests-2.31.0-py3-none-any.whl",
         "https://files.example.org/packages/requests-2.31.0.tar.gz",
-        "-e git+https://github.com/psf/requests.git",
+        "-e git+https://github.com/psf/requests.git#egg=requests",
     ],
 )
-def test_a_requirement_given_as_a_repository_or_an_archive_is_named(tmp_path, line):
-    """Fails on main: HOLDING, no note."""
+def test_a_requirement_given_as_an_archive_is_named(tmp_path, line):
+    """Fails on main (the archives): HOLDING, no note."""
     res = parse_manifest("requirements.txt", line + "\n")
     assert [d.package for d in res.refs] == ["requests"], res
     v = verdict(tmp_path, "We will not use requests.", {**CLEAN, "requirements.txt": line + "\n"})
     assert v.status == "VIOLATED", (v.status, v.rationale)
 
 
-def test_a_password_in_a_repository_requirement_is_not_repeated():
+@pytest.mark.parametrize(
+    "line",
+    [
+        "git+https://github.com/psf/requests.git",
+        "git+https://github.com/psf/requests.git@v2.31.0",
+        "-e git+https://github.com/psf/requests.git",
+    ],
+)
+def test_a_repository_requirement_does_not_say_what_it_installs(tmp_path, line):
+    """Fails on main: HOLDING, no note. The repository's name is not the package's name
+    (review of PR 58), so it is not a finding; it is named, and it keeps the claim open."""
+    res = parse_manifest("requirements.txt", line + "\n")
+    assert res.refs == [] and "line 1 installs from a repository" in res.unread[0]
+    v = verdict(tmp_path, "We will not use requests.", {**CLEAN, "requirements.txt": line + "\n"})
+    assert v.status == "UNKNOWN" and "requirements.txt:1" in v.rationale, (v.status, v.rationale)
+    sub = tmp_path / "b"
+    sub.mkdir()
+    v2 = verdict(sub, "We will not use flask.", {**CLEAN, "requirements.txt": line + "\n"})
+    assert v2.status == "HOLDING" and "installs from a repository" in v2.rationale
+
+
+def test_a_password_in_an_archive_requirement_is_not_repeated():
     res = parse_manifest(
-        "requirements.txt", "git+https://user:s3cr3tpassw0rd@git.example.org/acme/requests.git\n"
+        "requirements.txt",
+        "https://user:s3cr3tpassw0rd@files.example.org/p/requests-2.31.0.tar.gz\n",
     )
     (d,) = res.refs
     assert d.package == "requests" and "s3cr3tpassw0rd" not in (d.version_spec or "")
@@ -669,14 +688,40 @@ def test_more_files_are_known_as_unread(name):
     assert unread_dependency_file(name) is not None
 
 
-def test_an_npm_dependency_taken_from_a_repository_is_named_after_it(tmp_path):
-    """Fails on main: HOLDING."""
+def test_an_npm_dependency_taken_from_a_repository_keeps_the_claim_open(tmp_path):
+    """Fails on main: HOLDING, no note. The repository's name is not evidence of the
+    package inside it (review of PR 58): UNKNOWN, not VIOLATED."""
+    pkg = '{"dependencies": {\n"u": "github:lodash/lodash#4.17.21"\n}}\n'
+    res = parse_manifest("package.json", pkg)
+    assert [d.package for d in res.refs] == ["u"] and res.unread == ["taken from a repository: u"]
+    v = verdict(tmp_path, "We will not use lodash.", {**CLEAN, "package.json": pkg})
+    assert v.status == "UNKNOWN" and "package.json:2" in v.rationale, (v.status, v.rationale)
+
+
+def test_a_same_named_package_of_another_ecosystem_is_not_a_helper(tmp_path):
+    """Review of PR 58: the npm package `requests` is not the Python library (L-040)."""
     v = verdict(
         tmp_path,
-        "We will not use lodash.",
-        {**CLEAN, "package.json": '{"dependencies": {\n"u": "github:lodash/lodash#4.17.21"\n}}\n'},
+        "We will not use requests.",
+        {
+            "src/a.js": "const r = require('requests');\n",
+            "package.json": '{"dependencies": {\n"requests": "1"\n}}\n',
+        },
     )
-    assert v.status == "VIOLATED", (v.status, v.rationale)
+    assert v.status == "HOLDING", (v.status, v.rationale)
+
+
+def test_only_timescaledb_with_its_postgres_client_is_not_a_violation(tmp_path):
+    """Review of PR 58: psycopg2 reaches the allowed TimescaleDB; it is no alternative."""
+    v = verdict(
+        tmp_path,
+        "Only TimescaleDB may be used as a datastore.",
+        {
+            "src/c.py": "import psycopg2\n",
+            "docker-compose.yml": "services:\n  db:\n    image: timescale/timescaledb:pg16\n",
+        },
+    )
+    assert v.status == "HOLDING", (v.status, v.rationale)
 
 
 def test_a_go_replace_target_is_a_dependency(tmp_path):

@@ -55,9 +55,10 @@ changed, and each has tests in `tests/test_l050_rc6_fixes.py`.
   "as well", "either").
 - **More places that declare dependencies are read or named (R6-8).** Read now:
   requirement files called `reqs.txt`, `requirements.prod`, `*.pip` or placed anywhere
-  under a `requirements/` directory; a requirement given as a repository URL or a wheel
-  or sdist path; an npm dependency taken from a repository (`"u": "github:lodash/lodash"`);
-  the target of a `go.mod` `replace`. Named in the scope note: `pixi.toml`, `conda.yaml`,
+  under a `requirements/` directory; a requirement given as a wheel or sdist path; the
+  target of a `go.mod` `replace` of a required module. Named in the scope note: a
+  requirement or an npm dependency taken from a repository (`git+https://...`,
+  `"u": "github:lodash/lodash"`; the repository's name does not prove what it holds), `pixi.toml`, `conda.yaml`,
   `pylock.toml`, `deno.json`, `bower.json`, `paket.dependencies`, `noxfile.py`,
   `[tool.uv.sources]`, an `-r` include of a missing file, and install commands in a
   Makefile, shell script, CI workflow or Dockerfile. **When the forbidden name itself

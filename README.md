@@ -94,9 +94,10 @@ is listed but never judged.
   claim is UNKNOWN, not HOLDING**: `'requests' is named in Makefile:2, which declares or
   installs dependencies in a form the rules do not read`. Read as dependencies since
   L-050: requirement files named `reqs.txt`, `requirements.prod` or `*.pip`, or anywhere
-  under a `requirements/` directory; a requirement given as a repository URL or an
-  archive path (named after the repository or the file); an npm dependency taken from a
-  repository; the target of a `go.mod` `replace`. Still not read and not named: Gradle
+  under a `requirements/` directory; a requirement given as a wheel or sdist path; the
+  target of a `go.mod` `replace` of a required module. A requirement or an npm dependency
+  taken from a repository (`git+https://...`, `github:user/repo`) is named, not read: the
+  repository's name does not prove which package it holds. Still not read and not named: Gradle
   custom configurations, a dependency held in a Gradle variable, a vendored Go module
   without `go.mod`, npm `bundledDependencies`.
 - **Infrastructure is matched by container image and Terraform provider.** A technology

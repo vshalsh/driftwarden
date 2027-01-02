@@ -97,7 +97,7 @@ def parse(text: str, path: str) -> list[DependencyRef]:
                     scope=scope,
                 )
             )
-            real = _ALIAS.match(version or "") or _REPO.match(version or "")
+            real = _ALIAS.match(version or "")
             if real and real.group("name") != name:
                 # "underscore": "npm:lodash@^4" installs lodash under another name: the
                 # package that ships is lodash (L-049, black-box round 5 N-5)
@@ -112,3 +112,23 @@ def parse(text: str, path: str) -> list[DependencyRef]:
                     )
                 )
     return refs
+
+
+def unread(text: str, path: str) -> list[str]:
+    """Dependencies taken from a repository (``"u": "github:lodash/lodash"``): the
+    package that ships is whatever that repository holds, which the manifest does not
+    say (L-050, black-box round 6 R6-8)."""
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return []
+    names: list[str] = []
+    for section in SECTIONS if isinstance(data, dict) else ():
+        deps = data.get(section)
+        for name, spec in deps.items() if isinstance(deps, dict) else ():
+            if isinstance(name, str) and isinstance(spec, str) and _REPO.match(spec.strip()):
+                names.append(name)
+    if not names:
+        return []
+    shown = ", ".join(names[:3]) + (" ..." if len(names) > 3 else "")
+    return [f"taken from a repository: {shown}"]

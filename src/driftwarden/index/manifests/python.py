@@ -113,7 +113,10 @@ _ARCHIVE_NAME = re.compile(
 
 
 def _url_name(body: str) -> str | None:
-    m = _VCS_NAME.match(body) or _ARCHIVE_NAME.search(body)
+    """The project an archive requirement installs: a wheel or sdist file name starts
+    with it. A repository URL without ``#egg=`` does not say what it holds: it is named
+    as unread (``unread_requirements``), not guessed from the repository's name."""
+    m = _ARCHIVE_NAME.search(body)
     return m.group("name") if m else None
 
 
@@ -187,8 +190,12 @@ def unread_requirements(text: str, path: str) -> list[str]:
     (L-049, black-box round 5 N-5). An include the scan reads by name is not listed."""
     base = PurePosixPath(path).parent
     out: list[str] = []
-    for raw in split_lines(text):
-        m = _INCLUDE.match(re.sub(r"(^|\s)#.*$", "", raw).strip())
+    for n, raw in enumerate(split_lines(text), 1):
+        body = re.sub(r"(^|\s)#.*$", "", raw).strip()
+        url = re.sub(r"^(?:-e|--editable)(?:\s*=\s*|\s+)", "", body)
+        if _VCS_NAME.match(url.split()[0] if url else "") and not _EGG.search(url):
+            out.append(f"line {n} installs from a repository without naming the package")
+        m = _INCLUDE.match(body)
         if not m:
             continue
         target = m.group("file").strip("\"'")
