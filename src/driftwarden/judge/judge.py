@@ -350,6 +350,39 @@ PRESENCE_ACTIONS = frozenset(
 )  # fmt: skip
 _MANNER = re.compile(r"\b(directly|direct)\b", re.I)
 
+# L-051: the model writes the verb of the sentence into ``action`` as it stands
+# ("add as a dependency", "introduce a dependency on", "use or import"). These say
+# nothing more than presence: a dependency is declared or it is not. A word that
+# narrows the act ("new", "directly", "call") is not in the pattern and keeps the
+# claim undecidable.
+_DEPENDENCY_ACTION = re.compile(
+    r"^(?:(?:add|adds|adding|introduce|introduces|introducing|take|takes|taking|have|has|"
+    r"having|accept|accepts|accepting|allow|allows|allowing|permit|permits|permitting|"
+    r"declare|declares|declaring|pull\s+in|bring\s+in)\s+)?"
+    r"(?:(?:as|to|into)\s+)?(?:(?:a|an|the|any)\s+)?"
+    r"(?:(?:direct|runtime|production)\s+)?(?:dependency|dependencies|depend|depends)"
+    r"(?:\s+on)?$"
+)
+
+
+def presence_action(action: str | None) -> str | None:
+    """``action`` reduced to the presence action it means, or ``action`` unchanged.
+
+    "add as a dependency", "introduce dependency", "depend" -> "depend on"; a list
+    joined by "or"/"and" whose parts are all presence actions or "import" ("use or
+    import") -> "use", because either part is established by the same evidence."""
+    if not action:
+        return action
+    if action in PRESENCE_ACTIONS or action == "import":
+        return action
+    a = " ".join(action.lower().split())
+    if _DEPENDENCY_ACTION.match(a):
+        return "depend on"
+    parts = [p.strip() for p in re.split(r"\s*(?:,|\bor\b|\band\b|/)\s*", a) if p.strip()]
+    if len(parts) > 1 and all(p in PRESENCE_ACTIONS or p == "import" for p in parts):
+        return "use"
+    return action
+
 
 def _manner(claim: Claim) -> str | None:
     """A manner qualifier on the claim ("directly"), from the rule or its quote."""
@@ -385,7 +418,8 @@ def undecidable_qualifier(claim: Claim) -> str | None:
     action = rule.get("action") if isinstance(rule.get("action"), str) else None
     manner = _manner(claim)
     if claim.kind == "forbid":
-        hit = action != "import" and (manner or (action and action not in PRESENCE_ACTIONS))
+        plain = presence_action(action)
+        hit = plain != "import" and (manner or (plain and plain not in PRESENCE_ACTIONS))
     elif claim.kind == "boundary":
         hit = (action and action not in BOUNDARY_IMPORT_ACTIONS) or (manner and action != "import")
     else:
@@ -646,7 +680,9 @@ def _rule_verdict(claim: Claim, es: EvidenceSet) -> Verdict:
     if kind == "forbid":
         hits = es.with_relation("forbidden")
         prod = [e for e in hits if e.production]
-        action = rule.get("action") if isinstance(rule.get("action"), str) else None
+        action = presence_action(
+            rule.get("action") if isinstance(rule.get("action"), str) else None
+        )
         what = undecidable_qualifier(claim)
         if what:
             # "must not call X", "must not use X directly": presence of X does not

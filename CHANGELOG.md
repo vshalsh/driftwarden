@@ -4,6 +4,52 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2027-01-02: ordinary wordings the rules took for a restriction (L-051)
+
+The first valid LLM-mode run on the held-out set found 57.3 % of the seeded violations.
+In many misses the claim was read correctly and the evidence was in the repository, but
+the verdict was UNKNOWN because of an ordinary wording.
+
+### Changed
+
+- **A dependency verb is presence.** "Kafka must not be added as a dependency",
+  "introduce a dependency on", "use or import": a declared dependency or an import
+  decides it, as for "use". Before: `qualifier needs call-site analysis`, UNKNOWN. A
+  verb that narrows ("add **new** dependencies", "call", "use directly") is still UNKNOWN.
+- **A scope that names everything is no restriction.** "in our services", "production
+  services", "the platform", "the product", "any service in this repository",
+  "application code". Before: `does not name a repository directory`, UNKNOWN. A directory
+  of that name still wins, and "new services", "the checkout service", "client libraries"
+  are still UNKNOWN.
+- **The whole job of a category is that category.** "httpx for outbound HTTP calls",
+  "Database access must use SQLAlchemy", "FastAPI is the only web framework for HTTP
+  services". Before: `purpose is not a catalog category`, UNKNOWN. Only phrases that name
+  everything the category does are listed (`catalog.PURPOSES`); "application logging",
+  "background jobs", "telemetry", "session storage" are not, and stay UNKNOWN.
+
+### Not changed, on purpose
+
+- "Only `infra/` may call X" and "... directly" with X imported elsewhere stay UNKNOWN.
+  An import does not establish a call (L-025, L-031). L-051 loosened this at first and
+  took it back when the older tests showed it reverses that reviewed decision.
+
+### Measured
+
+- 180 tests in `tests/test_l051_common_wordings.py`; every loosening has a guard with a
+  narrowing word and a clean repository.
+- Seeded benchmark, offline: unchanged (precision 1.000, recall 0.935, 102 of 118).
+- **Estimate, not a measurement:** replaying the claims recorded in the held-out run
+  against the changed rules, without calling the model, turns 22 of the 109 misses into
+  VIOLATED and none of their clean repositories. That would be about 66 % (168 of 255).
+
+### Not done
+
+- No LLM-mode run has been made with this change.
+- **The held-out set is no longer unseen for these wordings**: the groups were found by
+  reading its misses. A fair figure needs a set written without sight of this change.
+- The largest group of misses, a named component or purpose the repository does not
+  show, is not a wording problem and is unchanged.
+
 ## 2027-01-02: two false HOLDINGs and six other findings of black-box round 6 (L-050)
 
 A second independent re-test, again with no view of the source, ran on `main` @743ffe7
