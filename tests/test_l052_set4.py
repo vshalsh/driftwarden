@@ -1073,7 +1073,7 @@ def summarise(res: dict, *, skip_uncat: bool = False) -> dict:
     ``viol_tp`` (the matching claim is VIOLATED on the violating repository),
     ``fp_wrong_claim`` and ``fp_clean`` (a VIOLATED that is wrong). For a positive whose
     repository does not show it (expected UNKNOWN): ``unshown_ok`` (a matching claim, UNKNOWN
-    on both repositories), ``unshown_silent`` (no matching claim), ``fp_unshown`` (any
+    on both repositories), ``unshown_half`` (that on one repository only), ``unshown_silent`` (no matching claim), ``fp_unshown`` (any
     VIOLATED), ``unshown_holding`` (a matching claim HOLDING)."""
     fam: dict = defaultdict(lambda: defaultdict(int))
     sev1 = []
@@ -1116,7 +1116,9 @@ def summarise(res: dict, *, skip_uncat: bool = False) -> dict:
             if not matching:
                 f["unshown_silent"] += 1
             elif all(x["status"] == "UNKNOWN" for x in matching):
-                f["unshown_ok"] += 1
+                # UNKNOWN is expected on both repositories, so both must have the claim.
+                sides = {side for side, x in both if x["match"]}
+                f["unshown_ok" if sides == {"viol", "clean"} else "unshown_half"] += 1
             continue
         f["pos"] += 1
         if any(x["match"] for x in r["viol"]):
