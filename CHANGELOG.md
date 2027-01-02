@@ -4,6 +4,20 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2027-01-03: first LLM-mode measurement on held-out set 4 (L-052)
+
+### Measured
+
+- Held-out set 4, LLM mode, `main` at `a4a41e1`, `claude-opus-5-5` (Actions run
+  53322463756): **valid**, 2,000 model calls, none failed. Recall 67.4 % (147 of 218),
+  precision 79.9 % with the strict scorer. The S2 target (0.85 / 0.90) is not met.
+- 14 of the 37 wrong VIOLATED are false alarms (8 component-scoped "only" decisions judged
+  against the whole repository, 5 decisions about a component the repository does not
+  have, 1 quoted example sentence); the other 23 are findings on the violating repository
+  whose claim the strict scorer does not accept as the decision's rule.
+- One false HOLDING on a violating repository. 31 of 40 "not shown" decisions are UNKNOWN
+  as expected.
+
 ## 2027-01-02: held-out set 4, a fresh test set for LLM mode (L-052)
 
 ### Added
