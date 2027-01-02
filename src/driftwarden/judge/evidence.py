@@ -1759,6 +1759,13 @@ def _scope_filter(paths: list[str]):
     return where
 
 
+def _path_filter(path_in: Callable[[str], bool]):
+    def where(o: _Occurrence) -> bool:
+        return path_in(o.path)
+
+    return where
+
+
 # --------------------------------------------------------------------------- per kind
 
 
@@ -1778,11 +1785,22 @@ def _forbid(c: _Collector, es: EvidenceSet) -> None:
         dirs = [d for d in (resolve_dir(s, c.snap) for s in scope_raw) if d]
         wild = any(has_wildcard(x) for x in scope_raw)
         whole = not dirs and not wild and all(whole_repo_phrase(x) for x in scope_raw)
-        if not dirs and not whole:
+        named = None
+        if whole:
+            # "all services", "every service" with a services/ directory: that
+            # directory, as for "services" (L-051, Codex on PR #61)
+            named, _ = resolve_actor(scope_raw, c.snap)
+        if named is not None:
+            where = _path_filter(named)
+            es.notes.append(
+                f"scope {', '.join(map(repr, scope_raw))} read as the directory or module of "
+                "that name"
+            )
+        elif not dirs and not whole:
             es.undecidable = _not_a_directory("scope", scope_raw)
             es.unlocated = es.undecidable
             return
-        if whole:
+        elif whole:
             # "in our services", "anywhere in the platform": not a directory, and not a
             # restriction either (L-051)
             es.notes.append(f"scope {', '.join(map(repr, scope_raw))} read as the whole repository")
@@ -2027,8 +2045,6 @@ def _claimed_category(c: _Collector, phrase: str | None) -> str | None:
     cat = catalog.claimed_category(phrase)
     if cat is None or not phrase or catalog.category_for(phrase) is not None:
         return cat
-    if catalog.purpose_category(phrase) is not None:
-        return cat
     low = " ".join(phrase.lower().split())
     for m in catalog._FOR_SPLIT.finditer(low):
         where, why = resolve_actor([low[m.end() :]], c.snap)
@@ -2108,6 +2124,13 @@ def _only(c: _Collector, es: EvidenceSet) -> None:
     if raw_cat and raw_cat.strip() and cat is None:
         _purpose_not_in_catalog(es, raw_cat)
         return
+    if cat is not None and catalog.category_for(raw_cat) is None:
+        # a job read by L-051 ("database access" -> orm): as in _require, its members
+        # are alternatives only to allowed technologies of that category
+        members = {t.id for t in catalog.members(cat)}
+        if any(t.id not in members for t in _techs(res)):
+            _purpose_not_in_catalog(es, raw_cat)
+            return
     if cat is None:
         own = {r.category for r in res if r.category}
         cat = own.pop() if len(own) == 1 else None

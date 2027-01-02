@@ -105,6 +105,11 @@ REPOS: dict[str, dict[str, str]] = {
         "requirements.txt": "psycopg2==2.9.9\nSQLAlchemy==2.0.25\n",
     },
     "sqla_only": {"app/db.py": "import sqlalchemy\n", "requirements.txt": "SQLAlchemy==2.0.25\n"},
+    "http_services_dir": {
+        "services/api.py": "import httpx\n",
+        "tools/replay.py": "import requests\n",
+        "requirements.txt": "httpx==0.27.0\nrequests==2.31.0\n",
+    },
     "boto_outside": {
         "infra/client.py": "import boto3\n",
         "app/handlers.py": "import boto3\n",
@@ -537,6 +542,30 @@ def test_a_purpose_of_another_category_than_the_required_technology(repos, repo)
     assert st == "UNKNOWN", why
     same = claim("require", {"require": ["PostgreSQL"], "for": "database access"})
     assert status(repos(repo), same)[0] == "UNKNOWN"
+
+
+@pytest.mark.parametrize("scope", ["all services", "every service", "services", "our services"])
+def test_a_quantified_scope_that_is_a_directory_keeps_the_directory(repos, scope):
+    # Codex on PR #61: services/ exists and is clean; Kafka is imported in tools/ only
+    c = claim("forbid", {"forbid": ["Kafka"], "scope": [scope]})
+    st, why = status(repos("kafka_in_services_dir"), c)
+    assert st == "HOLDING", why
+
+
+def test_only_with_a_job_of_another_category_than_the_allowed_technology(repos):
+    # Codex on PR #61: an ORM reaches the allowed PostgreSQL, it does not compete with it
+    c = claim("only", {"only": ["PostgreSQL"], "category": "database access"})
+    st, why = status(repos("pg_sqla"), c)
+    assert st == "UNKNOWN", why
+
+
+def test_a_job_in_a_directory_that_exists_is_narrower(repos):
+    # Codex on PR #61: the job form of "HTTP client in our services"
+    c = claim("only", {"only": ["httpx"], "category": "outbound HTTP calls in our services"})
+    st, why = status(repos("http_services_dir"), c)
+    assert st == "UNKNOWN", why
+    same = claim("only", {"only": ["httpx"], "category": "HTTP client in our services"})
+    assert status(repos("http_services_dir"), same)[0] == "UNKNOWN"
 
 
 def test_rule_claim_whose_subject_is_a_component_stays_unknown(repos):
