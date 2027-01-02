@@ -863,7 +863,7 @@ def _package_names() -> dict[str, str]:
         for imp, man in ecos.values():
             for name in (imp, man or "", (man or "").rpartition(":")[2]):
                 if name:
-                    seen[name.lower()].add(tech)
+                    seen[norm(name)].add(tech)
     return {name: next(iter(ts)) for name, ts in seen.items() if len(ts) == 1}
 
 
@@ -1123,6 +1123,13 @@ def summarise(res: dict, *, skip_uncat: bool = False) -> dict:
             f["claim_tp"] += 1
         if any(x["match"] and x["status"] == "VIOLATED" for x in r["viol"]):
             f["viol_tp"] += 1
+            # A component-scoped decision is only read correctly when the same rule is not
+            # VIOLATED on the clean repository, where the technology sits in another
+            # component: a claim that lost the scope is VIOLATED on both.
+            if r["where"].startswith("in:"):
+                f["scoped"] += 1
+                if not any(x["status"] == "VIOLATED" for x in r["clean"]):
+                    f["scoped_kept"] += 1
         if any(x["match"] and x["status"] == "HOLDING" for x in r["viol"]):
             f["false_holding"] += 1
         if any(x["match"] and x["status"] == "HOLDING" for x in r["clean"]):
@@ -1159,6 +1166,7 @@ def ratios(t: dict) -> dict:
         "fp": fp,
         "false_holding": t.get("false_holding", 0),
         "unshown_ok": f"{t.get('unshown_ok', 0)}/{t.get('unshown', 0)}",
+        "scope_kept": f"{t.get('scoped_kept', 0)}/{t.get('scoped', 0)}",
     }
 
 
