@@ -90,6 +90,21 @@ REPOS: dict[str, dict[str, str]] = {
     },
     "mongo": {"app/main.py": "import pymongo\n", "requirements.txt": "pymongo==4.6.1\n"},
     "pg": {"app/db.py": "import psycopg2\n", "requirements.txt": "psycopg2==2.9.9\n"},
+    "log_services_dir": {
+        "services/api.py": "import structlog\n",
+        "tools/replay.py": "import loguru\n",
+        "requirements.txt": "structlog==24.1.0\nloguru==0.7.2\n",
+    },
+    "log_no_services_dir": {
+        "app/api.py": "import structlog\n",
+        "tools/replay.py": "import loguru\n",
+        "requirements.txt": "structlog==24.1.0\nloguru==0.7.2\n",
+    },
+    "pg_sqla": {
+        "app/db.py": "import psycopg2\nimport sqlalchemy\n",
+        "requirements.txt": "psycopg2==2.9.9\nSQLAlchemy==2.0.25\n",
+    },
+    "sqla_only": {"app/db.py": "import sqlalchemy\n", "requirements.txt": "SQLAlchemy==2.0.25\n"},
     "boto_outside": {
         "infra/client.py": "import boto3\n",
         "app/handlers.py": "import boto3\n",
@@ -494,6 +509,34 @@ def test_a_purpose_subject_of_a_forbid_claim_stays_an_unresolved_actor(repos):
     )
     st, why = status(repos("pg"), c)
     assert st == "UNKNOWN", why
+
+
+def test_a_category_in_a_directory_that_exists_is_narrower(repos):
+    # Codex on PR #61: with a services/ directory, "in our services" is that directory;
+    # loguru in tools/ says nothing about it. Without such a directory it is the repo.
+    c = claim("only", {"only": ["structlog"], "category": "logging library in our services"})
+    st, why = status(repos("log_services_dir"), c)
+    assert st == "UNKNOWN", why
+    assert status(repos("log_no_services_dir"), c)[0] == "VIOLATED"
+    r = claim("require", {"require": ["structlog"], "for": "logging library in our services"})
+    assert status(repos("log_services_dir"), r)[0] == "UNKNOWN"
+
+
+@pytest.mark.parametrize("repo", ["pg_sqla", "sqla_only"])
+def test_a_purpose_of_another_category_than_the_required_technology(repos, repo):
+    # Codex on PR #61: "Database access must use PostgreSQL": database access is the
+    # job of an ORM, PostgreSQL is a datastore; SQLAlchemy is no alternative to it.
+    c = claim(
+        "require",
+        {"require": ["PostgreSQL"]},
+        quote="Database access must use PostgreSQL.",
+        subject="database access",
+        origin="rule",
+    )
+    st, why = status(repos(repo), c)
+    assert st == "UNKNOWN", why
+    same = claim("require", {"require": ["PostgreSQL"], "for": "database access"})
+    assert status(repos(repo), same)[0] == "UNKNOWN"
 
 
 def test_rule_claim_whose_subject_is_a_component_stays_unknown(repos):

@@ -2019,6 +2019,24 @@ def _purpose_not_in_catalog(es: EvidenceSet, phrase: str) -> None:
     es.fail_closed = es.undecidable
 
 
+def _claimed_category(c: _Collector, phrase: str | None) -> str | None:
+    """``catalog.claimed_category``, unless the words after the category name are a
+    directory or module of this repository ("logging library in our services" with a
+    ``services/`` directory): then the claim is about that part only, the scan is not
+    restricted to it, and the answer is None (L-051, Codex on PR #61)."""
+    cat = catalog.claimed_category(phrase)
+    if cat is None or not phrase or catalog.category_for(phrase) is not None:
+        return cat
+    if catalog.purpose_category(phrase) is not None:
+        return cat
+    low = " ".join(phrase.lower().split())
+    for m in catalog._FOR_SPLIT.finditer(low):
+        where, why = resolve_actor([low[m.end() :]], c.snap)
+        if where is not None:
+            return None
+    return cat
+
+
 def _require(c: _Collector, es: EvidenceSet) -> None:
     rule = c.claim.rule
     res = _resolve_all(_str_list(rule.get("require")), es)
@@ -2034,11 +2052,19 @@ def _require(c: _Collector, es: EvidenceSet) -> None:
         subj = re.sub(r"^(?:the|all|every|each|any|our|no)\s+", "", c.claim.subject.lower())
         if catalog.purpose_category(subj) is not None:
             raw_for = subj
-    cat = catalog.claimed_category(raw_for)
+    cat = _claimed_category(c, raw_for)
     if raw_for and raw_for.strip() and cat is None:
         _purpose_not_in_catalog(es, raw_for)
         return
     required = _techs(res)
+    if cat is not None and catalog.category_for(raw_for) is None:
+        # a job read by L-051 ("database access" -> orm): its category's members are
+        # alternatives only to a required technology of that category. "Database
+        # access must use PostgreSQL" next to SQLAlchemy: the two work together.
+        members = {t.id for t in catalog.members(cat)}
+        if any(t.id not in members for t in required):
+            _purpose_not_in_catalog(es, raw_for)
+            return
     found = c.scan(required, "required")
     es.required_terms = {r.term: [t.id for t in r.technologies] for r in res}
     if not found and not c.uncitable:
@@ -2078,7 +2104,7 @@ def _only(c: _Collector, es: EvidenceSet) -> None:
         es.unlocated = es.undecidable
         return
     raw_cat = rule.get("category") if isinstance(rule.get("category"), str) else None
-    cat = catalog.claimed_category(raw_cat)
+    cat = _claimed_category(c, raw_cat)
     if raw_cat and raw_cat.strip() and cat is None:
         _purpose_not_in_catalog(es, raw_cat)
         return
