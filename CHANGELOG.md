@@ -65,8 +65,13 @@ changed, and each has tests in `tests/test_l050_rc6_fixes.py`.
 
 ### Changed
 
-- `hashicorp/aws`-style names are no longer coordinates; a Terraform provider is matched
-  through the catalog (`AWS`), or the name is UNKNOWN "cannot map".
+- A Terraform registry address (`hashicorp/random`, `terraform-aws-modules/vpc/aws`) is a
+  coordinate only in a repository that has Terraform files; elsewhere "a/b" is a word.
+- Results that change on purpose, because a package named after the technology now keeps
+  the claim open: "no MongoDB" next to `mongo-utils` or a `mongo-express` image, "no
+  Redis" next to `fakeredis`, "no PostgreSQL" next to a `postgres-exporter` image, and "no
+  MySQL" next to a module called `mysql` were HOLDING and are UNKNOWN.
+- A Compose image default (`${TAG:-1.2}`) is reported as the image and tag it stands for.
 - A scan of a repository whose `.git/config` sets `core.worktree` to another directory
   exits 2.
 

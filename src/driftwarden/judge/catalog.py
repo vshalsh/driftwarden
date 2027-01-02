@@ -595,7 +595,7 @@ _MORE_CLIENTS: dict[str, tuple[str, ...]] = {
     "redis": (
         "pypi:django-redis=django_redis", "pypi:rq", "pypi:hiredis", "pypi:flask-redis=flask_redis",
         "pypi:redis-om=redis_om", "pypi:coredis", "pypi:walrus", "pypi:django-rq=django_rq",
-        "pypi:fakeredis", "npm:bullmq", "npm:bull", "npm:connect-redis", "npm:@upstash/redis",
+        "npm:bullmq", "npm:bull", "npm:connect-redis", "npm:@upstash/redis",
         "npm:@redis/*", "npm:redis-om", "npm:cache-manager-redis-store", "maven:org.redisson:*",
         "java:org.redisson*", "go:github.com/redis/rueidis*", "go:github.com/rueian/rueidis*",
     ),

@@ -133,7 +133,8 @@ is listed but never judged.
   in a repository without Dask is now UNKNOWN. Three spellings keep the HOLDING: a package
   name the catalog itself lists (`boto3`, `psycopg2`), a package coordinate
   (`@scope/name`, a module path that starts with a host name such as `github.com/x/y`, a
-  Maven `group.id:artifact`; since L-050 a bare `a/b` or `a:b` is not a coordinate:
+  Maven `group.id:artifact`, and in a repository with Terraform files a registry address
+  such as `hashicorp/random`; since L-050 any other `a/b` or `a:b` is not a coordinate:
   "requests/httpx" forbids both, "db:oracle" is UNKNOWN), and a front-matter hint
   (`driftwarden:` / `  forbid: [dask]` in the ADR's YAML front matter), which is the
   team's own machine-readable rule. For "only X as a datastore", a HOLDING verdict lists
@@ -143,8 +144,9 @@ is listed but never judged.
   lists the usual clients of each technology (for Redis: `redis`, `ioredis`, `jedis`,
   `django-redis`, `rq`, `bullmq` and more). A package it does not list, whose name
   contains the technology's name (`acme-redis-pool`), keeps a forbid claim at UNKNOWN
-  (L-050). **A package it does not list and that is not named after the technology is
-  not noticed: the claim is HOLDING.** If your code reaches a datastore through an
+  (L-050); so do a `mongo-express` image for MongoDB and `fakeredis` for Redis, which are
+  not the technology but show it is around. **A package it does not list and that is not
+  named after the technology is not noticed: the claim is HOLDING.** If your code reaches a datastore through an
   in-house or unusual wrapper, name the wrapper in a front-matter hint
   (`forbid: [acme_cache]`). A literal package name matches its distribution and its
   module (`python-dateutil` / `dateutil`, `psycopg2` / `psycopg2-binary`).

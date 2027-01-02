@@ -1761,13 +1761,21 @@ def _unmapped_literals(c: _Collector, res: Iterable[Resolution]) -> list[str]:
         # machine-readable rule: its terms are written for this tool, as package names.
         return []
     everything = [*c.occ, *c.vendored_occ]
+    # "hashicorp/random", "terraform-aws-modules/vpc/aws": a Terraform registry address.
+    # It is a coordinate where Terraform is read (its absence among the parsed sources
+    # means something); in a repository without Terraform "a/b" is only a word (L-050).
+    terraform = any(m.kind == "terraform" for m in c.snap.manifests)
     return [
         r.term
         for r in res
         if r.kind == "literal"
         and not catalog.known_package(r.technologies[0].id)
+        and not (terraform and _REGISTRY_ADDRESS.match(r.technologies[0].id))
         and not _known_literal(r, everything)
     ]
+
+
+_REGISTRY_ADDRESS = re.compile(r"^[a-z0-9][a-z0-9_.-]*(?:/[a-z0-9][a-z0-9_.-]*){1,2}$")
 
 
 def _cannot_map(es: EvidenceSet, terms: list[str]) -> None:
@@ -1842,6 +1850,8 @@ def _helper_client(
         if c.actor is not None and not c.actor(o.path):
             continue
         for tech in techs:
+            if "/" in tech.id or ":" in tech.id:
+                continue  # a coordinate is exact: "hashicorp/rand" is not hashicorp/random
             if catalog.name_matches(tech, o.namespace, o.names):
                 continue
             for name in o.names[:1] if o.edge is not None else o.names:
