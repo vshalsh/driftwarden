@@ -83,6 +83,11 @@ REPOS: dict[str, dict[str, str]] = {
         "tools/replay.py": "import kafka\n",
         "requirements.txt": "kafka-python==2.0.2\n",
     },
+    "kafka_beside_platform_dir": {
+        "platform/core.py": "import os\n",
+        "tools/replay.py": "import kafka\n",
+        "requirements.txt": "kafka-python==2.0.2\n",
+    },
     "boto_outside": {
         "infra/client.py": "import boto3\n",
         "app/handlers.py": "import boto3\n",
@@ -279,6 +284,23 @@ def test_a_directory_of_that_name_still_wins(repos):
                  {"forbid": ["Kafka"], "actor": ["services"]}):  # fmt: skip
         st, why = status(repo, claim("forbid", rule))
         assert st != "VIOLATED", why
+
+
+def test_a_rule_subject_that_is_also_a_directory_keeps_its_directory(repos):
+    # Codex on PR #61: "The platform must not use Kafka" with a platform/ directory is
+    # about that directory, as before L-051; Kafka in tools/ is outside it.
+    c = claim(
+        "forbid",
+        {"forbid": ["Kafka"]},
+        quote="The platform must not use Kafka.",
+        subject="the platform",
+        origin="rule",
+    )
+    st, why = status(repos("kafka_beside_platform_dir"), c)
+    assert st != "VIOLATED", why
+    # without such a directory the subject is the repository
+    assert status(repos("kafka"), c)[0] == "VIOLATED"
+    assert status(repos("clean"), c)[0] == "HOLDING"
 
 
 def test_scope_note_says_how_the_scope_was_read(repos):

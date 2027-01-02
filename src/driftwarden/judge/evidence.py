@@ -1633,7 +1633,6 @@ def subject_actor(claim: Claim) -> list[str]:
         # "Database access must use SQLAlchemy": the subject is what the technology is
         # for, not a part of the repository (L-051)
         or catalog.purpose_category(bare) is not None
-        or whole_repo_phrase(bare)
     ):
         return []
     terms = " ".join(t.lower() for t in _rule_terms(claim.rule))
