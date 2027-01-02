@@ -111,9 +111,9 @@ during the run.
 
 ### Not verified
 
-- **No run has yet held a judge reply to its schema.** That the API accepts the judge
-  schema is still shown only by its documentation and by test doubles. The probe is the
-  cheap way to find out.
+- The probe was run on `main` at `290258c`: the API accepted the judge schema and the
+  polish schema. **No full run has been made since**, so whether the invalid judge replies
+  are gone is still not measured.
 
 ## 2027-01-01: model replies that could not be read (L-048)
 
