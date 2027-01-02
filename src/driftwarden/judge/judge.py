@@ -353,14 +353,15 @@ _MANNER = re.compile(r"\b(directly|direct)\b", re.I)
 # L-051: the model writes the verb of the sentence into ``action`` as it stands
 # ("add as a dependency", "introduce a dependency on", "use or import"). These say
 # nothing more than presence: a dependency is declared or it is not. A word that
-# narrows the act ("new", "directly", "call") is not in the pattern and keeps the
-# claim undecidable.
+# narrows the act ("new", "direct", "top-level", "directly", "call") is not in the
+# pattern and keeps the claim undecidable: "a direct dependency" is not established by
+# an import, which a transitive dependency also satisfies.
 _DEPENDENCY_ACTION = re.compile(
     r"^(?:(?:add|adds|adding|introduce|introduces|introducing|take|takes|taking|have|has|"
     r"having|accept|accepts|accepting|allow|allows|allowing|permit|permits|permitting|"
     r"declare|declares|declaring|pull\s+in|bring\s+in)\s+)?"
     r"(?:(?:as|to|into)\s+)?(?:(?:a|an|the|any)\s+)?"
-    r"(?:(?:direct|runtime|production)\s+)?(?:dependency|dependencies|depend|depends)"
+    r"(?:(?:runtime|production)\s+)?(?:dependency|dependencies|depend|depends)"
     r"(?:\s+on)?$"
 )
 

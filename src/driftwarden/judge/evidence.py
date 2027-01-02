@@ -2023,6 +2023,14 @@ def _require(c: _Collector, es: EvidenceSet) -> None:
         es.undecidable = f"cannot map {', '.join(map(repr, es.unresolved))} to a technology"
         return
     raw_for = rule.get("for") if isinstance(rule.get("for"), str) else None
+    if raw_for is None and c.claim.origin == "rule":
+        # "Full-text search must use PostgreSQL": the subject of a rule claim that is the
+        # job of a category is the claim's purpose (subject_actor drops it as an actor).
+        # Its category selects the alternatives, not the required technology's own
+        # (L-051, Codex on PR #61).
+        subj = re.sub(r"^(?:the|all|every|each|any|our|no)\s+", "", c.claim.subject.lower())
+        if catalog.purpose_category(subj) is not None:
+            raw_for = subj
     cat = catalog.claimed_category(raw_for)
     if raw_for and raw_for.strip() and cat is None:
         _purpose_not_in_catalog(es, raw_for)

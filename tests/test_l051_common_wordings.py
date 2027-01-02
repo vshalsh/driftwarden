@@ -88,6 +88,7 @@ REPOS: dict[str, dict[str, str]] = {
         "tools/replay.py": "import kafka\n",
         "requirements.txt": "kafka-python==2.0.2\n",
     },
+    "mongo": {"app/main.py": "import pymongo\n", "requirements.txt": "pymongo==4.6.1\n"},
     "boto_outside": {
         "infra/client.py": "import boto3\n",
         "app/handlers.py": "import boto3\n",
@@ -432,6 +433,45 @@ def test_rule_claim_whose_subject_is_the_job_or_the_whole_repo(
     st, why = status(repos(bad), c)
     assert st == "VIOLATED", why
     assert status(repos(good), c)[0] == "HOLDING"
+
+
+def test_subject_purpose_selects_the_alternatives(repos):
+    # Codex on PR #61: "Full-text search must use PostgreSQL" next to MongoDB. MongoDB
+    # is another datastore, not another full-text search: nothing shows it serves search.
+    c = claim(
+        "require",
+        {"require": ["PostgreSQL"]},
+        quote="Full-text search must use PostgreSQL.",
+        subject="full-text search",
+        origin="rule",
+    )
+    st, why = status(repos("mongo"), c)
+    assert st == "UNKNOWN", why
+    same = claim("require", {"require": ["PostgreSQL"], "for": "full-text search"})
+    assert status(repos("mongo"), same)[0] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["declare a direct dependency", "add as a direct dependency", "add a top-level dependency",
+     "add as a transitive dependency"],
+)  # fmt: skip
+def test_a_direct_dependency_is_not_plain_presence(repos, action):
+    # Codex on PR #61: an import does not show a direct declaration
+    c = claim("forbid", {"forbid": ["Kafka"], "action": action})
+    st, why = status(repos("kafka"), c)
+    assert st == "UNKNOWN", why
+    assert presence_action(action) == action
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    ["logging library in backend code", "logging library in the backend",
+     "HTTP client in service code", "web framework for backend services"],
+)  # fmt: skip
+def test_a_category_in_one_part_of_the_system_is_narrower(phrase):
+    # Codex on PR #61: "backend" names a part when there is a frontend
+    assert catalog.claimed_category(phrase) is None
 
 
 def test_rule_claim_whose_subject_is_a_component_stays_unknown(repos):

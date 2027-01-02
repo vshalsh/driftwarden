@@ -798,7 +798,7 @@ _PURPOSE_LEAD = re.compile(r"^(?:the|a|an|our|any|all|every)\s+")
 # is the repository it is written in.
 _HERE_TAIL = re.compile(
     r"\s+(?:in|within|across|throughout|for|of|at|from)\s+(?:(?:the|this|our|all|any|every)\s+)*"
-    r"(?:(?:application|production|product|service|backend)\s+)?"
+    r"(?:(?:application|production|product)\s+)?"
     r"(?:repository|repo|codebase|code|project|projects|system|platform|product|company|"
     r"organisation|organization|service|services|application|applications|app|apps)$"
     r"|\s+(?:here|anywhere|everywhere)$"
