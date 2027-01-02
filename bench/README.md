@@ -135,7 +135,9 @@ not copied from the set, but the groups came from it. Any figure on set v3 from 
 includes L-051 is therefore a tuned figure, like the 0.833 of L-031, and must be quoted as one.
 Replaying run 4's recorded claims against the changed rules, with no model call, gives 168 of
 255 (about 66 %) and no VIOLATED on the clean repositories of the 109 cases; that is an
-estimate, not a measurement. A fair measurement needs a new held-out set, written by someone
+estimate, not a measurement. Offline, set v3 with L-051 gives 52 of 255 (20.4 %, precision 100 %, no
+VIOLATED on a clean repository or from non-decision text; run locally at `02317db`), against 43
+(16.9 %) before; that too is a tuned figure. A fair measurement needs a new held-out set, written by someone
 who has not seen L-051 or the misses of run 4, in which each case also says whether the
 repository shows the component or purpose the decision names: about 30 of the 109 misses name
 one the fixture does not show, and UNKNOWN is the honest verdict for those.

@@ -38,6 +38,8 @@ the verdict was UNKNOWN because of an ordinary wording.
 - 180 tests in `tests/test_l051_common_wordings.py`; every loosening has a guard with a
   narrowing word and a clean repository.
 - Seeded benchmark, offline: unchanged (precision 1.000, recall 0.935, 102 of 118).
+- Held-out set v3, offline: 52 of 255 (20.4 %), precision 100 %, against 43 (16.9 %)
+  before. A tuned figure, see below; the README keeps 16.9 % as the unseen figure.
 - **Estimate, not a measurement:** replaying the claims recorded in the held-out run
   against the changed rules, without calling the model, turns 22 of the 109 misses into
   VIOLATED and none of their clean repositories. That would be about 66 % (168 of 255).
