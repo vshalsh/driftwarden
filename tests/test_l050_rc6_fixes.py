@@ -952,3 +952,27 @@ def test_a_read_line_of_a_partly_read_manifest_is_not_a_mention(tmp_path):
         {**CLEAN, "package.json": '{"dependencies": {"u": "github:acme/redis-fork"}}\n'},
     )
     assert named.status == "UNKNOWN", (named.status, named.rationale)
+
+
+def test_a_fourth_repository_dependency_is_still_a_mention(tmp_path):
+    """Review of PR 58: the unread note shows three names; the fourth is unread too."""
+    pkg = (
+        '{"dependencies": {\n"a": "github:x/a",\n"b": "github:x/b",\n"c": "github:x/c",\n'
+        '"u": "github:lodash/lodash"\n}}\n'
+    )
+    v = verdict(tmp_path, "We will not use lodash.", {**CLEAN, "package.json": pkg})
+    assert v.status == "UNKNOWN" and "package.json:5" in v.rationale, (v.status, v.rationale)
+
+
+def test_a_shared_module_does_not_say_which_distribution(tmp_path):
+    """Review of PR 58: ``import psycopg2`` comes from psycopg2 or psycopg2-binary."""
+    rule = hint_adr("forbid: [psycopg2-binary]")
+    code = {"src/c.py": "import psycopg2\n"}
+    source = verdict(
+        sub(tmp_path, "a"), "", {**code, "requirements.txt": "psycopg2\n"}, raw_adr=rule
+    )
+    assert source.status == "UNKNOWN", (source.status, source.rationale)
+    binary = verdict(
+        sub(tmp_path, "b"), "", {**code, "requirements.txt": "psycopg2-binary\n"}, raw_adr=rule
+    )
+    assert binary.status == "VIOLATED", (binary.status, binary.rationale)

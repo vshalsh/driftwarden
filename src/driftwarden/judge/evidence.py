@@ -158,6 +158,7 @@ from driftwarden.index.manifests import (
 )
 from driftwarden.index.manifests import python as python_manifest
 from driftwarden.index.manifests import terraform as terraform_manifest
+from driftwarden.index.manifests.npm import is_repository_spec
 from driftwarden.index.vendored import is_vendored
 from driftwarden.judge import catalog
 from driftwarden.judge.catalog import Resolution, Technology
@@ -311,22 +312,18 @@ def _index_words(index: dict[str, list[tuple[str, int]]], toks: list[str], at: t
             seen.append(at)
 
 
-def _names_ref(note: str, package: str) -> bool:
-    return package in re.split(r"[\s,:;]+", note)
+def _from_repository(d: DependencyRef) -> bool:
+    return d.ecosystem == "npm" and is_repository_spec(d.version_spec)
 
 
 def build_mentions(snap: Snapshot) -> Mentions:
     out = Mentions()
     # a manifest read only in part: the lines the parser did read are judged as
     # dependencies of their own ecosystem, so only the other lines are mentions
-    # (a dependency that an unread note names, such as one taken from a repository,
-    # was not read for what it is: its line stays)
+    # (an npm dependency taken from a repository was not read for what it is: its
+    # line stays)
     partly_read = {
-        m.path: {
-            d.line
-            for d in m.refs
-            if d.line and not any(_names_ref(note, d.package) for note in m.unread)
-        }
+        m.path: {d.line for d in m.refs if d.line and not _from_repository(d)}
         for m in snap.manifests
         if m.unread
     }

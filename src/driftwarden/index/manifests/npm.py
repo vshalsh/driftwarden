@@ -114,6 +114,11 @@ def parse(text: str, path: str) -> list[DependencyRef]:
     return refs
 
 
+def is_repository_spec(spec: str | None) -> bool:
+    """``github:lodash/lodash``, a git or an archive URL: not a registry version."""
+    return bool(spec and _REPO.match(spec.strip()))
+
+
 def unread(text: str, path: str) -> list[str]:
     """Dependencies taken from a repository (``"u": "github:lodash/lodash"``): the
     package that ships is whatever that repository holds, which the manifest does not

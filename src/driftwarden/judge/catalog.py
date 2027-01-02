@@ -779,8 +779,13 @@ def literal_technology(term: str) -> Technology | None:
     # sides of the pairs it knows (L-050, black-box round 6 R6-3).
     dist = _pep503(t)
     other: list[str] = [f"pypi:{t}-binary"]
+    via: list[str] = []
     for module in _DIST_MODULES.get(dist, ()):
-        other += [f"py:{module}", f"py:{module}.*"]
+        # a module that more than one distribution installs (psycopg2 comes from
+        # psycopg2 and from psycopg2-binary) shows that one of them is in use, not
+        # which: the import alone leaves the named distribution undecided
+        shared = len(_MODULE_DISTS.get(module, ())) > 1 or dist.endswith(("-binary", "-headless"))
+        (via if shared else other).extend([f"py:{module}", f"py:{module}.*"])
     for d in _MODULE_DISTS.get(py, ()):
         other.append(f"pypi:{d}")
     return Technology(
@@ -792,6 +797,7 @@ def literal_technology(term: str) -> Technology | None:
             f"maven:{t}", f"maven:*:{t}", f"java:{t}", f"java:{t}.*", f"nuget:{t}",
             f"docker:{t}", f"terraform:{t}", f"terraform:*/{t}", *other,
         ),
+        via=tuple(via),
         literal=True,
     )  # fmt: skip
 
