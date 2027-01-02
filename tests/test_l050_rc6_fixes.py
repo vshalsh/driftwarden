@@ -911,3 +911,44 @@ def test_nor_must_we_is_not_read_as_a_prohibition():
     found = match_sentence("We are not required to use Flask; nor must we use requests.")
     assert not [m for m in found if "requests" in str(m).lower()], found
     assert match_sentence("Nor will we use requests.")
+
+
+def test_a_go_replace_of_the_exact_version_comes_before_the_one_for_all_versions(tmp_path):
+    """Review of PR 58: the versioned replacement wins; the other stays weak evidence."""
+    gomod = (
+        "module example.com/m\n\ngo 1.22\n\nrequire example.com/x v1.0.0\n\n"
+        "replace example.com/x => github.com/gin-gonic/gin v1.9.0\n"
+        "replace example.com/x v1.0.0 => example.com/safe v1.0.0\n"
+    )
+    scopes = {d.package: d.scope for d in parse_manifest("go.mod", gomod).refs}
+    assert scopes["example.com/safe"] == "replace"
+    assert scopes["github.com/gin-gonic/gin"] == "indirect"
+    v = verdict(tmp_path, "We will not use Gin.", {**CLEAN, "go.mod": gomod})
+    assert v.status != "VIOLATED", (v.status, v.rationale)
+
+
+def sub(base: Path, name: str) -> Path:
+    (base / name).mkdir()
+    return base / name
+
+
+def test_a_read_line_of_a_partly_read_manifest_is_not_a_mention(tmp_path):
+    """Review of PR 58: the npm package ``requests`` next to an unread repository
+    dependency is judged as an npm dependency, not as a mention of the Python library."""
+    pkg = (
+        '{\n  "dependencies": {\n    "requests": "^1.0.0",\n'
+        '    "u": "github:acme/unrelated"\n  }\n}\n'
+    )
+    v = verdict(tmp_path, "We will not use requests.", {**CLEAN, "package.json": pkg})
+    plain = verdict(
+        sub(tmp_path, "b"),
+        "We will not use requests.",
+        {**CLEAN, "package.json": pkg.replace(',\n    "u": "github:acme/unrelated"', "")},
+    )
+    assert v.status == plain.status, (v.status, v.rationale, plain.status)
+    named = verdict(
+        sub(tmp_path, "c"),
+        "We will not use Redis.",
+        {**CLEAN, "package.json": '{"dependencies": {"u": "github:acme/redis-fork"}}\n'},
+    )
+    assert named.status == "UNKNOWN", (named.status, named.rationale)

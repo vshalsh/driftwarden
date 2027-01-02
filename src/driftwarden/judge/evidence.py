@@ -311,9 +311,25 @@ def _index_words(index: dict[str, list[tuple[str, int]]], toks: list[str], at: t
             seen.append(at)
 
 
+def _names_ref(note: str, package: str) -> bool:
+    return package in re.split(r"[\s,:;]+", note)
+
+
 def build_mentions(snap: Snapshot) -> Mentions:
     out = Mentions()
-    partly_read = {m.path for m in snap.manifests if m.unread}
+    # a manifest read only in part: the lines the parser did read are judged as
+    # dependencies of their own ecosystem, so only the other lines are mentions
+    # (a dependency that an unread note names, such as one taken from a repository,
+    # was not read for what it is: its line stays)
+    partly_read = {
+        m.path: {
+            d.line
+            for d in m.refs
+            if d.line and not any(_names_ref(note, d.package) for note in m.unread)
+        }
+        for m in snap.manifests
+        if m.unread
+    }
     for f in snap.files:
         if f.is_symlink or is_vendored(f.path) or "node_modules/" in f"/{f.path}":
             continue
@@ -337,7 +353,8 @@ def build_mentions(snap: Snapshot) -> Mentions:
             if not toks:
                 continue
             if declares:
-                _index_words(out.declared, toks, (f.path, n))
+                if n not in partly_read.get(f.path, ()):
+                    _index_words(out.declared, toks, (f.path, n))
             elif installs and _is_install_line(toks):
                 named = named or _names_a_package(line)
                 _index_words(out.declared, toks, (f.path, n))

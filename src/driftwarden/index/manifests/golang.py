@@ -63,13 +63,23 @@ def parse(text: str, path: str) -> list[DependencyRef]:
     versions: dict[str, set[str | None]] = {}
     for r in refs:
         versions.setdefault(r.package, set()).add(r.version_spec)
+    # "replace x v1.1.0 => y" applies to that version of x only, and comes before a
+    # replacement of every version of x
+    exact = {
+        replaced
+        for (replaced, version), _ in replaces
+        if version is not None and version in versions.get(replaced, ())
+    }
     for (replaced, version), ref in replaces:
         if replaced not in direct:
             continue
-        # "replace x v1.1.0 => y" applies to that version of x only. go.mod gives the
-        # least version required, and another module can raise it, so a different
-        # version is neither proof that y is built in nor that it is not: weak scope
-        applies = version is None or version in versions[replaced]
+        # go.mod gives the least version required, and another module can raise it,
+        # so a replacement the listed version does not select is neither proof that
+        # its target is built in nor that it is not: weak scope
+        if version is None:
+            applies = replaced not in exact
+        else:
+            applies = version in versions[replaced]
         refs.append(ref if direct[replaced] and applies else _indirect(ref))
     if block:
         raise ManifestError(f"go.mod: unterminated {block} ( block")
