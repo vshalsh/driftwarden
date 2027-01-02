@@ -58,8 +58,9 @@ ADR-0005). S4: **1.000** over 272 ledger rows, of which 32 are behind model verd
 71. All decisions: 107 of 118; the rest are 10 HOLDING decisions reported UNKNOWN and the one
 missed violation. No UNKNOWN decision reported as HOLDING (2 before L-046). About 11 minutes.
 
-Held-out set v3 (`python tests/test_l031_system3.py out.json --mode llm`): run twice, and
-**neither run is a valid measurement**, because model calls failed in both. The two runs agree
+Held-out set v3 (`python tests/test_l031_system3.py out.json --mode llm`): the first three runs
+were **not valid measurements**, because model calls failed in each; run 4, below, is valid.
+Runs 1 and 2: model calls failed in both. The two runs agree
 closely, so the figures are given as an indication, not as a result.
 
 | | Run 1 (52930950873) | Run 2 (52951504078) |
@@ -99,8 +100,32 @@ judge schema is checked by `python -m bench.probe_schemas` (workflow choice `pro
 calls to run before a full run is paid for.
 
 Probe on `main` at `290258c` (run 53158826898, 2027-01-01, `claude-opus-5-5`): judge schema
-**accepted**, polish schema accepted, claims schema not sent. No full run has been made since, so
-whether the invalid judge replies are gone is still not measured.
+**accepted**, polish schema accepted, claims schema not sent.
+
+**Run 4 (53260325604, 2027-01-02, main at `0af49c9`, `claude-opus-5-5`): the first valid
+held-out measurement in LLM mode.** 2,894 model calls, **0 failed**, no decision repeated, exit
+code 0, 91 min, US$25.19. 1,934 replies (the judge's) were held to their schema by the API and 960
+(claim structuring, whose schema is not sent) were asked for JSON in the prompt only; the API
+refused no schema.
+
+| | Run 4 (valid) |
+|---|---|
+| Seeded violation reported, any claim | 152 of 255 |
+| Strict scorer recall | 57.3 % (146 of 255) |
+| Strict scorer precision | 88.0 % |
+| Claim found (strict) | 94.1 % (240 of 255) |
+| VIOLATED on a clean repository | 0 of 255 |
+| VIOLATED from non-decision text | 0 of 150 |
+
+All 20 results the strict scorer counts as wrong are, as before, a VIOLATED on the violating
+repository from a claim worded differently from the rule the scorer expects. Recall by family
+runs from 92.6 % (`outside`) down to 7.4 % (`require`: 2 of 27). One run, so no spread is known;
+it lies within the range of the three earlier, not valid runs (54.1 to 57.6 %). `main` at
+`0af49c9` does not include the black-box round 6 fixes.
+
+The seeded benchmark of the same run is valid too (0 failed calls; 156 replies held to a schema,
+92 prompt-only): precision 1.000, recall 0.968 (30 of 31), 107 of 118 decisions (10 HOLDING
+reported UNKNOWN and the one missed violation), S4 1.000 over 290 ledger rows.
 
 The workflow `.github/workflows/llm-benchmark.yml` runs both by hand (Actions tab, "Run
 workflow"); it needs the repository secret `ADL_LLM_API_KEY`.
