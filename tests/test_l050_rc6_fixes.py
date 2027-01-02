@@ -849,3 +849,12 @@ def test_preact_is_not_react_and_rhea_is_not_proof_of_rabbitmq(tmp_path):
         {**CLEAN, "package.json": '{"dependencies": {\n"rhea": "^3"\n}}\n'},
     )
     assert v.status == "UNKNOWN" and "generic client" in v.rationale, (v.status, v.rationale)
+
+
+def test_review_ruamel_yaml_is_its_own_module_not_the_shared_namespace():
+    """``ruamel`` is a namespace shared by several packages: another one is not ruamel.yaml."""
+    tech = catalog.literal_technology("ruamel.yaml")
+    assert catalog.name_matches(tech, "py", ["ruamel.yaml"])
+    assert catalog.name_matches(tech, "py", ["ruamel.yaml.comments"])
+    assert not catalog.name_matches(tech, "py", ["ruamel.std.zipfile"])
+    assert not catalog.name_matches(tech, "py", ["ruamel"])
