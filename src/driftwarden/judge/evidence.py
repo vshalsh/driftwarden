@@ -1631,8 +1631,11 @@ def subject_actor(claim: Claim) -> list[str]:
         or bare in _WHOLE_REPO_ACTORS
         or catalog.category_for(bare) is not None
         # "Database access must use SQLAlchemy": the subject is what the technology is
-        # for, not a part of the repository (L-051)
-        or catalog.purpose_category(bare) is not None
+        # for, not a part of the repository; _require takes it as the purpose (L-051).
+        # Not for forbid: "No full-text search may use PostgreSQL" is a ban for that
+        # purpose only, which no evidence scan can apply, so it stays an actor that
+        # does not resolve (UNKNOWN).
+        or (claim.kind == "require" and catalog.purpose_category(bare) is not None)
     ):
         return []
     terms = " ".join(t.lower() for t in _rule_terms(claim.rule))

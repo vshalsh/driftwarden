@@ -89,6 +89,7 @@ REPOS: dict[str, dict[str, str]] = {
         "requirements.txt": "kafka-python==2.0.2\n",
     },
     "mongo": {"app/main.py": "import pymongo\n", "requirements.txt": "pymongo==4.6.1\n"},
+    "pg": {"app/db.py": "import psycopg2\n", "requirements.txt": "psycopg2==2.9.9\n"},
     "boto_outside": {
         "infra/client.py": "import boto3\n",
         "app/handlers.py": "import boto3\n",
@@ -472,6 +473,27 @@ def test_a_direct_dependency_is_not_plain_presence(repos, action):
 def test_a_category_in_one_part_of_the_system_is_narrower(phrase):
     # Codex on PR #61: "backend" names a part when there is a frontend
     assert catalog.claimed_category(phrase) is None
+
+
+@pytest.mark.parametrize("action", ["use and import", "import and use", "depend on and import"])
+def test_a_conjunction_with_import_is_not_plain_presence(action):
+    # Codex on PR #61: "and import" also needs an import; a declaration alone is not it
+    assert presence_action(action) == action
+    assert presence_action("use or import") == "use"
+
+
+def test_a_purpose_subject_of_a_forbid_claim_stays_an_unresolved_actor(repos):
+    # Codex on PR #61: "No full-text search may use PostgreSQL." next to a PostgreSQL
+    # storage client: nothing shows PostgreSQL serves search there.
+    c = claim(
+        "forbid",
+        {"forbid": ["PostgreSQL"]},
+        quote="No full-text search may use PostgreSQL.",
+        subject="full-text search",
+        origin="rule",
+    )
+    st, why = status(repos("pg"), c)
+    assert st == "UNKNOWN", why
 
 
 def test_rule_claim_whose_subject_is_a_component_stays_unknown(repos):

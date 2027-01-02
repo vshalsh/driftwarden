@@ -370,8 +370,9 @@ def presence_action(action: str | None) -> str | None:
     """``action`` reduced to the presence action it means, or ``action`` unchanged.
 
     "add as a dependency", "introduce dependency", "depend" -> "depend on"; a list
-    joined by "or"/"and" whose parts are all presence actions or "import" ("use or
-    import") -> "use", because either part is established by the same evidence."""
+    joined by "or" whose parts are all presence actions or "import" ("use or import"),
+    or by "and" without "import" -> "use". "use and import" is left unchanged: a
+    declaration alone does not establish the import."""
     if not action:
         return action
     if action in PRESENCE_ACTIONS or action == "import":
@@ -381,6 +382,8 @@ def presence_action(action: str | None) -> str | None:
         return "depend on"
     parts = [p.strip() for p in re.split(r"\s*(?:,|\bor\b|\band\b|/)\s*", a) if p.strip()]
     if len(parts) > 1 and all(p in PRESENCE_ACTIONS or p == "import" for p in parts):
+        if "import" in parts and re.search(r"\band\b", a):
+            return action  # "use and import" also needs an import: not plain presence
         return "use"
     return action
 
