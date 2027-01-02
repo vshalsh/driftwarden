@@ -822,3 +822,30 @@ def test_a_hosted_service_named_in_terraform_is_not_holding(tmp_path):
         {**CLEAN, "infra/main.tf": 'resource "google_pubsub_topic" "t" {\n  name = "t"\n}\n'},
     )
     assert v.status == "UNKNOWN" and "infra/main.tf:1" in v.rationale, (v.status, v.rationale)
+
+
+@pytest.mark.parametrize(
+    ("line", "name"),
+    [
+        ("https://example.org/redis-2fa-1.0.tar.gz", "redis-2fa"),
+        ("./dist/my_pkg-1.0-py3-none-any.whl", "my_pkg"),
+        ("./dist/requests-2.31.0.zip", "requests"),
+        ("./dist/notes.zip", None),
+    ],
+)
+def test_an_archive_name_is_split_at_the_version(line, name):
+    """Review of PR 58: ``redis-2fa-1.0.tar.gz`` is ``redis-2fa``, not ``redis``."""
+    refs = parse_manifest("requirements.txt", line + "\n").refs
+    assert [d.package for d in refs] == ([name] if name else [])
+
+
+def test_preact_is_not_react_and_rhea_is_not_proof_of_rabbitmq(tmp_path):
+    """Review of PR 58."""
+    react = catalog.resolve("React").technologies[0]
+    assert not catalog.name_matches(react, "npm", ["preact"])
+    v = verdict(
+        tmp_path,
+        "We will not use RabbitMQ.",
+        {**CLEAN, "package.json": '{"dependencies": {\n"rhea": "^3"\n}}\n'},
+    )
+    assert v.status == "UNKNOWN" and "generic client" in v.rationale, (v.status, v.rationale)

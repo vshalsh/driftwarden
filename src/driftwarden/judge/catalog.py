@@ -624,7 +624,7 @@ _MORE_CLIENTS: dict[str, tuple[str, ...]] = {
         "maven:org.mongodb.morphia:*", "java:dev.morphia*", "java:org.mongodb.morphia*",
         "go:gopkg.in/mgo.v2*", "go:github.com/globalsign/mgo*",
     ),
-    "rabbitmq": ("pypi:amqp", "pypi:aiormq", "pypi:rabbitpy", "npm:rhea"),
+    "rabbitmq": ("pypi:amqp", "pypi:aiormq", "pypi:rabbitpy"),
     "log4j": ("maven:log4j:log4j", "java:org.apache.log4j*"),
     "sqlite": (
         "pypi:apsw", "pypi:sqlite-utils=sqlite_utils", "npm:sql.js", "go:modernc.org/sqlite*",
@@ -642,7 +642,7 @@ _MORE_CLIENTS: dict[str, tuple[str, ...]] = {
         "pypi:minio", "npm:minio", "go:github.com/minio/minio-go*", "docker:minio",
         "maven:io.minio:minio", "java:io.minio*",
     ),
-    "react": ("npm:react-dom", "npm:preact"),
+    "react": ("npm:react-dom",),  # not preact: another implementation, not React
     "couchdb": ("npm:nano",),
 }  # fmt: skip
 
@@ -654,6 +654,8 @@ _BUILT_ON: dict[str, tuple[str, ...]] = {
 # ODBC reaches SQL Server (and others) with no package of its own.
 _MORE_VIA: dict[str, tuple[str, ...]] = {
     "mssql": ("pypi:pyodbc", "py:pyodbc", "npm:odbc"),
+    # an AMQP 1.0 client: RabbitMQ, ActiveMQ, Qpid or a peer; it does not say which
+    "rabbitmq": ("npm:rhea",),
 }
 
 

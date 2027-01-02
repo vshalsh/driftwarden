@@ -106,18 +106,26 @@ def matches_requirements(path: str) -> bool:
 _VCS_NAME = re.compile(
     r"^(?:git|hg|svn|bzr)\+\S*?/(?P<name>[A-Za-z0-9._-]+?)(?:\.git)?/?(?:@[^/#]*)?(?:#.*)?$"
 )
-_ARCHIVE_NAME = re.compile(
-    r"(?:^|/)(?P<name>[A-Za-z0-9][A-Za-z0-9._]*?(?:-[A-Za-z][A-Za-z0-9._]*)*)-\d[^/]*"
-    r"\.(?:whl|tar\.gz|tar\.bz2|zip|tgz)(?:[#?].*)?$"
+_ARCHIVE = re.compile(
+    r"(?:^|/)(?P<stem>[A-Za-z0-9][^/#?]*?)(?P<ext>\.whl|\.tar\.gz|\.tar\.bz2|\.zip|\.tgz)"
+    r"(?:[#?].*)?$"
 )
 
 
 def _url_name(body: str) -> str | None:
-    """The project an archive requirement installs: a wheel or sdist file name starts
-    with it. A repository URL without ``#egg=`` does not say what it holds: it is named
-    as unread (``unread_requirements``), not guessed from the repository's name."""
-    m = _ARCHIVE_NAME.search(body)
-    return m.group("name") if m else None
+    """The project an archive requirement installs, from its file name. A wheel is
+    ``name-version-...`` and its name has no hyphen; an sdist is ``name-version`` and
+    the version is what follows the last hyphen (``redis-2fa-1.0.tar.gz`` is
+    ``redis-2fa``). A repository URL without ``#egg=`` does not say what it holds: it
+    is named as unread (``unread_requirements``), not guessed from the repository's name."""
+    m = _ARCHIVE.search(body)
+    if not m:
+        return None
+    stem = m.group("stem")
+    name, sep, version = stem.partition("-") if m.group("ext") == ".whl" else stem.rpartition("-")
+    if not sep or not name or not version[:1].isdigit() or not re.fullmatch(_NAME, name):
+        return None
+    return name
 
 
 def included_files(text: str, path: str) -> list[str]:
