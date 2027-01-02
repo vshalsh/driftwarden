@@ -204,6 +204,7 @@ def test_package_json_workspaces_and_variants():
         "left-pad",
         "local",
         "alias",
+        "real-pkg",  # the package behind the alias (L-049, N-5)
         "star",
         "empty",
         "typescript",

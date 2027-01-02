@@ -19,6 +19,7 @@ from driftwarden.index.manifests._common import (
     tomllib,
 )
 from driftwarden.models import DependencyRef
+from driftwarden.redact import redact_secrets
 from driftwarden.text import split_lines
 
 ECOSYSTEM = "pypi"
@@ -117,6 +118,40 @@ def parse_requirements(text: str, path: str) -> list[DependencyRef]:
             continue
         refs.append(_ref(parsed[0], parsed[1], path, start + 1, None))
     return refs
+
+
+_INCLUDE = re.compile(
+    r"^(?:-r|--requirement|-c|--constraint)(?:\s*=\s*|\s+|(?=\S))(?P<file>\S+)", re.M
+)
+
+
+def unread_requirements(text: str, path: str) -> list[str]:
+    """Files a requirements file pulls in with ``-r`` / ``-c`` that are not read: the
+    manifest scan takes requirement files by their name (``requirements*.txt``, ``*.in``,
+    a ``requirements/`` directory), so ``-r reqs/base.pip`` names a file nobody parses
+    (L-049, black-box round 5 N-5). An include the scan reads by name is not listed."""
+    base = PurePosixPath(path).parent
+    out: list[str] = []
+    for raw in split_lines(text):
+        m = _INCLUDE.match(re.sub(r"(^|\s)#.*$", "", raw).strip())
+        if not m:
+            continue
+        target = m.group("file").strip("\"'")
+        if "://" in target:
+            # an index or file URL can carry a password (user:pass@host): never repeat it
+            out.append(f"includes {redact_secrets(target)}")
+            continue
+        parts: list[str] = []
+        for seg in (base / target).parts:
+            if seg == "..":
+                if parts:
+                    parts.pop()
+            elif seg not in (".", "/"):
+                parts.append(seg)
+        resolved = "/".join(parts)
+        if not matches_requirements(resolved):
+            out.append(f"includes {resolved}")
+    return list(dict.fromkeys(out))
 
 
 def _ref(name: str, spec: str | None, path: str, line: int, scope: str | None) -> DependencyRef:
@@ -240,3 +275,38 @@ def _poetry_spec(spec: Any) -> str | None:
         parts = [_poetry_spec(s) for s in spec]
         return " || ".join(p for p in parts if p) or None
     return None
+
+
+def unread_pyproject(text: str, path: str) -> list[str]:
+    """Dependency declarations in ``pyproject.toml`` that the parser does not read
+    (L-049, black-box round 5 N-5): a ``dynamic`` dependency list (taken from another
+    file or computed at build time) and the tables of tools with their own format."""
+    try:
+        data = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, ValueError, RecursionError):
+        return []
+    out: list[str] = []
+    project = data.get("project")
+    dynamic = project.get("dynamic") if isinstance(project, dict) else None
+    if isinstance(dynamic, list):
+        for key in ("dependencies", "optional-dependencies"):
+            if key in dynamic:
+                out.append(f"project.{key} is dynamic (set by the build backend)")
+    tool = data.get("tool") if isinstance(data.get("tool"), dict) else {}
+
+    def table(*keys: str) -> Any:
+        cur: Any = tool
+        for k in keys:
+            cur = cur.get(k) if isinstance(cur, dict) else None
+        return cur
+
+    envs = table("hatch", "envs")
+    if isinstance(envs, dict) and any(
+        isinstance(e, dict) and (e.get("dependencies") or e.get("extra-dependencies"))
+        for e in envs.values()
+    ):
+        out.append("tool.hatch.envs dependencies")
+    for keys in (("pdm", "dev-dependencies"), ("uv", "dev-dependencies"), ("tox",)):
+        if table(*keys):
+            out.append("tool." + ".".join(keys))
+    return out

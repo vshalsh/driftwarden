@@ -170,12 +170,22 @@ def test_nonexistent_target_is_unknown_never_holding(make_repo, target):
     assert llm(repo, c, "HOLDING").status == "UNKNOWN"
 
 
-@pytest.mark.parametrize("target", ["ledger", "github.com/x/ledger"])
+@pytest.mark.parametrize("target", ["github.com/x/ledger", "@acme/ledger", "boto3"])
 def test_bare_absent_package_name_keeps_its_decisive_verdict(make_repo, target):
-    """A bare package-shaped name that nothing imports stays HOLDING: every import was
-    scanned (guarded by test_l025_system / test_l007_judge over-acceptance tests)."""
+    """A package coordinate, or a package name the catalog spells out, that nothing
+    imports stays HOLDING: every import was scanned (guarded by test_l025_system /
+    test_l007_judge over-acceptance tests)."""
     repo = make_repo({"app/a.py": F_, "billing/b.py": F_})
     assert offline(repo, boundary(target)).status == "HOLDING"
+
+
+def test_bare_absent_word_is_unknown_since_l049(make_repo):
+    """Until L-049 a bare word nothing imports ("ledger") was HOLDING too. Black-box
+    round 5 (N-1) showed why that is a guess: the word may be a product whose package
+    has another name ("PyTorch" / ``torch``), so nothing named like it proves nothing."""
+    repo = make_repo({"app/a.py": F_, "billing/b.py": F_})
+    v = offline(repo, boundary("ledger"))
+    assert v.status == "UNKNOWN" and "cannot map 'ledger'" in v.rationale
 
 
 def test_nonexistent_noun_sentence_is_unknown(make_repo):
@@ -248,7 +258,10 @@ def test_forbid_of_own_code_never_false_holding(make_repo):
 
 def test_forbid_absent_package_and_catalog_unchanged(make_repo):
     repo = make_repo({"app/a.py": F_})
-    assert offline(repo, mk("forbid", {"forbid": ["left-pad"]})).status == "HOLDING"
+    # L-049: a word the catalog does not know and nothing in the repository carries is
+    # UNKNOWN (it was HOLDING); a catalog technology and a coordinate stay HOLDING
+    assert offline(repo, mk("forbid", {"forbid": ["left-pad"]})).status == "UNKNOWN"
+    assert offline(repo, mk("forbid", {"forbid": ["@acme/left-pad"]})).status == "HOLDING"
     assert offline(repo, mk("forbid", {"forbid": ["requests"]})).status == "HOLDING"
     assert (
         offline(

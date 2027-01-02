@@ -286,7 +286,8 @@ PKG = '{\n  "name": "s",\n  "dependencies": {\n    "twilio": "^4.0.0"\n  }\n}\n'
         (
             "vendor/x/go.mod",
             "module x\n\nrequire github.com/aws/aws-sdk-go v1.50.0\n",
-            "aws-sdk-go",
+            # the module path: a bare "aws-sdk-go" is an unknown name since L-049
+            "github.com/aws/aws-sdk-go",
         ),
         ("vendor/x/docker-compose.yml", "services:\n  d:\n    image: mongo:6\n", "mongodb"),
     ],

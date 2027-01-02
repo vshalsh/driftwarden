@@ -777,7 +777,9 @@ CASES = [
         {"package.json": '{\n "dependencies": {\n  "left-padding": "1.3.0"\n }\n}\n'},
         "forbid",
         {"forbid": ["left-pad"]},
-        "HOLDING",
+        # not VIOLATED by the lookalike; since L-049 a bare name that is neither in the
+        # catalog nor in the repository is UNKNOWN, not HOLDING
+        "UNKNOWN",
     ),
     # ---- require
     C(
