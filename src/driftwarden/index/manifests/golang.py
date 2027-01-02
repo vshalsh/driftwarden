@@ -54,10 +54,15 @@ def parse(text: str, path: str) -> list[DependencyRef]:
             _add(refs, rest, path, n)
         elif verb == "replace":
             _add_replace(replaces, rest, path, n)
-    required = {r.package for r in refs}
     # a replacement only takes effect for a module that is required: on its own it
-    # adds nothing to the build
-    refs += [ref for replaced, ref in replaces if replaced in required]
+    # adds nothing to the build. It stands in for that requirement, so it is
+    # indirect when every requirement of the replaced module is.
+    direct: dict[str, bool] = {}
+    for r in refs:
+        direct[r.package] = direct.get(r.package, False) or r.scope != "indirect"
+    for replaced, ref in replaces:
+        if replaced in direct:
+            refs.append(ref if direct[replaced] else _indirect(ref))
     if block:
         raise ManifestError(f"go.mod: unterminated {block} ( block")
     if not saw_module and not refs:
@@ -80,6 +85,17 @@ def _add(refs: list[DependencyRef], spec: str, path: str, line: int) -> None:
             line=line,
             scope="indirect" if re.search(r"//\s*indirect\b", rest) else None,
         )
+    )
+
+
+def _indirect(ref: DependencyRef) -> DependencyRef:
+    return DependencyRef(
+        ecosystem=ref.ecosystem,
+        package=ref.package,
+        version_spec=ref.version_spec,
+        manifest_path=ref.manifest_path,
+        line=ref.line,
+        scope="indirect",
     )
 
 

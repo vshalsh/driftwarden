@@ -858,3 +858,20 @@ def test_review_ruamel_yaml_is_its_own_module_not_the_shared_namespace():
     assert catalog.name_matches(tech, "py", ["ruamel.yaml.comments"])
     assert not catalog.name_matches(tech, "py", ["ruamel.std.zipfile"])
     assert not catalog.name_matches(tech, "py", ["ruamel"])
+
+
+def test_a_go_replace_of_an_indirect_requirement_stays_indirect(tmp_path):
+    """Review of PR 58: the target stands in for the requirement, with its scope."""
+    gomod = (
+        "module example.com/m\n\ngo 1.22\n\nrequire example.com/x v1.0.0 // indirect\n\n"
+        "replace example.com/x => github.com/gin-gonic/gin v1.9.0\n"
+    )
+    refs = parse_manifest("go.mod", gomod).refs
+    assert [(d.package, d.scope) for d in refs] == [
+        ("example.com/x", "indirect"),
+        ("github.com/gin-gonic/gin", "indirect"),
+    ]
+    plain = parse_manifest("go.mod", gomod.replace(" // indirect", "")).refs
+    assert plain[-1].scope == "replace"
+    v = verdict(tmp_path, "We will not use Gin.", {**CLEAN, "go.mod": gomod})
+    assert v.status != "VIOLATED", (v.status, v.rationale)
