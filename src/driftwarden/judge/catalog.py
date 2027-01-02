@@ -638,10 +638,6 @@ _MORE_CLIENTS: dict[str, tuple[str, ...]] = {
     "neo4j": ("pypi:neomodel",),
     "cassandra": ("pypi:cqlengine",),
     "dynamodb": ("npm:dynamoose", "pypi:pynamodb"),
-    "s3": (
-        "pypi:minio", "npm:minio", "go:github.com/minio/minio-go*", "docker:minio",
-        "maven:io.minio:minio", "java:io.minio*",
-    ),
     "react": ("npm:react-dom",),  # not preact: another implementation, not React
     "couchdb": ("npm:nano",),
 }  # fmt: skip
@@ -656,7 +652,13 @@ _MORE_VIA: dict[str, tuple[str, ...]] = {
     "mssql": ("pypi:pyodbc", "py:pyodbc", "npm:odbc"),
     # an AMQP 1.0 client: RabbitMQ, ActiveMQ, Qpid or a peer; it does not say which
     "rabbitmq": ("npm:rhea",),
-}
+    # MinIO's clients speak the S3 protocol to any compatible store, a self-hosted
+    # MinIO server included: they do not show that Amazon S3 is the one in use
+    "s3": (
+        "pypi:minio", "py:minio", "py:minio.*", "npm:minio", "go:github.com/minio/minio-go*",
+        "maven:io.minio:minio", "java:io.minio*",
+    ),
+}  # fmt: skip
 
 
 def _expand_clients(entries: Iterable[str]) -> tuple[str, ...]:

@@ -875,3 +875,13 @@ def test_a_go_replace_of_an_indirect_requirement_stays_indirect(tmp_path):
     assert plain[-1].scope == "replace"
     v = verdict(tmp_path, "We will not use Gin.", {**CLEAN, "go.mod": gomod})
     assert v.status != "VIOLATED", (v.status, v.rationale)
+
+
+def test_a_minio_client_does_not_prove_amazon_s3(tmp_path):
+    """Review of PR 58: it speaks the S3 protocol to any compatible store."""
+    v = verdict(
+        tmp_path,
+        "We will not use Amazon S3.",
+        {"requirements.txt": "minio\n", "src/c.py": "from minio import Minio\n"},
+    )
+    assert v.status == "UNKNOWN", (v.status, v.rationale)

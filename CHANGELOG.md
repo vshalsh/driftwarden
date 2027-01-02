@@ -31,7 +31,7 @@ changed, and each has tests in `tests/test_l050_rc6_fixes.py`.
   - TimescaleDB is reached with PostgreSQL clients, so next to one it is UNKNOWN.
 
   On the tester's own list of 425 technology and library pairs, HOLDING went from 76 to 0,
-  VIOLATED from 276 to 345, UNKNOWN from 73 to 80.
+  VIOLATED from 276 to 344, UNKNOWN from 73 to 81.
 - **A literal package name is matched as distribution and as module (R6-3).**
   `forbid: [python-dateutil]` matches `import dateutil`, `attrs` matches `import attr`,
   and "We will not use psycopg2." matches `psycopg2-binary` in a requirements file.
