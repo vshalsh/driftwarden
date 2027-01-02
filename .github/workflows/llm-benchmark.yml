@@ -1,7 +1,8 @@
 name: LLM-mode benchmark
 
 # Measures DriftWarden in llm mode: the seeded benchmark (S2 with the model, S4 over the
-# model's citations) and the held-out set v3 (tests/test_l031_system3.py). It spends
+# model's citations), the held-out set v3 (tests/test_l031_system3.py) and, on its own,
+# held-out set 4 (tests/test_l052_set4.py). It spends
 # provider credit, so it never runs on pull requests or on main by itself: only by hand
 # (workflow_dispatch, from the Actions tab).
 # The key is the repository secret ADL_LLM_API_KEY (an Anthropic key).
@@ -11,7 +12,8 @@ on:
       suite:
         description: Which measurement to run
         type: choice
-        options: [both, seeded, heldout, probe]
+        # heldout4 (set 4, L-052) is never part of "both": it is run on its own, by name.
+        options: [both, seeded, heldout, heldout4, probe]
         default: both
 
 permissions:
@@ -169,4 +171,55 @@ jobs:
         with:
           name: heldout-v3-llm-results
           path: heldout-results/
+          if-no-files-found: warn
+
+  heldout4:
+    name: held-out set 4 (llm mode)
+    if: inputs.suite == 'heldout4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Configure git identity
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - name: Install
+        run: python -m pip install -e .
+      - name: Run held-out set 4 in llm mode
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ADL_LLM_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::secret ADL_LLM_API_KEY is empty or not visible to this run"
+            exit 2
+          fi
+          mkdir -p heldout4-results
+          set +e
+          python tests/test_l052_set4.py heldout4-results/heldout-v4-llm.json --mode llm > heldout4-results/stdout.txt 2> heldout4-results/stderr.txt
+          code=$?
+          set -e
+          echo "$code" > heldout4-results/exit_code.txt
+          git rev-parse HEAD > heldout4-results/commit.txt
+          {
+            echo "exit code: $code"
+            if [ "$code" -ne 0 ]; then echo "**NOT a valid llm-mode measurement. Do not use these numbers.**"; fi
+            echo
+            echo '```'
+            grep -v -E '^[0-9]+ [0-9]+$' heldout4-results/stdout.txt | tail -c 30000
+            echo
+            tail -c 20000 heldout4-results/stderr.txt
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: heldout-v4-llm-results
+          path: heldout4-results/
           if-no-files-found: warn
