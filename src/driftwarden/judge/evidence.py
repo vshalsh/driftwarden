@@ -324,6 +324,7 @@ def build_mentions(snap: Snapshot) -> Mentions:
     # line stays)
     partly_read = {
         m.path: {d.line for d in m.refs if d.line and not _from_repository(d)}
+        - {d.line for d in m.refs if _from_repository(d)}  # a line can hold both kinds
         for m in snap.manifests
         if m.unread
     }

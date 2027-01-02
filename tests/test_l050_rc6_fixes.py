@@ -976,3 +976,10 @@ def test_a_shared_module_does_not_say_which_distribution(tmp_path):
         sub(tmp_path, "b"), "", {**code, "requirements.txt": "psycopg2-binary\n"}, raw_adr=rule
     )
     assert binary.status == "VIOLATED", (binary.status, binary.rationale)
+
+
+def test_a_repository_dependency_on_a_shared_line_is_still_a_mention(tmp_path):
+    """Review of PR 58: a compact package.json holds read and unread entries on one line."""
+    pkg = '{"dependencies":{"safe":"1.0.0","u":"github:lodash/lodash"}}\n'
+    v = verdict(tmp_path, "We will not use lodash.", {**CLEAN, "package.json": pkg})
+    assert v.status == "UNKNOWN", (v.status, v.rationale)
