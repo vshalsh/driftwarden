@@ -885,3 +885,29 @@ def test_a_minio_client_does_not_prove_amazon_s3(tmp_path):
         {"requirements.txt": "minio\n", "src/c.py": "from minio import Minio\n"},
     )
     assert v.status == "UNKNOWN", (v.status, v.rationale)
+
+
+def test_a_go_replace_of_another_version_is_weak_evidence(tmp_path):
+    """Review of PR 58: ``replace x v1.1.0 => y`` applies to that version of x only.
+
+    go.mod names the least version, which another module can raise, so the target
+    is kept as weak (indirect) evidence: neither VIOLATED nor HOLDING.
+    """
+    gomod = (
+        "module example.com/m\n\ngo 1.22\n\nrequire example.com/x v1.0.0\n\n"
+        "replace example.com/x v1.1.0 => github.com/gin-gonic/gin v1.9.0\n"
+    )
+    assert parse_manifest("go.mod", gomod).refs[-1].scope == "indirect"
+    same = parse_manifest("go.mod", gomod.replace("v1.1.0", "v1.0.0")).refs
+    assert (same[-1].package, same[-1].scope) == ("github.com/gin-gonic/gin", "replace")
+    v = verdict(tmp_path, "We will not use Gin.", {**CLEAN, "go.mod": gomod})
+    assert v.status not in ("VIOLATED", "HOLDING"), (v.status, v.rationale)
+
+
+def test_nor_must_we_is_not_read_as_a_prohibition():
+    """Review of PR 58: it continues "we are not required to", it forbids nothing."""
+    from driftwarden.claims.rules import match_sentence
+
+    found = match_sentence("We are not required to use Flask; nor must we use requests.")
+    assert not [m for m in found if "requests" in str(m).lower()], found
+    assert match_sentence("Nor will we use requests.")

@@ -25,7 +25,7 @@ def matches(path: str) -> bool:
 
 def parse(text: str, path: str) -> list[DependencyRef]:
     refs: list[DependencyRef] = []
-    replaces: list[tuple[str, DependencyRef]] = []
+    replaces: list[tuple[tuple[str, str | None], DependencyRef]] = []
     block: str | None = None
     saw_module = False
     for n, raw in enumerate(split_lines(text), 1):
@@ -60,9 +60,17 @@ def parse(text: str, path: str) -> list[DependencyRef]:
     direct: dict[str, bool] = {}
     for r in refs:
         direct[r.package] = direct.get(r.package, False) or r.scope != "indirect"
-    for replaced, ref in replaces:
-        if replaced in direct:
-            refs.append(ref if direct[replaced] else _indirect(ref))
+    versions: dict[str, set[str | None]] = {}
+    for r in refs:
+        versions.setdefault(r.package, set()).add(r.version_spec)
+    for (replaced, version), ref in replaces:
+        if replaced not in direct:
+            continue
+        # "replace x v1.1.0 => y" applies to that version of x only. go.mod gives the
+        # least version required, and another module can raise it, so a different
+        # version is neither proof that y is built in nor that it is not: weak scope
+        applies = version is None or version in versions[replaced]
+        refs.append(ref if direct[replaced] and applies else _indirect(ref))
     if block:
         raise ManifestError(f"go.mod: unterminated {block} ( block")
     if not saw_module and not refs:
@@ -99,12 +107,15 @@ def _indirect(ref: DependencyRef) -> DependencyRef:
     )
 
 
-def _add_replace(refs: list[tuple[str, DependencyRef]], spec: str, path: str, line: int) -> None:
+def _add_replace(
+    refs: list[tuple[tuple[str, str | None], DependencyRef]], spec: str, path: str, line: int
+) -> None:
     source, arrow, target = spec.partition("=>")
     parts = target.split("//", 1)[0].split()
     if not arrow or not parts or not source.split():
         return
-    replaced = source.split()[0].strip('"`')
+    src = source.split()
+    replaced = (src[0].strip('"`'), src[1] if len(src) > 1 else None)
     mod = parts[0].strip('"`')
     if mod.startswith((".", "/")) or re.match(r"^[A-Za-z]:[\\/]", mod):
         return  # a directory of this machine or repository, not a module

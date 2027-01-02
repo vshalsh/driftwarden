@@ -3009,9 +3009,11 @@ _GATES: dict[str, tuple[re.Pattern[str] | None, ...]] = {
 # use Flask. Nor will we use requests." and "...; requests is also forbidden." were
 # read as one rule, and nothing said the second was skipped. The additive word adds
 # nothing to the rule, so it is taken out and the plain patterns read the clause.
+# "Nor must we use X" is left alone: after "We are not required to use Y" it continues
+# the absence of a duty, and is no prohibition.
 _NOR_CLAUSE = re.compile(
     r"(?P<lead>^|[;:]\s+|,\s+(?:and\s+)?)(?:nor|neither)\s+"
-    r"(?P<modal>will|shall|may|should|must|can|do|does)\s+"
+    r"(?P<modal>will|shall|may|should|can|do|does)\s+"
     r"(?P<who>[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*){0,3}?)\s+"
     r"(?=(?:use|import|adopt|depend|call|introduce|add|rely|allow|permit|take|build|touch|"
     r"run|deploy|store|connect|talk|include|accept|have|write|read)\b)",
