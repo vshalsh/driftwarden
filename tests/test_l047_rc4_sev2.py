@@ -485,6 +485,10 @@ def test_unread_dependency_file_is_named_in_the_scope_note(tmp_path, path, text,
     repo = make(tmp_path, {"docs/adr/0001-x.md": NO_MONGO, "src/app.py": "import os\n", path: text})
     report = scan(repo, tmp_path)
     v = only_verdict(report)
+    if path == "environment.yml":
+        # L-050 (round 6 R6-8): the file names pymongo, a MongoDB client, so absence is not shown
+        assert v.status == "UNKNOWN" and "environment.yml:2" in v.rationale, v.rationale
+        return
     assert v.status == "HOLDING"
     assert f"scope: dependency declarations not read: {label}" in v.rationale
 

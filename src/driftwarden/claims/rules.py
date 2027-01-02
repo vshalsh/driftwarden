@@ -3005,10 +3005,57 @@ _GATES: dict[str, tuple[re.Pattern[str] | None, ...]] = {
 }
 
 
+# A second rule that leans on the first (L-050, black-box round 6 R6-7): "We will not
+# use Flask. Nor will we use requests." and "...; requests is also forbidden." were
+# read as one rule, and nothing said the second was skipped. The additive word adds
+# nothing to the rule, so it is taken out and the plain patterns read the clause.
+# "Nor must we use X" is left alone: after "We are not required to use Y" it continues
+# the absence of a duty, and is no prohibition.
+_NOR_CLAUSE = re.compile(
+    r"(?P<lead>^|[;:]\s+|,\s+(?:and\s+)?)(?:nor|neither)\s+"
+    r"(?P<modal>will|shall|may|should|can|do|does)\s+"
+    r"(?P<who>[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*){0,3}?)\s+"
+    r"(?=(?:use|import|adopt|depend|call|introduce|add|rely|allow|permit|take|build|touch|"
+    r"run|deploy|store|connect|talk|include|accept|have|write|read)\b)",
+    re.IGNORECASE,
+)
+_ADDITIVE_MID = re.compile(
+    r"\b(?P<head>is|are|we|they|will|must|shall|should|may|can|cannot)\s+"
+    r"(?:also|likewise|similarly|equally)\s+(?=\w)",
+    re.IGNORECASE,
+)
+_ADDITIVE_END = re.compile(
+    r"(?<=\w)(?:,)?\s+(?:too|as\s+well|either|also|likewise)(?=\s*(?:[.;!]|$))", re.IGNORECASE
+)
+_ADDITIVE_LEAD = re.compile(
+    r"(?P<lead>^|[;]\s+)(?:also|likewise|similarly|equally|in\s+addition|additionally)"
+    r"\s*,\s+",
+    re.IGNORECASE,
+)
+
+
+def _canonical_additive(clean: str) -> str:
+    def nor(m: re.Match[str]) -> str:
+        modal = m.group("modal").lower()
+        modal = "must" if modal in ("do", "does") else modal
+        who = m.group("who")
+        lead = m.group("lead")
+        if not lead or lead.startswith(","):
+            who = who[:1].upper() + who[1:] if who.lower() == "we" or not lead else who
+            lead = "; " if lead else ""
+        return f"{lead}{who} {modal} not "
+
+    out = _NOR_CLAUSE.sub(nor, clean)
+    out = _ADDITIVE_LEAD.sub(lambda m: m.group("lead"), out)
+    out = _ADDITIVE_MID.sub(lambda m: m.group("head") + " ", out)
+    return _ADDITIVE_END.sub("", out)
+
+
 def match_sentence(sentence: str, patterns: Iterable[RulePattern] = RULES) -> list[Match]:
     """Typed matches for one sentence, in priority order, without overlaps, each
     accounting for its whole clause (``_covered``)."""
     clean = _canonical_exclusion(_strip_lead_decor(clean_sentence(mask_comments(sentence))))
+    clean = _canonical_additive(clean)
     if not clean or clean.endswith("?") or _NOT_A_DECISION.search(clean):
         return []
     clean = _strip_while(clean)

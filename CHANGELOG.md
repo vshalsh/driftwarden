@@ -4,6 +4,91 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2027-01-02: two false HOLDINGs and six other findings of black-box round 6 (L-050)
+
+A second independent re-test, again with no view of the source, ran on `main` @743ffe7
+after L-049 was merged. It confirmed the round 5 fixes and found two serious defects
+(R6-1, R6-2) and six medium ones (R6-3 to R6-8). Each was reproduced before it was
+changed, and each has tests in `tests/test_l050_rc6_fixes.py`.
+
+### Fixed
+
+- **A name written with a slash or a colon is no longer taken for a package coordinate
+  (R6-1).** "We will not use requests/httpx." with both imported was a verified HOLDING,
+  exit 0; so were "Flask/Django", "Kafka/RabbitMQ", "MongoDB/Mongoose", and a name such as
+  `db:oracle` extracted by the model. Now "a/b" where both parts are names DriftWarden
+  knows forbids each part (VIOLATED), and any other such name is UNKNOWN "cannot map". A
+  coordinate is only `@scope/name`, a module path that starts with a host name
+  (`github.com/x/y`) or a Maven `group.id:artifact`. "Google Pub/Sub" is in the catalog.
+- **A technology used through a client library the catalog did not list is no longer
+  HOLDING (R6-2).** "We will not use Redis." with `django-redis` was HOLDING. Three changes:
+  - The catalog lists about 100 more client packages for 18 technologies (`django-redis`,
+    `rq`, `bullmq`, `aiopg`, `pg-promise`, `mongoist`, `aiormq`, `pynamodb`, ...). These
+    are VIOLATED now.
+  - A package the catalog does not list, whose name contains the technology's name
+    (`acme-redis-pool` for Redis) or shares its stem, keeps the claim at UNKNOWN: "redis
+    may be in use through acme-redis-pool (requirements.txt:3)".
+  - TimescaleDB is reached with PostgreSQL clients, so next to one it is UNKNOWN.
+
+  On the tester's own list of 425 technology and library pairs, HOLDING went from 76 to 0,
+  VIOLATED from 276 to 344, UNKNOWN from 73 to 81.
+- **A literal package name is matched as distribution and as module (R6-3).**
+  `forbid: [python-dateutil]` matches `import dateutil`, `attrs` matches `import attr`,
+  and "We will not use psycopg2." matches `psycopg2-binary` in a requirements file.
+- **A technology that appears only as infrastructure is not HOLDING (R6-4).** A Terraform
+  resource (`aws_dynamodb_table`, `aws_elasticache_cluster` with `engine = "redis"`), a
+  Kubernetes custom resource (`kind: Kafka`), a Helm chart dependency or values file, and
+  a CloudFormation type name the technology without an image DriftWarden can match. A
+  forbid claim that found nothing else is now UNKNOWN and cites the file and line. A
+  Compose image with a default (`${KAFKA_IMAGE:-bitnami/kafka}`) is read as that image,
+  and `postgis/postgis` and `timescale/timescaledb` are PostgreSQL images.
+- **"Only X as a datastore" agrees with "We will not use Y" about a generic client
+  (R6-5).** Next to `boto3` it is UNKNOWN (the client can reach DynamoDB), as the forbid
+  claim already was. A HOLDING also names a cache or search engine that is present and
+  was not compared: `scope: present and not counted as datastore: redis (cache)`.
+- **`core.worktree` in the scanned repository's configuration cannot send the scan to
+  another directory (R6-6).** It was HOLDING, exit 0, on files of a different directory,
+  or a traceback. The scan now stops with a one-line error, exit 2.
+- **A second rule that leans on the first is read (R6-7).** "We will not use Flask. Nor
+  will we use requests." and "...; requests is also forbidden." gave one claim. Both
+  rules are judged now ("nor will we", "neither will we", "also", "likewise", "too",
+  "as well", "either").
+- **More places that declare dependencies are read or named (R6-8).** Read now:
+  requirement files called `reqs.txt`, `requirements.prod`, `*.pip` or placed anywhere
+  under a `requirements/` directory; a requirement given as a wheel or sdist path; the
+  target of a `go.mod` `replace` of a required module. Named in the scope note: a
+  requirement or an npm dependency taken from a repository (`git+https://...`,
+  `"u": "github:lodash/lodash"`; the repository's name does not prove what it holds), `pixi.toml`, `conda.yaml`,
+  `pylock.toml`, `deno.json`, `bower.json`, `paket.dependencies`, `noxfile.py`,
+  `[tool.uv.sources]`, an `-r` include of a missing file, and install commands in a
+  Makefile, shell script, CI workflow or Dockerfile. **When the forbidden name itself
+  appears in one of these unread places, the claim is UNKNOWN, not HOLDING.**
+
+### Changed
+
+- A Terraform registry address (`hashicorp/random`, `terraform-aws-modules/vpc/aws`) is a
+  coordinate only in a repository that has Terraform files; elsewhere "a/b" is a word.
+- Results that change on purpose, because a package named after the technology now keeps
+  the claim open: "no MongoDB" next to `mongo-utils` or a `mongo-express` image, "no
+  Redis" next to `fakeredis`, "no PostgreSQL" next to a `postgres-exporter` image, and "no
+  MySQL" next to a module called `mysql` were HOLDING and are UNKNOWN.
+- A Compose image default (`${TAG:-1.2}`) is reported as the image and tag it stands for.
+- A scan of a repository whose `.git/config` sets `core.worktree` to another directory
+  exits 2.
+
+### Not done
+
+- **The helper-library gap is narrowed, not closed.** A client library that is not in
+  the catalog and whose name does not resemble the technology (a hypothetical `fastq`
+  for Redis) is still HOLDING. This stays a documented limit.
+- From R6-8: Gradle custom configurations and a dependency held in a Gradle variable, a
+  vendored Go module without `go.mod`, and npm `bundledDependencies` are still not read
+  and not named.
+- From R6-7: a sentence the rules cannot read at all is still skipped without a note.
+- The Sev-3 findings of rounds 4 to 6, and the git filter name containing `=` (needs a
+  machine with plain git).
+- No black-box re-test of these fixes yet.
+
 ## 2027-01-02: first valid held-out measurement in LLM mode (L-048)
 
 ### Measured

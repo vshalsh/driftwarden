@@ -432,28 +432,28 @@ CASES = [
         {"requirements.txt": "mongo-utils==1.0\nmongoengine-extras==2\n"},
         "forbid",
         MONGO,
-        "HOLDING",
+        "UNKNOWN",  # L-050: named after the technology and not in the catalog
     ),
     C(
         "forbid-similar-name-import",
         {"src/a.py": "import mongo_utils\nimport pymongo_utils\n"},
         "forbid",
         MONGO,
-        "HOLDING",
+        "UNKNOWN",  # L-050: named after the technology and not in the catalog
     ),
     C(
         "forbid-similar-image",
         {"docker-compose.yml": "services:\n  ui:\n    image: mongo-express:1\n"},
         "forbid",
         MONGO,
-        "HOLDING",
+        "UNKNOWN",  # L-050: named after the technology and not in the catalog
     ),
     C(
         "forbid-redis-fakeredis",
         {"requirements.txt": "fakeredis==2.0\nredisbloom==1\n", "src/a.py": "import fakeredis\n"},
         "forbid",
         {"forbid": ["Redis"]},
-        "HOLDING",
+        "UNKNOWN",  # L-050: named after the technology and not in the catalog
     ),
     C(
         "forbid-redis-cluster-is-redis",
@@ -476,7 +476,7 @@ CASES = [
         {"docker-compose.yml": "services:\n  m:\n    image: prom/postgres-exporter:v0.15\n"},
         "forbid",
         {"forbid": ["PostgreSQL"]},
-        "HOLDING",
+        "UNKNOWN",  # L-050: named after the technology and not in the catalog
     ),
     # ---- forbid: manifests, normalisation
     C(

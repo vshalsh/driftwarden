@@ -572,9 +572,17 @@ def test_a_dependency_declared_where_the_tool_does_not_read_is_named(tmp_path, n
     """Fails on main: HOLDING with no scope note."""
     files, expected = UNREAD[name]
     v, _ = verdict_for(tmp_path, NO_REQUESTS, {"src/a.py": "import os\n", **files})
-    assert v.status == "HOLDING", (v.status, v.rationale)
-    assert "dependency declarations not read: " in v.rationale
-    assert expected in v.rationale, v.rationale
+    path = expected.split(" (")[0]
+    if name == "include with a non-standard name":
+        # L-050 (round 6 R6-8): a ``.pip`` file is a requirements file and is read
+        assert v.status == "VIOLATED", (v.status, v.rationale)
+    elif v.status == "UNKNOWN":
+        # L-050: the forbidden name itself is in the unread declaration
+        assert path in v.rationale and "its absence is not shown" in v.rationale, v.rationale
+    else:
+        assert v.status == "HOLDING", (v.status, v.rationale)
+        assert "dependency declarations not read: " in v.rationale
+        assert expected in v.rationale, v.rationale
 
 
 @pytest.mark.parametrize(
@@ -596,8 +604,8 @@ def test_declarations_the_tool_does_read_get_no_note(tmp_path, files):
 
 
 def test_unread_hooks_directly():
-    res = parse_manifest("svc/requirements.txt", "-r ../common/base.pip\n-c constraints.txt\nx\n")
-    assert res.unread == ["includes common/base.pip"] and [r.package for r in res.refs] == ["x"]
+    res = parse_manifest("svc/requirements.txt", "-r ../common/base.lst\n-c constraints.txt\nx\n")
+    assert res.unread == ["includes common/base.lst"] and [r.package for r in res.refs] == ["x"]
     res = parse_manifest(
         "Dockerfile", "FROM a\nRUN apt-get install -y redis-server\nRUN <<EOF\nx\nEOF\n"
     )

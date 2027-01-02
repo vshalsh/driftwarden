@@ -418,12 +418,14 @@ def test_gomod_replace_exclude_indirect():
         ("example.com/old", "v1.0.0", "indirect"),
         ("gopkg.in/yaml.v3", "v3.0.1", None),
         ("github.com/pre/release", "v1.2.3-rc.1+incompatible", None),
+        # the target of a replace ships in place of the module (L-050, round 6 R6-8)
+        ("github.com/fork/gin", "v1.9.2", "replace"),
     }
 
 
 def test_gomod_crlf():
     res = parse_manifest("go.mod", GOMOD.replace("\n", "\r\n"))
-    assert res.errors == [] and len(res.refs) == 6
+    assert res.errors == [] and len(res.refs) == 7
 
 
 # --------------------------------------------------------------------------- dotnet
@@ -530,7 +532,7 @@ def test_compose_digest_and_interpolation():
     got = rows("docker-compose.yml", COMPOSE)
     assert ("postgres", "16.2@sha256:aa11", "service:db") in got
     assert ("docker.io/library/redis", "7", "service:cache") in got
-    assert ("${REGISTRY:-ghcr.io/acme}/app", "${TAG:-1.2}", "service:app") in got
+    assert ("ghcr.io/acme/app", "1.2", "service:app") in got  # defaults are read (L-050)
     assert ("nginx", None, "service:anchor") in got
     assert canonical_package("docker", "docker.io/library/redis") == canonical_package(
         "docker", "redis"

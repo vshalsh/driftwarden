@@ -263,7 +263,9 @@ def test_unparsed_manifest_is_a_gap(tmp_path):
 
 
 def test_llm_mode_cannot_turn_incomplete_into_holding(tmp_path):
-    repo = make(tmp_path, {"src/big.py": big_py(hit_at=None), "src/a.py": "import pymongo_x\n"})
+    # L-050: a module named after the technology (pymongo_x) is its own reason for UNKNOWN,
+    # so the decoy here is an unrelated import and the unread file is the only gap
+    repo = make(tmp_path, {"src/big.py": big_py(hit_at=None), "src/a.py": "import httpx\n"})
     for proposed in ("HOLDING", "VIOLATED"):
         j = Judge(repo, mode="llm", provider=fake_llm(proposed))
         v = j.judge(claim("forbid", MONGO))
