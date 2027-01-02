@@ -275,4 +275,11 @@ include clear rules in ADRs that are not accepted; a claim that names the packag
 ("boto3") counts as the rule on the technology.
 
 Offline, `main` at `9b2d020`: recall 18.3 % (40 of 218), precision 97.6 % (1 wrong VIOLATED
-out of 41), claim found 25.7 %, no false HOLDING. LLM mode: not measured.
+out of 41), claim found 25.7 %, no false HOLDING.
+
+LLM mode, `main` at `a4a41e1` (run 53322463756, `claude-opus-5-5`, valid: 0 of 2,000 calls
+failed, US$18.58): recall **67.4 %** (147 of 218), precision **79.9 %** (37 wrong VIOLATED,
+14 of them false alarms), rule found 88.5 %, 1 false HOLDING, 31 of 40 "not shown"
+decisions UNKNOWN as expected. Per pair (VIOLATED on the violating repository and not on
+the clean one): 154 of 218; require alone 16 of 56, because an absent required technology
+is UNKNOWN by design. Start it with the `llm-benchmark` workflow, suite `heldout4`.
