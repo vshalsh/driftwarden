@@ -110,6 +110,15 @@ REPOS: dict[str, dict[str, str]] = {
         "tools/replay.py": "import requests\n",
         "requirements.txt": "httpx==0.27.0\nrequests==2.31.0\n",
     },
+    "db_access_dir": {
+        "database_access/db.py": "import sqlalchemy\n",
+        "tools/replay.py": "import peewee\n",
+        "requirements.txt": "SQLAlchemy==2.0.25\npeewee==3.17.0\n",
+    },
+    "pg_flask": {
+        "app/main.py": "import psycopg2\nimport flask\n",
+        "requirements.txt": "psycopg2==2.9.9\nFlask==3.0.0\n",
+    },
     "boto_outside": {
         "infra/client.py": "import boto3\n",
         "app/handlers.py": "import boto3\n",
@@ -566,6 +575,44 @@ def test_a_job_in_a_directory_that_exists_is_narrower(repos):
     assert st == "UNKNOWN", why
     same = claim("only", {"only": ["httpx"], "category": "HTTP client in our services"})
     assert status(repos("http_services_dir"), same)[0] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "scope", ["any service in this repository", "all services in our codebase", "services here"]
+)
+def test_a_scope_with_a_repository_tail_that_is_a_directory_keeps_it(repos, scope):
+    # Codex on PR #61: the tail is dropped before the name is looked up
+    c = claim("forbid", {"forbid": ["Kafka"], "scope": [scope]})
+    st, why = status(repos("kafka_in_services_dir"), c)
+    assert st == "HOLDING", why
+    a = claim("forbid", {"forbid": ["Kafka"], "actor": [scope]})
+    assert status(repos("kafka_in_services_dir"), a)[0] == "HOLDING"
+
+
+def test_a_job_subject_that_is_also_a_directory_keeps_its_directory(repos):
+    # Codex on PR #61: database_access/ exists; Peewee in tools/ is outside it
+    c = claim(
+        "require",
+        {"require": ["SQLAlchemy"]},
+        quote="Database access must use SQLAlchemy.",
+        subject="database access",
+        origin="rule",
+    )
+    st, why = status(repos("db_access_dir"), c)
+    assert st == "HOLDING", why
+
+
+@pytest.mark.parametrize("kind", ["require", "only"])
+def test_a_job_that_overrides_a_category_reading_is_checked_too(repos, kind):
+    # Codex on PR #61: "HTTP services" is the job of a web framework although
+    # category_for reads "HTTP"; Flask is no alternative to PostgreSQL
+    rule = (
+        {"require": ["PostgreSQL"], "for": "HTTP services"}
+        if kind == "require"
+        else {"only": ["PostgreSQL"], "category": "HTTP services"}
+    )
+    st, why = status(repos("pg_flask"), claim(kind, rule))
+    assert st == "UNKNOWN", why
 
 
 def test_rule_claim_whose_subject_is_a_component_stays_unknown(repos):
