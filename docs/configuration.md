@@ -145,6 +145,7 @@ that is not in the catalog is tried as a package name exactly as written:
 |---|---|---|
 | a catalog technology ("PyTorch", "SQL Server", "requests") | VIOLATED / DRIFTING | HOLDING |
 | a package name the catalog lists (`boto3`), a coordinate (`@scope/name`, `github.com/x/y`, `group.id:artifact`), or a term of a front-matter hint | VIOLATED / DRIFTING | HOLDING |
+| a hint term that is also a language, protocol or product name (`graphql`, `docker`; L-053) | VIOLATED / DRIFTING | **UNKNOWN** "cannot map" |
 | two known names joined by a slash ("requests/httpx", "Kafka/RabbitMQ"; L-050) | each part is judged as above | HOLDING |
 | any other word ("Dask", "Frobnicate"), including one with a slash or a colon that is not a coordinate ("db:oracle") | VIOLATED / DRIFTING | **UNKNOWN** "cannot map": the package may go by another name |
 
@@ -175,6 +176,15 @@ driftwarden:
   forbid: [dask]
 ---
 ```
+
+A hint term that is also the name of a language, a protocol or a product (`graphql`,
+`grpc`, `docker`, `kubernetes`, `typescript`, `python`, ...) is treated with more care
+(L-053). When a dependency or an import in the repository is called exactly that, it is
+the package the hint names: `forbid: [graphql]` with the npm package `graphql` is VIOLATED
+and cites the lines, `require: [graphql]` is HOLDING. When nothing is called that, the
+claim is UNKNOWN "cannot map", not HOLDING: the word may mean the technology, and GraphQL
+can be in use through `graphene` or `@apollo/server`. Name those packages in the hint to
+get a verdict. Plain words (`service`, `client`, `data`, ...) are never package names.
 
 For the AWS services in the catalog (DynamoDB, SQS, S3), a forbid claim is UNKNOWN when a
 generic AWS client (`boto3`, `botocore`, `aws-sdk` v2, ...) is in the repository:

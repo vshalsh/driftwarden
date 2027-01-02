@@ -162,6 +162,11 @@ Known limits (recall gaps, documented rather than guessed at):
   not modelled.
 * Curly-/guillemet-quoted terms ("We will use “Postgres”", "«Zürich-DB»") end the
   term at the quote mark and usually yield no claim.
+* A rule inside quotation marks yields no claim (L-053): it is an example of how to
+  write one or somebody's words ('Write it like "We will not use MongoDB."', a bullet
+  that is only a quoted sentence). ``quoted_stretches`` pairs the marks inside one
+  sentence; of a quotation of three or more sentences only the first and the last are
+  recognised. A team that writes its real decision inside quotation marks loses the claim.
 * L-031 families stay fail-closed: "restricted / limited / confined to Z" and "only
   allowed / used in Z" need Z to be a place (a path, or a phrase ending in package /
   module / layer / directory / folder / namespace / crate): "restricted to caching / admins /
@@ -3051,9 +3056,82 @@ def _canonical_additive(clean: str) -> str:
     return _ADDITIVE_END.sub("", out)
 
 
+# L-053: a rule inside quotation marks is somebody's words or an example of how to write
+# one ('Write it like "We will not use MongoDB."', a bullet that is only a quoted
+# sentence), not a decision of this document. A quoted *term* ('We will not use
+# "MongoDB"') is not a quoted rule.
+_QUOTE_PAIRS = {'"': '"', "«": "»", "“": "”", "„": "“", "'": "'", "‘": "’"}
+_APOSTROPHES = "'‘’"
+
+
+def quoted_stretches(clean: str) -> list[tuple[int, int]]:
+    """Spans ``[start, end)`` of ``clean`` that lie inside quotation marks, marks
+    included. An apostrophe counts as a quotation mark only where it opens a word and
+    later closes one ("don't", "services'" are not quotations). A double quotation
+    mark that opens and is not closed in this sentence runs to its end, and a lone one
+    at the end of the sentence runs from its start: the two ends of a quotation of
+    several sentences."""
+    out: list[tuple[int, int]] = []
+    start, closer = -1, ""
+    n = len(clean)
+    for i, ch in enumerate(clean):
+        before = clean[i - 1] if i else " "
+        after = clean[i + 1] if i + 1 < n else " "
+        if start < 0:
+            if ch not in _QUOTE_PAIRS:
+                continue
+            if ch in _APOSTROPHES and not (
+                (before.isspace() or before in "([>:-") and after.isalnum()
+            ):
+                continue
+            start, closer = i, _QUOTE_PAIRS[ch]
+        elif ch == closer or (closer == "“" and ch == "”"):
+            if ch in _APOSTROPHES and (before.isspace() or after.isalnum()):
+                continue  # an apostrophe inside the quotation ("don't")
+            out.append((start, i + 1))
+            start = -1
+    if start >= 0 and closer not in _APOSTROPHES:
+        tail = clean[start + 1 :].strip()
+        if tail.strip(".!?,;:") == "":
+            # the only mark, at the very end: the quotation began in an earlier sentence
+            if not out:
+                out.append((0, n))
+        else:
+            out.append((start, n))
+    return out
+
+
+def _not_quoted(clean: str, matches: list[Match], patterns: Iterable[RulePattern]) -> list[Match]:
+    """``matches`` without those that are a quoted rule: a match that lies inside
+    quotation marks, or that overlaps a quotation whose text is a rule by itself
+    ("Write it like 'We will not use MongoDB.'", where the words in front of the
+    quotation were read as part of the rule)."""
+    if not matches:
+        return matches
+    stretches = quoted_stretches(clean)
+    if not stretches:
+        return matches
+    rule_inside: dict[tuple[int, int], bool] = {}
+
+    def quoted(m: Match) -> bool:
+        for a, b in stretches:
+            if a <= m.span[0] and m.span[1] <= b:
+                return True
+            if m.span[0] < b and a < m.span[1]:
+                if (a, b) not in rule_inside:
+                    inner = clean[a:b].strip("\"'«»“”„‘’ ")
+                    rule_inside[(a, b)] = bool(match_sentence(inner, patterns))
+                if rule_inside[(a, b)]:
+                    return True
+        return False
+
+    return [m for m in matches if not quoted(m)]
+
+
 def match_sentence(sentence: str, patterns: Iterable[RulePattern] = RULES) -> list[Match]:
     """Typed matches for one sentence, in priority order, without overlaps, each
     accounting for its whole clause (``_covered``)."""
+    patterns = tuple(patterns)  # read again for a quoted rule (``_not_quoted``)
     clean = _canonical_exclusion(_strip_lead_decor(clean_sentence(mask_comments(sentence))))
     clean = _canonical_additive(clean)
     if not clean or clean.endswith("?") or _NOT_A_DECISION.search(clean):
@@ -3110,6 +3188,7 @@ def match_sentence(sentence: str, patterns: Iterable[RulePattern] = RULES) -> li
                     continue  # "Do not use Redis for performance": a workload, not a reason
                 taken.insert(k, span)
                 out.append(Match(pat.id, pat.kind, subject, rule, span))
+    out = _not_quoted(clean, out, patterns)
     out = _covered(clean, out)
     if _EXCLUSION_WORD.search(clean):
         # "Code outside adapters/ must not import boto3" that no exclusion form recognised:

@@ -1459,12 +1459,39 @@ def _rule_terms(rule: dict) -> list[str]:
 _ANOTHER = re.compile(r"\b(?:another|additional|other|new|second|extra|more|further)\b", re.I)
 
 
+def _hint_named(c: _Collector | None, term: str) -> Resolution | None:
+    """A hint term that is also a language, protocol or product name (``graphql``,
+    ``docker``), as the package of that name, when a dependency or an external import of
+    the repository is called exactly that; None otherwise (L-053). With nothing of
+    that name the term stays unmapped: the hint may mean the technology, which can be
+    in use through a package with another name."""
+    if c is None or c.claim.origin != "hint":
+        return None
+    lit = catalog.hint_literal(term)
+    if lit is None:
+        return None
+    r = Resolution(term, "literal", (lit,), None)
+    return r if _known_literal(r, c.occ) else None
+
+
 def _resolve_all(
-    terms: list[str], es: EvidenceSet, *, allow_category: bool = True, quote: str = ""
+    terms: list[str],
+    es: EvidenceSet,
+    *,
+    allow_category: bool = True,
+    quote: str = "",
+    hint: _Collector | None = None,
 ) -> list[Resolution]:
     out: list[Resolution] = []
     for t in terms:
-        r = catalog.resolve(t)
+        r = catalog.resolve(t) or _hint_named(hint, t)
+        if r is None and hint is not None and hint.claim.origin == "hint":
+            if catalog.hint_literal(t) is not None:
+                es.notes.append(
+                    f"{t!r} is also the name of a language, protocol or product, and no "
+                    "dependency or import is called exactly that: it may be in use through "
+                    "a package with another name"
+                )
         if r is None:
             es.unresolved.append(t)
             continue
@@ -1727,7 +1754,7 @@ def _forbid(c: _Collector, es: EvidenceSet) -> None:
         if parts:
             es.notes.append(f"{t!r} read as {' and '.join(parts)}")
         terms.extend(parts or [t])
-    res = _resolve_all(terms, es, quote=c.claim.source.quote)
+    res = _resolve_all(terms, es, quote=c.claim.source.quote, hint=c)
     where = None
     scope_raw = _str_list(rule.get("scope"))
     if scope_raw:
@@ -1971,7 +1998,7 @@ def _purpose_not_in_catalog(es: EvidenceSet, phrase: str) -> None:
 
 def _require(c: _Collector, es: EvidenceSet) -> None:
     rule = c.claim.rule
-    res = _resolve_all(_str_list(rule.get("require")), es)
+    res = _resolve_all(_str_list(rule.get("require")), es, hint=c)
     if es.unresolved or not res:
         es.undecidable = f"cannot map {', '.join(map(repr, es.unresolved))} to a technology"
         return
@@ -2258,7 +2285,7 @@ def _boundary(c: _Collector, es: EvidenceSet) -> None:
                 local_dirs.append(d)
                 es.resolved.append(f"{t} -> directory {d}/")
             else:
-                res.extend(_resolve_all([t], es))
+                res.extend(_resolve_all([t], es, hint=c))
             continue
         # A bare name ("payments"): a repo directory wins if it exists and no package
         # of that name is used; if both exist, both are evaluated.
@@ -2289,9 +2316,9 @@ def _boundary(c: _Collector, es: EvidenceSet) -> None:
         elif local:
             local_dirs.extend(local)
             es.resolved.append(f"{t} -> {label} and {r.label}")
-            res.extend(_resolve_all([t], es))
+            res.extend(_resolve_all([t], es, hint=c))
         else:
-            res.extend(_resolve_all([t], es))
+            res.extend(_resolve_all([t], es, hint=c))
     if es.unresolved or not (res or local_dirs):
         es.undecidable = f"cannot map {', '.join(map(repr, es.unresolved))} to a technology"
         return

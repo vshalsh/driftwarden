@@ -4,6 +4,42 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2027-01-02: a quoted example read as a rule, and a hint named `graphql` (L-053)
+
+Two faults were noticed while a new test set was written (L-052). Both were reproduced on
+`main` @7d1c71e with examples written for this change, and both have tests in
+`tests/test_l053_quoted_rule_and_hint_names.py`.
+
+### Fixed
+
+- **Offline, a rule inside quotation marks is no longer read as a decision.** An ADR that
+  showed how a rule is written (`> "We will not use MongoDB."`, a list of quoted sample
+  sentences, a sentence that is only a quotation) got a forbid claim, and with `pymongo`
+  in the repository a VIOLATED finding. Such a sentence now yields no claim. A quoted
+  name (`We will not use 'MongoDB'.`), an apostrophe ("don't", "services' code") and a
+  rule next to a quoted remark are read as before.
+- **A front-matter hint that names a package such as `graphql` finds it.**
+  `forbid: ['graphql']` with the npm package `graphql` declared and imported was UNKNOWN
+  "cannot map", because the word is on the list of languages, protocols and products that
+  are never tried as package names. In a hint it is now tried: a dependency or import
+  called exactly that is cited, so the claim is VIOLATED (`require: [graphql]`: HOLDING).
+  The same holds for `grpc`, `docker`, `kubernetes`, `typescript` and the other names on
+  that list.
+
+### Behaviour changes you may meet
+
+- A decision that is really meant and is written inside quotation marks is no longer
+  judged offline. Write it without the marks.
+- `forbid: [graphql]` in a repository where nothing is called `graphql` is UNKNOWN, as
+  before, and now says why in a note. It is not HOLDING: GraphQL can be in use through a
+  package with another name (`graphene`, `@apollo/server`).
+
+### Not changed
+
+- "We will not use GraphQL." in a sentence is still UNKNOWN: the catalog does not know
+  GraphQL as a technology.
+- LLM mode has no check of its own for a quoted example.
+
 ## 2027-01-02: two false HOLDINGs and six other findings of black-box round 6 (L-050)
 
 A second independent re-test, again with no view of the source, ran on `main` @743ffe7
