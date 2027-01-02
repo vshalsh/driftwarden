@@ -39,6 +39,22 @@ Two faults were noticed while a new test set was written (L-052). Both were repr
 - "We will not use GraphQL." in a sentence is still UNKNOWN: the catalog does not know
   GraphQL as a technology.
 - LLM mode has no check of its own for a quoted example.
+## 2027-01-02: held-out set 4, a fresh test set for LLM mode (L-052)
+
+### Added
+
+- `tests/l052_set4_data.py` and `tests/test_l052_set4.py`: 258 ADR decisions in new wording,
+  each with a violating and a clean repository (Python, Node, Go, Java), and 150 texts that
+  are not decisions. Each decision is labelled with whether its repository shows the
+  component or purpose it names; where it does not, the expected answer is UNKNOWN.
+- Written independently of held-out set 3, of the saved LLM-mode results and of the accuracy
+  fixes that followed them, so that a later LLM-mode figure on it is a fair one.
+
+### Measured
+
+- Offline only, `main` at `9b2d020`: recall 18.3 % (40 of 218), precision 97.6 % (one wrong
+  VIOLATED, from an example sentence in quotation marks), no false HOLDING. **No LLM-mode run
+  has been made on set 4.**
 ## 2027-01-02: ordinary wordings the rules took for a restriction (L-051)
 
 The first valid LLM-mode run on the held-out set found 57.3 % of the seeded violations.
