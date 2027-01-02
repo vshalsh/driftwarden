@@ -424,6 +424,19 @@ VIOLATED) that are not HOLDING; UNKNOWN is counted separately.
   and is not judged (L-041). What remains: when the rules cannot read a sentence at all, a
   model claim that quotes the whole sentence and still misstates it is judged as written.
   The quote check proves the words are in the ADR, not that the claim follows from them.
+- A decision that names a part of the system or a purpose the repository does not show
+  is UNKNOWN, in every mode: "the checkout service does not use RabbitMQ" in a repository
+  with no directory or module named like it, "new services must not use Kafka", "Redis is
+  forbidden for locks", "structlog for audit logging". Manifests and imports do not show
+  which code is "new" or what a library is used for. On the held-out set this is the
+  largest group of misses (about 30 of 109). Three wordings are read as no restriction
+  (L-051): a scope that names everything ("our services", "the platform", "production
+  services"), the whole job of a technology's category ("httpx for outbound HTTP calls",
+  "database access must use SQLAlchemy"), and a dependency verb ("must not be added as a
+  dependency").
+- "Only `infra/` may **call** the AWS SDK", or "... use it **directly**": with the SDK
+  imported outside `infra/` this is UNKNOWN, not VIOLATED. An import does not establish
+  a call, and the rules do no call-site analysis (L-025).
 - In LLM mode a decision that limits something to a purpose ("Redis is only used for rate
   limiting") is UNKNOWN when it holds: code does not show what a library is used for, and a
   model HOLDING on a place or set that cannot be located in the repository is not accepted
@@ -488,7 +501,7 @@ These are the numbers behind the claims above, measured on the repository at the
 | Real repository | [log4brains](examples/log4brains/README.md): 11 of 11 decisions quote-verified, 0 findings, 2 weak claims judged UNKNOWN |
 | Independent black-box tests (a tester with no source access) | Five rounds. The first three are in [tests/blackbox/REPORT.md](tests/blackbox/REPORT.md). Rounds 4 (2026-12-30) and 5 (2027-01-01) found 3 Sev-1 and 14 Sev-2 defects; all are fixed (L-044, L-047, L-049). The round 5 fixes have not been re-tested by the black-box tester, and one round 4 question (a git filter whose name contains `=`) is still untested |
 
-What this means for you: offline mode only reads the ADR phrasings its rule library knows (see Known limits). On free-form prose it mostly extracts nothing, and says so (`not judged`), so it stays quiet instead of guessing. The 16.9 % held-out recall is an upper bound, because scope qualifiers such as "only in the plugin directory" are not modelled in that measurement. Model-assisted extraction (`--mode llm`) is meant for free-form ADRs. It needs a provider key and was not measured for this release.
+What this means for you: offline mode only reads the ADR phrasings its rule library knows (see Known limits). On free-form prose it mostly extracts nothing, and says so (`not judged`), so it stays quiet instead of guessing. The 16.9 % held-out recall is an upper bound, because scope qualifiers such as "only in the plugin directory" are not modelled in that measurement. Model-assisted extraction (`--mode llm`) is meant for free-form ADRs and needs a provider key. On the same held-out set it found 57.3 % of the seeded violations (146 of 255) with 88.0 % precision and no VIOLATED on a clean repository, in one valid run on 2027-01-02 with `claude-opus-5-5`, before L-051. That is below the 0.85 target. See [bench/README.md](bench/README.md).
 
 ## Exit codes
 
