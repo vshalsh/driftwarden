@@ -25,6 +25,7 @@ def matches(path: str) -> bool:
 
 def parse(text: str, path: str) -> list[DependencyRef]:
     refs: list[DependencyRef] = []
+    replaces: list[tuple[str, DependencyRef]] = []
     block: str | None = None
     saw_module = False
     for n, raw in enumerate(split_lines(text), 1):
@@ -38,7 +39,7 @@ def parse(text: str, path: str) -> list[DependencyRef]:
             if block == "require":
                 _add(refs, line, path, n)
             elif block == "replace":
-                _add_replace(refs, line, path, n)
+                _add_replace(replaces, line, path, n)
             continue
         m = re.match(r"^(\w+)\s*(.*)$", line)
         if not m:
@@ -52,7 +53,11 @@ def parse(text: str, path: str) -> list[DependencyRef]:
         if verb == "require":
             _add(refs, rest, path, n)
         elif verb == "replace":
-            _add_replace(refs, rest, path, n)
+            _add_replace(replaces, rest, path, n)
+    required = {r.package for r in refs}
+    # a replacement only takes effect for a module that is required: on its own it
+    # adds nothing to the build
+    refs += [ref for replaced, ref in replaces if replaced in required]
     if block:
         raise ManifestError(f"go.mod: unterminated {block} ( block")
     if not saw_module and not refs:
@@ -78,21 +83,25 @@ def _add(refs: list[DependencyRef], spec: str, path: str, line: int) -> None:
     )
 
 
-def _add_replace(refs: list[DependencyRef], spec: str, path: str, line: int) -> None:
-    _, arrow, target = spec.partition("=>")
+def _add_replace(refs: list[tuple[str, DependencyRef]], spec: str, path: str, line: int) -> None:
+    source, arrow, target = spec.partition("=>")
     parts = target.split("//", 1)[0].split()
-    if not arrow or not parts:
+    if not arrow or not parts or not source.split():
         return
+    replaced = source.split()[0].strip('"`')
     mod = parts[0].strip('"`')
     if mod.startswith((".", "/")) or re.match(r"^[A-Za-z]:[\\/]", mod):
         return  # a directory of this machine or repository, not a module
     refs.append(
-        DependencyRef(
-            ecosystem=ECOSYSTEM,
-            package=mod,
-            version_spec=parts[1] if len(parts) > 1 else None,
-            manifest_path=path,
-            line=line,
-            scope="replace",
+        (
+            replaced,
+            DependencyRef(
+                ecosystem=ECOSYSTEM,
+                package=mod,
+                version_spec=parts[1] if len(parts) > 1 else None,
+                manifest_path=path,
+                line=line,
+                scope="replace",
+            ),
         )
     )

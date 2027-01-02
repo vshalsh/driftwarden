@@ -735,3 +735,25 @@ def test_only_with_a_dev_only_alternative_stays_drifting_next_to_a_generic_clien
         },
     )
     assert v.status == "DRIFTING", (v.status, v.rationale)
+
+
+def test_a_go_replace_of_a_module_nobody_requires_adds_nothing(tmp_path):
+    """Review of PR 58: an unused replacement never enters the build."""
+    gomod = (
+        "module example.com/m\n\ngo 1.22\n\n"
+        "replace example.com/unused => github.com/gin-gonic/gin v1.9.0\n"
+    )
+    assert parse_manifest("go.mod", gomod).refs == []
+    v = verdict(tmp_path, "We will not use Gin.", {**CLEAN, "go.mod": gomod})
+    assert v.status != "VIOLATED", (v.status, v.rationale)
+
+
+def test_mentions_outside_the_scope_do_not_hide_the_one_inside(tmp_path):
+    """Review of PR 58: the index kept the first three lines per word, whatever the file."""
+    files = {f"ops/{i}.yaml": "cache:\n  engine: redis\n" for i in range(4)}
+    v = verdict(
+        tmp_path,
+        "The api module must not use Redis.",
+        {**files, "src/api/a.py": "import os\n", "src/api/deploy.yaml": "engine: redis\n"},
+    )
+    assert v.status == "UNKNOWN" and "src/api/deploy.yaml" in v.rationale, (v.status, v.rationale)

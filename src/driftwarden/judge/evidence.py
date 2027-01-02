@@ -227,7 +227,7 @@ _INSTALL_VERBS = frozenset({"install", "add", "get", "i"})
 INFRA_LANGUAGES = frozenset({"terraform", "hcl", "yaml", "json"})
 INSTALL_LANGUAGES = frozenset({"make", "shell", "yaml", "dockerfile", "json", "powershell"})
 _INSTALL_SCRIPTS = frozenset({"noxfile.py", "tasks.py", "fabfile.py", "dodo.py"})
-MENTIONS_PER_WORD = 3
+MENTION_FILES_PER_WORD = 2000
 
 
 def words(text: str) -> list[str]:
@@ -294,7 +294,8 @@ def _is_install_line(toks: list[str]) -> bool:
 class Mentions:
     """Where words occur in files the rules do not read for evidence: ``declared``
     (dependency files without a parser, and lines that run an installer) and ``infra``
-    (Terraform, YAML and JSON files). ``word -> [(path, line number)]``, the first few."""
+    (Terraform, YAML and JSON files). ``word -> [(path, line number)]``, the first line
+    of each file."""
 
     declared: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
     infra: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
@@ -302,9 +303,11 @@ class Mentions:
 
 
 def _index_words(index: dict[str, list[tuple[str, int]]], toks: list[str], at: tuple[str, int]):
+    """One line per file and word (the first), so files outside a claim's scope cannot
+    crowd out the one inside it."""
     for t in dict.fromkeys(toks):
         seen = index.setdefault(t, [])
-        if len(seen) < MENTIONS_PER_WORD:
+        if (not seen or seen[-1][0] != at[0]) and len(seen) < MENTION_FILES_PER_WORD:
             seen.append(at)
 
 
@@ -366,10 +369,12 @@ def find_mention(
             continue
         if len(want) == 1:
             return path, n
+        # the index holds the first line of the file with the first word: look on
         lines = snap.lines(path) or []
-        toks = words(lines[n - 1]) if 0 < n <= len(lines) else []
-        if any(toks[i : i + len(want)] == want for i in range(len(toks))):
-            return path, n
+        for k in range(n, len(lines) + 1):
+            toks = words(lines[k - 1])
+            if any(toks[i : i + len(want)] == want for i in range(len(toks))):
+                return path, k
     return None
 
 
