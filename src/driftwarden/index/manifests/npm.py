@@ -27,6 +27,15 @@ _KEY = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*:')
 _ALIAS = re.compile(r"^npm:(?P<name>(?:@[^/@\s]+/)?[^/@\s]+)(?:@.*)?$")
 
 
+# A repository as the version: "github:user/repo#tag", "user/repo", a git URL. The
+# package that ships is usually named after the repository (L-050, round 6 R6-8).
+_REPO = re.compile(
+    r"^(?:(?:github|gitlab|bitbucket):[^/\s]+/|[A-Za-z0-9_.-]+/"
+    r"|(?:git\+)?(?:https?|ssh|git)://\S*/|git@[^:\s]+:\S*/)"
+    r"(?P<name>[A-Za-z0-9_.-]+?)(?:\.git)?(?:#.*)?$"
+)
+
+
 def matches(path: str) -> bool:
     return PurePosixPath(path).name == "package.json"
 
@@ -103,3 +112,28 @@ def parse(text: str, path: str) -> list[DependencyRef]:
                     )
                 )
     return refs
+
+
+def is_repository_spec(spec: str | None) -> bool:
+    """``github:lodash/lodash``, a git or an archive URL: not a registry version."""
+    return bool(spec and _REPO.match(spec.strip()))
+
+
+def unread(text: str, path: str) -> list[str]:
+    """Dependencies taken from a repository (``"u": "github:lodash/lodash"``): the
+    package that ships is whatever that repository holds, which the manifest does not
+    say (L-050, black-box round 6 R6-8)."""
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return []
+    names: list[str] = []
+    for section in SECTIONS if isinstance(data, dict) else ():
+        deps = data.get(section)
+        for name, spec in deps.items() if isinstance(deps, dict) else ():
+            if isinstance(name, str) and isinstance(spec, str) and _REPO.match(spec.strip()):
+                names.append(name)
+    if not names:
+        return []
+    shown = ", ".join(names[:3]) + (" ..." if len(names) > 3 else "")
+    return [f"taken from a repository: {shown}"]

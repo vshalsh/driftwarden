@@ -174,7 +174,7 @@ def test_dockerfile():
 
 def test_docker_compose():
     assert _rows("docker-compose.yml") == [
-        ("registry.example.com:5000/acme/api", "${API_TAG:-latest}", 4, "service:api"),
+        ("registry.example.com:5000/acme/api", "latest", 4, "service:api"),  # the default (L-050)
         ("postgres", "16.2", 7, "service:db"),
         ("redis", "7-alpine", 11, "service:cache"),
         ("rabbitmq", None, 13, "service:queue"),

@@ -1312,7 +1312,8 @@ FROM_TABLE = [
         "MySQL",
         "V",
     ),
-    ("star-import-of-unrelated-name", "from mysql import errors\n", "MySQL", "H"),
+    # L-050: a module called mysql is not a listed client, and it is not nothing either
+    ("star-import-of-unrelated-name", "from mysql import errors\n", "MySQL", "U"),
     ("relative-from-dot", "from . import mysql\n", "MySQL", "H"),
     ("relative-package", "from .mysql import connector\n", "MySQL", "H"),
     ("comment", "# from mysql import connector\n", "MySQL", "H"),
@@ -1342,7 +1343,10 @@ FROM_TABLE = [
 def test_python_from_import_variants(world, src, term, truth):
     repo = world.build({"src/a.py": src})
     v = judge_offline(repo, mkclaim("forbid", {"forbid": [term]}, quote="Do not use it."))
-    assert v.status == {"V": "VIOLATED", "H": "HOLDING"}[truth], (v.status, v.rationale)
+    assert v.status == {"V": "VIOLATED", "H": "HOLDING", "U": "UNKNOWN"}[truth], (
+        v.status,
+        v.rationale,
+    )
     assert_grounded(repo, v)
     if truth == "V":
         ev = v.evidence[0]
@@ -1354,7 +1358,9 @@ def test_python_from_import_variants(world, src, term, truth):
 def test_from_import_star_does_not_invent_a_submodule(world):
     """`from mysql import *` names no submodule; claiming mysql.connector from it would be invented evidence."""
     repo = world.build({"src/a.py": "from mysql import *\n"})
-    assert judge_offline(repo, mkclaim("forbid", {"forbid": ["MySQL"]})).status == "HOLDING"
+    v = judge_offline(repo, mkclaim("forbid", {"forbid": ["MySQL"]}))
+    # no evidence is invented (not VIOLATED); since L-050 a module named mysql keeps it open
+    assert v.status == "UNKNOWN" and not v.evidence, (v.status, v.rationale)
 
 
 def test_from_import_cited_line_is_the_statement_not_the_next_one(world):
@@ -1417,7 +1423,10 @@ def test_terraform_literal_terms(world, content, term, truth):
     if truth == "U":
         assert v.status == "UNKNOWN", v.status
     else:
-        assert v.status == {"V": "VIOLATED", "H": "HOLDING"}[truth], (v.status, v.rationale)
+        assert v.status == {"V": "VIOLATED", "H": "HOLDING", "U": "UNKNOWN"}[truth], (
+            v.status,
+            v.rationale,
+        )
     assert_grounded(repo, v)
     if truth == "V":
         assert v.evidence and v.evidence[0].dependency is not None
@@ -1676,7 +1685,10 @@ def test_bare_directory_and_technology_targets(world, files, target, allowed, tr
         repo,
         mkclaim("boundary", {"target": [target], "allowed_in": [allowed]}, quote="No x outside y."),
     )
-    assert v.status == {"V": "VIOLATED", "H": "HOLDING"}[truth], (v.status, v.rationale)
+    assert v.status == {"V": "VIOLATED", "H": "HOLDING", "U": "UNKNOWN"}[truth], (
+        v.status,
+        v.rationale,
+    )
     assert_grounded(repo, v)
 
 

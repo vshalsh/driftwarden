@@ -101,7 +101,8 @@ FILES = {
         ("The team decided not to use requests.", "VIOLATED"),
         ("We are not going to use MongoDB.", "HOLDING"),
         ("No service uses MongoDB.", "HOLDING"),
-        ("The only datastore is PostgreSQL.", "HOLDING"),
+        # L-050 (round 6 R6-5): boto3 is in the fixture and can reach DynamoDB
+        ("The only datastore is PostgreSQL.", "UNKNOWN"),
         # an import cannot establish a call or an access: UNKNOWN, never VIOLATED
         ("Calls to boto3 are forbidden.", "UNKNOWN"),
         ("boto3 access is limited to adapters/.", "UNKNOWN"),

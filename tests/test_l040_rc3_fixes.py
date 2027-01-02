@@ -202,10 +202,20 @@ def test_f1_only_and_boundary_holding_carry_the_note(tmp_path):
             "adapters/s3.py": "import boto3\n",
         },
     )
-    snap = load_snapshot(repo)
-    for kind, rule in (
-        ("only", {"only": ["postgresql"], "category": "database"}),
-        ("boundary", {"target": ["boto3"], "allowed_in": ["adapters/"]}),
+    # L-050 (round 6 R6-5): next to boto3 an "only" datastore claim is UNKNOWN (the
+    # client can reach DynamoDB), so that claim is judged in a repository without it
+    plain = make(
+        tmp_path,
+        {"nb/a.ipynb": NOTEBOOK, "app/x.rb": "puts 1\n", "src/a.py": "import psycopg\n"},
+        "plain",
+    )
+    for kind, rule, snap in (
+        ("only", {"only": ["postgresql"], "category": "database"}, load_snapshot(plain)),
+        (
+            "boundary",
+            {"target": ["boto3"], "allowed_in": ["adapters/"]},
+            load_snapshot(repo),
+        ),
     ):
         src = Provenance(path="docs/adr/0001-a.md", line_start=7, line_end=7,
                          commit=snap.commit, quote="x")  # fmt: skip

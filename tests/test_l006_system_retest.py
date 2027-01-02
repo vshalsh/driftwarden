@@ -126,7 +126,9 @@ def test_D12_exact_restatement_by_llm_merges_and_is_reported(make_repo):
 
 
 def test_D12_llm_claim_with_conflicting_qualifier_is_kept_separate(make_repo):
-    text = adr("Services must not use Redis in domain/.\nRedis is also banned in tests/.\n")
+    # L-050 (round 6 R6-7): "Redis is also banned in tests/." is read by the rules now, so
+    # the second sentence is one only the model reads
+    text = adr("Services must not use Redis in domain/.\nKeep tests/ clear of Redis as well.\n")
     d, _ = run(make_repo, text)
     rule = {"forbid": ["redis"], "scope": ["tests/"]}
     _, cs = run(
@@ -137,7 +139,7 @@ def test_D12_llm_claim_with_conflicting_qualifier_is_kept_separate(make_repo):
                 "forbid",
                 "codebase",
                 rule,
-                "Redis is also banned in tests/.",
+                "Keep tests/ clear of Redis as well.",
                 d.source.line_start + 1,
             )
         ],
