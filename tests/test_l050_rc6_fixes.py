@@ -802,3 +802,23 @@ def test_mentions_outside_the_scope_do_not_hide_the_one_inside(tmp_path):
         {**files, "src/api/a.py": "import os\n", "src/api/deploy.yaml": "engine: redis\n"},
     )
     assert v.status == "UNKNOWN" and "src/api/deploy.yaml" in v.rationale, (v.status, v.rationale)
+
+
+def test_a_comment_does_not_complete_a_two_word_name(tmp_path):
+    """Review of PR 58: the phrase lookup read lines the index had skipped as comments."""
+    v = verdict(
+        tmp_path,
+        "We will not use SQL Server.",
+        {**CLEAN, "deploy/config.yaml": "sql: enabled\n# SQL Server was removed\n"},
+    )
+    assert v.status == "HOLDING", (v.status, v.rationale)
+
+
+def test_a_hosted_service_named_in_terraform_is_not_holding(tmp_path):
+    """Review of PR 58: Google Pub/Sub has no image or provider pattern of its own."""
+    v = verdict(
+        tmp_path,
+        "We will not use Google Pub/Sub.",
+        {**CLEAN, "infra/main.tf": 'resource "google_pubsub_topic" "t" {\n  name = "t"\n}\n'},
+    )
+    assert v.status == "UNKNOWN" and "infra/main.tf:1" in v.rationale, (v.status, v.rationale)

@@ -371,8 +371,10 @@ def find_mention(
             return path, n
         # the index holds the first line of the file with the first word: look on
         lines = snap.lines(path) or []
+        json_file = path.lower().endswith(".json")
         for k in range(n, len(lines) + 1):
-            toks = words(lines[k - 1])
+            raw = lines[k - 1]
+            toks = words(raw if json_file else _LINE_COMMENT.split(raw, maxsplit=1)[0])
             if any(toks[i : i + len(want)] == want for i in range(len(toks))):
                 return path, k
     return None
@@ -1881,9 +1883,18 @@ def _same_ecosystem(tech: Technology, namespace: str) -> bool:
 
 
 def _infra_capable(tech: Technology) -> bool:
-    """A technology that can be deployed or provisioned, not only imported: it has an
-    image or a Terraform pattern, or a generic cloud client reaches it."""
-    return bool(tech.via) or any(p.startswith(("docker:", "terraform:")) for p in tech.patterns)
+    """A technology that can be deployed or provisioned, not only imported: a
+    datastore, cache, queue, search engine or cloud service (hosted ones such as Google
+    Pub/Sub have no image to match), or one with an image or a Terraform pattern, or
+    one a generic cloud client reaches."""
+    return (
+        tech.category in _DEPLOYED_CATEGORIES
+        or bool(tech.via)
+        or any(p.startswith(("docker:", "terraform:")) for p in tech.patterns)
+    )
+
+
+_DEPLOYED_CATEGORIES = frozenset({"datastore", "cache", "queue", "search", "cloud-sdk"})
 
 
 def _named_elsewhere(c: _Collector, es: EvidenceSet, res: list[Resolution], where=None) -> None:
