@@ -4,6 +4,23 @@ User-visible changes to DriftWarden, newest first. The full delivery record, wit
 evidence for each ticket, is in [DELIVERY_LOG.md](DELIVERY_LOG.md). No version has been
 released yet; everything below is on `main` ahead of v0.1.0.
 
+## 2027-01-02: held-out set 4, a fresh test set for LLM mode (L-052)
+
+### Added
+
+- `tests/l052_set4_data.py` and `tests/test_l052_set4.py`: 258 ADR decisions in new wording,
+  each with a violating and a clean repository (Python, Node, Go, Java), and 150 texts that
+  are not decisions. Each decision is labelled with whether its repository shows the
+  component or purpose it names; where it does not, the expected answer is UNKNOWN.
+- Written independently of held-out set 3, of the saved LLM-mode results and of the accuracy
+  fixes that followed them, so that a later LLM-mode figure on it is a fair one.
+
+### Measured
+
+- Offline only, `main` at `9b2d020`: recall 18.3 % (40 of 218), precision 97.6 % (one wrong
+  VIOLATED, from an example sentence in quotation marks), no false HOLDING. **No LLM-mode run
+  has been made on set 4.**
+
 ## 2027-01-02: first valid held-out measurement in LLM mode (L-048)
 
 ### Measured

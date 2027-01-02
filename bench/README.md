@@ -239,3 +239,25 @@ numbers and introducing commits are resolved by the generator from file contents
 `test_labels_agree_with_the_offline_library` is a canary: it fails when the offline modules stop
 agreeing with a label marked as supported, which means either the library changed or a label is
 wrong.
+
+## Held-out set 4 (L-052)
+
+`tests/test_l052_set4.py` with the cases in `tests/l052_set4_data.py`: 258 decisions and 150
+texts that are not decisions, written on 2027-01-02 without sight of set 3's texts, of the
+LLM-mode results above or of the fixes made from them. Set 3 stopped being unseen once its
+misses were reviewed; set 4 is the set to quote for LLM mode from then on. **Do not tune
+rules, prompts or the catalog to it, and do not copy its texts into prompts or rule tests.**
+
+```
+python tests/test_l052_set4.py out.json                 # offline
+python tests/test_l052_set4.py out.json --mode llm      # paid; not run yet
+```
+
+Differences from set 3: four ecosystems; a `where` label per decision (whole repository, a
+component that is a directory, a component the repository does not have, a purpose the
+repository cannot show) with UNKNOWN as the expected answer for the last two; negatives
+include clear rules in ADRs that are not accepted; a claim that names the package
+("boto3") counts as the rule on the technology.
+
+Offline, `main` at `9b2d020`: recall 18.3 % (40 of 218), precision 97.6 % (1 wrong VIOLATED
+out of 41), claim found 25.7 %, no false HOLDING. LLM mode: not measured.
